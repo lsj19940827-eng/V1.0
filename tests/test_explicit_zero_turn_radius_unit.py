@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""显式填写 0 的转弯半径回归测试。"""
+"""管道空白及0采用nD默认半径的回归测试。"""
 
 import os
 import sys
@@ -26,8 +26,8 @@ def _make_pressure_pipe_node(x: float, y: float) -> ChannelNode:
     return node
 
 
-def test_geometry_calc_respects_explicit_zero_turn_radius():
-    """表格里明确填 0 时，几何计算不应再套用默认半径。"""
+def test_geometry_calc_explicit_zero_uses_three_d_radius():
+    """管道表格填0与留空一致，采用3D而非顶部固定半径。"""
     settings = ProjectSettings()
     settings.turn_radius = 100.0
     geo_calc = GeometryCalculator(settings)
@@ -41,12 +41,13 @@ def test_geometry_calc_respects_explicit_zero_turn_radius():
     geo_calc.calculate_all_geometry([start, middle, end])
 
     assert middle.turn_angle == pytest.approx(90.0, abs=1e-6)
-    assert middle.tangent_length == pytest.approx(0.0, abs=1e-9)
-    assert middle.arc_length == pytest.approx(0.0, abs=1e-9)
+    assert middle.turn_radius == pytest.approx(3.)
+    assert middle.tangent_length == pytest.approx(3., abs=1e-9)
+    assert middle.arc_length == pytest.approx(1.5*3.141592653589793, abs=1e-9)
 
 
-def test_hydraulic_calc_respects_explicit_zero_turn_radius_for_xxpipe():
-    """xx管匿名有压管道在显式填 0 时不应再计弯头损失。"""
+def test_hydraulic_calc_explicit_zero_uses_three_d_radius_for_xxpipe():
+    """xx管匿名有压管道填0也按3D计算弯头损失。"""
     settings = ProjectSettings()
     settings.turn_radius = 100.0
     settings.channel_level = "支管"
@@ -60,12 +61,12 @@ def test_hydraulic_calc_respects_explicit_zero_turn_radius_for_xxpipe():
 
     bend_loss = hyd_calc.calculate_bend_loss(node)
 
-    assert bend_loss == pytest.approx(0.0, abs=1e-9)
-    assert node.bend_calc_details == {}
+    assert node.turn_radius == pytest.approx(3.)
+    assert bend_loss > 0.
 
 
-def test_geometry_calc_blank_turn_radius_defaults_to_zero():
-    """单元格留空时，几何计算也应按 0 处理，不再套用全局半径。"""
+def test_geometry_calc_blank_pipe_turn_radius_defaults_to_three_d():
+    """管道单元格留空时按3D计算，不套用顶部全局固定半径。"""
     settings = ProjectSettings()
     settings.turn_radius = 100.0
     geo_calc = GeometryCalculator(settings)
@@ -79,12 +80,13 @@ def test_geometry_calc_blank_turn_radius_defaults_to_zero():
     geo_calc.calculate_all_geometry([start, middle, end])
 
     assert middle.turn_angle == pytest.approx(90.0, abs=1e-6)
-    assert middle.tangent_length == pytest.approx(0.0, abs=1e-9)
-    assert middle.arc_length == pytest.approx(0.0, abs=1e-9)
+    assert middle.turn_radius == pytest.approx(3.0)
+    assert middle.tangent_length == pytest.approx(3.0, abs=1e-9)
+    assert middle.arc_length == pytest.approx(1.5*3.141592653589793, abs=1e-9)
 
 
-def test_hydraulic_calc_blank_turn_radius_defaults_to_zero_for_xxpipe():
-    """xx管匿名有压管道留空时，也应按 0 处理，不再计弯头损失。"""
+def test_hydraulic_calc_blank_turn_radius_defaults_to_three_d_for_xxpipe():
+    """xx管匿名有压管道留空时采用3D，与平面几何一致。"""
     settings = ProjectSettings()
     settings.turn_radius = 100.0
     settings.channel_level = "支管"
@@ -98,5 +100,5 @@ def test_hydraulic_calc_blank_turn_radius_defaults_to_zero_for_xxpipe():
 
     bend_loss = hyd_calc.calculate_bend_loss(node)
 
-    assert bend_loss == pytest.approx(0.0, abs=1e-9)
-    assert node.bend_calc_details == {}
+    assert node.turn_radius == pytest.approx(3.)
+    assert bend_loss > 0.

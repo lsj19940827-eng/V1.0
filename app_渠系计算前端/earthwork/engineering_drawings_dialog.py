@@ -7,13 +7,14 @@ import math
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, Qt, QTimer, QElapsedTimer, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout,
     QComboBox, QHeaderView, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea,
-    QSplitter, QStackedWidget, QTabWidget, QTableView, QVBoxLayout, QWidget, QPushButton,
-    QFormLayout, QCheckBox, QToolButton, QTableWidget, QTableWidgetItem, QCompleter, QSizePolicy)
+    QSplitter, QStackedWidget, QTabBar, QTabWidget, QTableView, QVBoxLayout, QWidget, QPushButton,
+    QFormLayout, QCheckBox, QToolButton, QTableWidget, QTableWidgetItem, QCompleter, QSizePolicy, QStyle)
 
 from app_渠系计算前端.task_runner import TaskRunner
+from .theme import set_role, set_state
 from .section_scheme_view import SectionSchemeView, DrawingPreview
 from .parameter_section_view import ParameterSectionView, supports_parameter_section
 
@@ -21,6 +22,9 @@ from 土石方计算.services.engineering_drawings import (
     NOTICE, DrawingLibraryError, catalog_path, list_drawings, load_evidence_texts,
 )
 from 土石方计算.services.section_scheme_catalog import is_selectable_section_scheme
+from 土石方计算.services.topsoil_quantities import (
+    DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M, TOPSOIL_STRIPPING_THICKNESS_KEY, topsoil_stripping_applicable,
+)
 
 _SAVED_SECTION_MESSAGE = "本段沿用工程已保存的构造参数。选择型号可预览新的断面。"
 
@@ -134,7 +138,7 @@ class EvidenceTextModel(QAbstractTableModel):
 
 
 _FIELD_NAMES = {
-    "nominal_diameter_m": "公称DN对应直径",
+    "nominal_diameter_m": "公称直径 DN",
     "inner_width": "净宽", "inner_height": "净高", "inner_radius": "净半径",
     "inner_diameter": "净内径", "outer_diameter": "施工外径", "wall_height": "直墙净高",
     "base_thickness": "底板厚度", "wall_thickness": "管壁厚度", "lining_thickness": "衬砌厚度",
@@ -147,7 +151,11 @@ _FIELD_NAMES = {
     "excavation_clearance": "开挖预留",
     "bank_top_width_left": "左平台宽", "bank_top_width_right": "右平台宽",
     "bank_slope_left": "左填坡 1:m", "bank_slope_right": "右填坡 1:m",
+    "compound_lower_height": "平台距渠底高度", "compound_bench_width": "复式断面平台宽",
+    "compound_lower_slope": "左下内坡 1:m", "compound_upper_slope": "左上内坡 1:m",
+    "compound_right_slope": "右内坡 1:m",
     "overburden_thickness": "覆盖层竖直厚度", "shotcrete_thickness": "喷护厚度",
+    TOPSOIL_STRIPPING_THICKNESS_KEY: "表土剥离厚度",
     "support_angle": "管床包角（°）", "width": "宽度", "height": "高度",
     "thickness": "厚度", "extension": "外伸", "pipe_count": "管道根数",
     "pipe_spacing": "管间净距", "arch_angle_degrees": "拱圆心角（°）",
@@ -166,6 +174,8 @@ _FIELD_NAMES = {
 _NET_FIELDS = {"inner_width", "inner_height", "inner_radius", "inner_diameter", "wall_height",
                "side_slope", "inner_side_slope", "arch_angle_degrees", "u_angle", "bottom_radius",
                "bottom_width", "u_arc_angle_degrees", "u_side_angle_degrees"}
+_NET_FIELDS.update(("compound_lower_height", "compound_bench_width", "compound_lower_slope",
+                    "compound_upper_slope", "compound_right_slope"))
 _COMPLEX_FIELDS = {"retaining_wall_profile", "foundation_replacement_profile", "gabion_profile", "rockfill_profile", "floor_steps", "discrete_components", "fill_membrane_confirmed", "fill_membrane_mode", "source_review_confirmed"}
 
 
@@ -516,6 +526,7 @@ class EngineeringDrawingsDialog(QDialog):
         self.embedded = bool(embedded)
         if self.embedded:
             self.setWindowFlags(Qt.Widget)
+            set_role(self, "embeddedEditor")
         self.setWindowTitle("工程断面看板 · 特殊材料按长度或桩号填写")
         self.resize(1460, 920)
         self.setMinimumSize(880, 520) if self.embedded else self.setMinimumSize(1080, 720)
@@ -533,6 +544,10 @@ class EngineeringDrawingsDialog(QDialog):
         self._parameter_actions = {}
         self._inspection_mode = False
         self._inline_parameters = False
+        self._special_range_view = False
+        self._terrain_basis_cache = None
+        self.quantity_result = lambda: None
+        self.navigate_with_draft = None
         self._explicit_scheme = False
         self._editing_defaults_ready = False
         self.default_report = {"changed": False, "errors": []}
@@ -592,6 +607,8 @@ class EngineeringDrawingsDialog(QDialog):
         """Replace external preview resources without rebuilding the draft form."""
         self._preview_callback = callback
         self._terrain = terrain
+        self._terrain_basis_cache = None
+        self._update_aqueduct_component_ui()
         self._record = None
         self._schedule_preview()
 
@@ -606,6 +623,7 @@ class EngineeringDrawingsDialog(QDialog):
                 checked.append([part.get("asset_id"), part.get("station_start"), part.get("station_end")])
         state = {
             "version": 1,
+            "pipe_dimension_unit": "mm",
             "route_id": group.get("route_id"), "group_id": group.get("asset_id"),
             "part_id": self.selected_asset_id(),
             "structure_group": self.structure_choice.currentText(),
@@ -622,6 +640,7 @@ class EngineeringDrawingsDialog(QDialog):
             "aqueduct_component": self._aqueduct_component_kind(), "view_mode": self.view_mode.currentData(),
             "preview_candidate": self._preview_candidate,
             "explicit_scheme": self._explicit_scheme,
+            "special_range_view": self._special_range_view,
             "pending_draft": self.has_pending_draft(),
             "parameters_open": self.embedded or self.parameters_toggle.isChecked(),
             "ranges_open": self.embedded or self.ranges_toggle.isChecked(),
@@ -704,6 +723,8 @@ class EngineeringDrawingsDialog(QDialog):
         self._overrides = copy.deepcopy(state["overrides"])
         self._preview_candidate = bool(state.get("preview_candidate"))
         self._explicit_scheme = explicit_scheme
+        bounds = self._format(group["station_start"]), self._format(group["station_end"])
+        self._special_range_view = state.get("special_range_view", (state["start_text"], state["end_text"]) != bounds)
         self._update_source_review()
         self._load_parameters(extra_fields=state["parameter_baseline"])
         self._building = True
@@ -714,6 +735,11 @@ class EngineeringDrawingsDialog(QDialog):
                     old = baseline.get(path)
                     if text == ("" if old is None else f"{old:g}"):
                         continue
+                if state.get("pipe_dimension_unit", "m") == "m" and self._parameter_scale(path) == 1000:
+                    try:
+                        text = self._parameter_text(path, float(text))
+                    except ValueError:
+                        pass
                 self._parameter_edits[path].setText(text)
         for control in self._shared_dimensions:
             control.refresh_from_fields()
@@ -835,7 +861,7 @@ class EngineeringDrawingsDialog(QDialog):
     def _toggle_inline_options(self, checked):
         self._update_aqueduct_component_ui()
         self.inline_options.setText("收起断面方案" if checked else "断面方案")
-        if checked:
+        if checked and not getattr(self, "_workbench_navigation", False):
             self.main_splitter.setSizes([210, 550, 270, 0])
 
     def _editing_current_structure(self):
@@ -850,6 +876,8 @@ class EngineeringDrawingsDialog(QDialog):
         edit = self._parameter_edits.get(path)
         if edit is None or not edit.isEnabled():
             return False
+        if not edit.isVisibleTo(self.parameter_scroll) and getattr(self, "_extra_parameters", None):
+            self._extra_parameters.setChecked(True)
         self.parameter_scroll.ensureWidgetVisible(edit)
         edit.setFocus()
         return True
@@ -908,6 +936,29 @@ class EngineeringDrawingsDialog(QDialog):
                 self.main_splitter.setSizes([210, 550, 270, 0])
             self.undo_button.show()
             self.discard_draft_button.show()
+            if workbench:
+                body = self._aqueduct_component_kind() == "body"
+                ranges = body and self._special_range_view
+                self.inline_options.hide()
+                self.aqueduct_component_panel.hide()
+                self.main_splitter.widget(0).hide()
+                self.scheme_bar.setVisible(ranges)
+                self.scheme_choice.setCurrentIndex(self.scheme_list.currentRow())
+                self.description.hide()
+                self.scheme_choice.setToolTip(self.description.toolTip())
+                self.locate_button.show()
+                for widget in (self.start_label, self.start_edit, self.start_hint, self.end_label,
+                               self.end_edit, self.end_hint, self.length_hint, self.impact_button,
+                               self.impact, self.range_panel, self.add_special_button, self.batch_check):
+                    widget.setVisible(ranges)
+                if body and not ranges:
+                    self.impact.setVisible(self._standard_application_error())
+                self.ranges_toggle.setVisible(ranges)
+                self.range_panel.setVisible(ranges and self.ranges_toggle.isChecked())
+                self.restore_default_button.setVisible(ranges and self._default_scheme() is not None)
+                self.dn_button.setVisible(ranges and self.dn_button.isEnabled())
+                self.undo_button.setVisible(body and self.undo_button.isEnabled())
+                self.discard_draft_button.setVisible(body)
             return
         self.inspection_object.setText(str((self._asset() or {}).get("name") or self.asset_choice.currentText()))
         for control in (self.parameter_panel, self.materials_widget, self.ranges_toggle,
@@ -957,7 +1008,7 @@ class EngineeringDrawingsDialog(QDialog):
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 path = f"{group}.{key}"
                 source = sources.get(path)
-                label = "施工占位直径" if key == "outer_diameter" and envelope_only else _field_label(path)
+                label = "施工外径" if key == "outer_diameter" and envelope_only else _field_label(path)
                 rows.append(f"{label}  {value:g} m" + (f"\n{source}" if source else ""))
         if has_seat_base:
             label = "砂垫层基底厚度" if seat.get("material_role") == "bedding" else "管座基底厚度"
@@ -986,10 +1037,10 @@ class EngineeringDrawingsDialog(QDialog):
                     return True
                 continue
             baseline = self._parameter_baseline.get(path)
-            expected = "" if baseline is None else f"{baseline:g}"
+            expected = self._parameter_text(path, baseline)
             if edit.isEnabled() and edit.text().strip() != expected:
                 try:
-                    if baseline is not None and float(edit.text()) == float(baseline):
+                    if baseline is not None and float(edit.text()) == float(baseline) * self._parameter_scale(path):
                         continue
                 except ValueError:
                     pass
@@ -997,10 +1048,17 @@ class EngineeringDrawingsDialog(QDialog):
         return False
 
     def _show_pending_draft(self):
-        self.notice.setText("还有未应用的材料设置：请点击“应用长度材料设置”，或放弃未应用修改。" if
-            self._material_length_view() else "还有未应用的修改：请先应用到上述范围，或点击“放弃未应用修改”。")
+        self.notice.setText("当前有未应用修改")
         self.notice.setStyleSheet("color:#9F5715;")
         self.discard_draft_button.setEnabled(True)
+
+    def _can_leave_draft(self):
+        if not self.has_pending_draft():
+            return True
+        if self.navigate_with_draft:
+            return self.navigate_with_draft()
+        self._show_pending_draft()
+        return False
 
     def discard_pending_draft(self):
         """Restore adopted data without changing history or emitting a commit."""
@@ -1014,8 +1072,7 @@ class EngineeringDrawingsDialog(QDialog):
         self._notify_draft_changed()
 
     def _finish_workspace(self):
-        if self.has_pending_draft():
-            self._show_pending_draft()
+        if not self._can_leave_draft():
             return
         if self.embedded:
             self.request_calculation.emit()
@@ -1038,15 +1095,144 @@ class EngineeringDrawingsDialog(QDialog):
 
     def use_workbench_navigation(self):
         self._workbench_navigation = True
+        self.setMinimumWidth(560)
+        self.channel_tabs = QTabBar()
+        self.channel_tabs.setObjectName("channelConstructionTabs")
+        self.channel_tabs.setExpanding(False)
+        self.channel_tabs.setDrawBase(False)
+        marker = QPixmap(7, 7)
+        marker.fill(QColor("#BB621C"))
+        self._stale_frame_marker = QIcon(marker)
+        self.channel_tabs.currentChanged.connect(self._change_channel_tab)
+        self.section_toolbar = QWidget()
+        toolbar = QHBoxLayout(self.section_toolbar)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.addWidget(self.channel_tabs)
+        toolbar.addStretch(1)
+        toolbar.addWidget(self.support_button)
+        self.layout().insertWidget(0, self.section_toolbar)
+        self.layout().insertWidget(2, self.aqueduct_component_details)
+        layout = self.aqueduct_component_details.layout()
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.frame_button)
+        buttons.addWidget(self.aqueduct_manual_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        self.aqueduct_component_guide.hide()
+        self.notice.clear()
         self.done_button.hide()
+        self.ranges_toggle.setCheckable(True)
+        self.ranges_toggle.setChecked(False)
+        self.ranges_toggle.setText(f"区段清单（{self.ranges_table.rowCount()}）")
+        self.batch_check.toggled.connect(lambda checked: self.ranges_toggle.setChecked(True) if checked else None)
+        self.view_mode.setItemText(self.view_mode.findData("current"), "实测桩号断面")
+        self.view_mode.setItemText(self.view_mode.findData("source"), "原图对照")
+        self.locate_button.setText("定位")
+        station_bar = QHBoxLayout()
+        station_bar.addWidget(self.station_label)
+        station_bar.addWidget(self.station_edit)
+        station_bar.addWidget(self.locate_button)
+        station_bar.addWidget(self.side_choice)
+        station_bar.addStretch(1)
+        self.plot_layout.insertLayout(0, station_bar)
+        self.scheme_bar = QWidget()
+        choices = QHBoxLayout(self.scheme_bar)
+        choices.setContentsMargins(0, 0, 0, 0)
+        choices.addWidget(QLabel("当前方案"))
+        choices.addWidget(self.structure_choice)
+        self.scheme_choice = QComboBox()
+        self.scheme_choice.setAccessibleName("工况与构造方案")
+        self.scheme_choice.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.scheme_choice.setModel(self.scheme_list.model())
+        self.scheme_choice.setCurrentIndex(self.scheme_list.currentRow())
+        self.scheme_choice.activated.connect(self._choose_workbench_scheme)
+        self.scheme_list.currentRowChanged.connect(self.scheme_choice.setCurrentIndex)
+        choices.addWidget(self.scheme_choice, 1)
+        choices.addWidget(self.dn_button)
+        self.layout().insertWidget(1, self.scheme_bar)
+        self.structure_parameters_button.hide()
+        self.construction_parameters_button.hide()
+        self.advanced_parameters_button.show()
+        self.parameter_panel.setMaximumWidth(285)
+        self.workspace_body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.workspace_body_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.main_splitter.setStretchFactor(1, 1)
+        self.main_splitter.setStretchFactor(2, 0)
         if not self.library_status.text().startswith("断面目录未就绪"):
             self.library_status.hide()
         self.open_inline_parameters()
         self._update_inspection_ui()
 
+    def _choose_workbench_scheme(self, index):
+        if index != self.scheme_list.currentRow():
+            self.scheme_list.setCurrentRow(index)
+        else:
+            self._activate_inline_scheme(None)
+
+    def _change_channel_tab(self, index):
+        if self._building or index < 0:
+            return
+        role = self.channel_tabs.tabData(index)
+        if not self._can_leave_draft():
+            self._update_aqueduct_component_ui()
+            return
+        part = self._current_part() or {}
+        self._special_range_view = role == "range"
+        self.inline_options.setChecked(self._special_range_view)
+        component = role if role in ("columns", "foundation") else "body"
+        if component != "body" and part:
+            columns = ((part.get("section") or {}).get("aqueduct_frame_layout") or {}).get("generated_snapshot", {}).get("columns") or []
+            if columns:
+                try:
+                    station = self._parse(self.station_edit.text())
+                except ValueError:
+                    station = part["station_start"]
+                nearest = min((col["station"] for col in columns), key=lambda value: abs(station-value))
+                self.station_edit.setText(self._format(nearest))
+        self.aqueduct_component_choice.setCurrentIndex(self.aqueduct_component_choice.findData(component))
+        if not self._special_range_view and part and not self.has_pending_draft():
+            self._building = True
+            self.start_edit.setText(self._format(part["station_start"]))
+            self.end_edit.setText(self._format(part["station_end"]))
+            self.batch_check.setChecked(False)
+            self._building = False
+        self._update_aqueduct_component_ui()
+        self._update_impact()
+
+    def _set_channel_tabs(self, part, component, stale):
+        is_aqueduct = part.get("section_type") in {"aqueduct_rectangular", "aqueduct_u"}
+        tabs = [("body", "槽身断面" if is_aqueduct else "标准断面与参数")]
+        if is_aqueduct:
+            suffix = " · 需重新生成" if stale else ""
+            tabs.extend((("columns", "排架柱" + suffix), ("foundation", "扩大基础（含基坑）" + suffix)))
+        tabs.append(("range", "分段特殊做法"))
+        bar = self.channel_tabs
+        blocked = bar.blockSignals(True)
+        while bar.count() > len(tabs):
+            bar.removeTab(bar.count()-1)
+        for index, (role, label) in enumerate(tabs):
+            if index == bar.count():
+                bar.addTab(label)
+            bar.setTabText(index, label)
+            bar.setTabData(index, role)
+            bar.setTabTextColor(index, QColor("#A14F13") if stale and role in ("columns", "foundation") else QColor())
+            bar.setTabIcon(index, self._stale_frame_marker if stale and role in ("columns", "foundation") else QIcon())
+            if role == ("range" if self._special_range_view and component == "body" else component):
+                bar.setCurrentIndex(index)
+        bar.blockSignals(blocked)
+        group = self._asset() or {}
+        owner = group.get("route_id"), group.get("asset_id")
+        count = sum((row.get("route_id"), row.get("asset_id")) in (owner, (None, None), (owner[0], None))
+                    for row in self.updated_inputs.get("slope_support_rows", ()))
+        self.support_button.setText(f"坡面支护清单（已配 {count} 条）")
+        self.support_button.setVisible(part.get("kind") == "open_channel" or
+            part.get("section_type") in {"u_channel", "trapezoidal_channel", "rectangular_channel", "compound_trapezoidal_channel"}
+            or self.structure_choice.currentText() == "边坡支护")
+
     def _build_ui(self):
-        self.setStyleSheet("""
-            QDialog { background:#F4F7FA; }
+        if not self.embedded:
+            self.setStyleSheet("""
+            QDialog { background:white; }
             QLabel { color:#253C51; }
             QLineEdit, QComboBox { min-height:26px; padding:2px 6px; }
             QPushButton { padding:6px 12px; }
@@ -1092,11 +1278,13 @@ class EngineeringDrawingsDialog(QDialog):
         self.asset_range = QLabel()
         self.asset_range.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         objects.addWidget(self.asset_range, 1)
-        objects.addWidget(QLabel("查看桩号"))
+        self.station_label = QLabel("查看桩号")
+        objects.addWidget(self.station_label)
         self.station_edit = QLineEdit()
         self.station_edit.setMaximumWidth(125)
         self.station_edit.setPlaceholderText("180 或 K0+180")
         objects.addWidget(self.station_edit)
+        self.station_label.setBuddy(self.station_edit)
         self.side_choice = QComboBox()
         self.side_choice.addItem("分界后侧", "right")
         self.side_choice.addItem("分界前侧", "left")
@@ -1123,7 +1311,7 @@ class EngineeringDrawingsDialog(QDialog):
         if self.embedded:
             # Only the editing/preview area can scroll. Range entry and the
             # adoption actions remain in the fixed lower part of the workspace.
-            self.workspace_body_scroll = QScrollArea()
+            self.workspace_body_scroll = set_role(QScrollArea(), "editorScroll")
             self.workspace_body_scroll.setFrameShape(QScrollArea.NoFrame)
             self.workspace_body_scroll.setWidgetResizable(True)
             self.workspace_body_scroll.setMinimumHeight(140)
@@ -1159,7 +1347,7 @@ class EngineeringDrawingsDialog(QDialog):
         self.aqueduct_manual_button = QPushButton("已有构件与手工补充…")
         self.aqueduct_manual_button.clicked.connect(lambda: self._edit_discrete_components(actual=True))
         component_details.addWidget(self.aqueduct_manual_button)
-        component_guide = QLabel("排架柱与扩大基础使用同一份区段布置，标高和数量联动；槽身方案单独设置。")
+        component_guide = self.aqueduct_component_guide = QLabel("排架柱与扩大基础使用同一份区段布置，标高和数量联动；槽身方案单独设置。")
         component_guide.setWordWrap(True)
         component_details.addWidget(component_guide)
         component_layout.addWidget(self.aqueduct_component_details)
@@ -1169,10 +1357,10 @@ class EngineeringDrawingsDialog(QDialog):
         self.scheme_list = QListWidget()
         self.drawing_list = self.scheme_list
         left_layout.addWidget(self.scheme_list, 1)
-        self.support_button = QPushButton("支护类型与长度计量…")
+        self.support_button = QPushButton("坡面支护清单…")
         self.support_button.clicked.connect(self._edit_slope_support)
         left_layout.addWidget(self.support_button)
-        self.dn_button = QPushButton("采用DN作为施工占位径")
+        self.dn_button = QPushButton("按公称直径计施工外径")
         self.dn_button.setToolTip("将当前管道已有水面线管径登记为DN；明确实际外径优先，移除旧的假定壁厚扩大值。历史工程量保留待重算。")
         self.dn_button.clicked.connect(self._use_dn_envelope)
         self.dn_button.setEnabled(False)
@@ -1187,7 +1375,7 @@ class EngineeringDrawingsDialog(QDialog):
         self.main_splitter.addWidget(left)
 
         center = QWidget()
-        center_layout = QVBoxLayout(center)
+        center_layout = self.plot_layout = QVBoxLayout(center)
         center_layout.setContentsMargins(0, 0, 0, 0)
         if self.embedded:
             center_layout.setSpacing(4)
@@ -1203,11 +1391,13 @@ class EngineeringDrawingsDialog(QDialog):
         self.view_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.view_status.setWordWrap(True)
         view_bar.addWidget(self.view_status, 1)
+        self.zoom_buttons = []
         for label, callback in (("−", lambda: self.preview_stack.currentWidget().zoom(1 / 1.2)),
                                 ("＋", lambda: self.preview_stack.currentWidget().zoom(1.2)),
                                 ("适合窗口", lambda: self.preview_stack.currentWidget().fit_to_window())):
             button = QPushButton(label)
             button.clicked.connect(callback)
+            self.zoom_buttons.append(button)
             view_bar.addWidget(button)
         self.parameters_toggle = QToolButton()
         self.parameters_toggle.setText("参数")
@@ -1221,6 +1411,23 @@ class EngineeringDrawingsDialog(QDialog):
         self.preview_stack = QStackedWidget()
         self.preview_stack.addWidget(self.preview)
         self.preview_stack.addWidget(self.model_view)
+        self.stale_panel = QWidget()
+        stale = QVBoxLayout(self.stale_panel)
+        stale.addStretch()
+        warning_icon = QLabel()
+        warning_icon.setPixmap(self.style().standardIcon(QStyle.SP_MessageBoxWarning).pixmap(26, 26))
+        stale.addWidget(warning_icon, 0, Qt.AlignCenter)
+        self.stale_message = QLabel()
+        self.stale_message.setAlignment(Qt.AlignCenter)
+        self.stale_message.setWordWrap(True)
+        set_role(self.stale_message, "warning")
+        stale.addWidget(self.stale_message, 0, Qt.AlignCenter)
+        self.regenerate_button = QPushButton("立即重新生成排架与基础")
+        set_role(self.regenerate_button, "primary")
+        self.regenerate_button.clicked.connect(self._regenerate_aqueduct_frames)
+        stale.addWidget(self.regenerate_button, 0, Qt.AlignCenter)
+        stale.addStretch()
+        self.preview_stack.addWidget(self.stale_panel)
         if self.embedded:
             self.preview.setMinimumSize(300, 120)
             self.model_view.setMinimumSize(300, 120)
@@ -1249,13 +1456,18 @@ class EngineeringDrawingsDialog(QDialog):
         self.parameter_heading.setWordWrap(True)
         self.parameter_heading.setStyleSheet("font-weight:600;")
         parameter_layout.addWidget(self.parameter_heading)
+        self.net_summary = QLabel()
+        self.net_summary.setWordWrap(True)
+        set_role(self.net_summary, "subtitle")
+        self.net_summary.hide()
+        parameter_layout.addWidget(self.net_summary)
         self.net_override = QCheckBox("手动调整净尺寸")
         self.net_override.setToolTip("未手动覆盖的净尺寸跟随水面线；手动值仅用于算量，不改水面线成果。")
         parameter_layout.addWidget(self.net_override)
         self.net_restore = QPushButton("净尺寸恢复跟随水面线")
         self.net_restore.clicked.connect(self._restore_net)
         parameter_layout.addWidget(self.net_restore)
-        self.parameter_scroll = QScrollArea()
+        self.parameter_scroll = set_role(QScrollArea(), "editorScroll")
         self.parameter_scroll.setWidgetResizable(True)
         parameter_layout.addWidget(self.parameter_scroll, 1)
         parameter_actions = QHBoxLayout()
@@ -1265,15 +1477,16 @@ class EngineeringDrawingsDialog(QDialog):
         self.construction_parameters_button = QPushButton("施工参数…")
         self.construction_parameters_button.clicked.connect(lambda: self._advanced_parameters("施工参数"))
         parameter_actions.addWidget(self.construction_parameters_button)
-        if self.embedded:
-            parameter_layout.insertLayout(3, parameter_actions)
-        else:
-            parameter_layout.addLayout(parameter_actions)
+        self.advanced_parameters_button = QPushButton("高级构造与分层开挖…")
+        self.advanced_parameters_button.clicked.connect(lambda: self._advanced_parameters("施工参数"))
+        self.advanced_parameters_button.hide()
+        parameter_actions.addWidget(self.advanced_parameters_button)
+        parameter_layout.addLayout(parameter_actions)
         self.parameter_panel.setMinimumWidth(250 if self.embedded else 270)
         self.parameter_panel.setMaximumWidth(350)
         self.main_splitter.addWidget(self.parameter_panel)
         self.parameter_panel.setVisible(self.embedded)
-        self.inspection_panel = QScrollArea()
+        self.inspection_panel = set_role(QScrollArea(), "editorScroll")
         self.inspection_panel.setWidgetResizable(True)
         self.inspection_panel.setFrameShape(QScrollArea.NoFrame)
         self.inspection_panel.setMinimumWidth(195)
@@ -1392,16 +1605,16 @@ class EngineeringDrawingsDialog(QDialog):
         self.impact_button = details
         details.clicked.connect(self._show_impact)
         footer.addWidget(details)
-        self.apply_button = QPushButton("应用到上述范围")
-        self.apply_button.setStyleSheet("background:#1965A7;color:white;font-weight:600;")
-        footer.addWidget(self.apply_button)
+        self.apply_button = QPushButton("应用修改")
+        set_role(self.apply_button, "primary")
         self.cancel_preview_button = QPushButton("取消预览")
         self.cancel_preview_button.hide()
         footer.addWidget(self.cancel_preview_button)
-        self.discard_draft_button = QPushButton("放弃未应用修改")
+        self.discard_draft_button = QPushButton("放弃修改")
         self.discard_draft_button.setEnabled(False)
         self.discard_draft_button.clicked.connect(self.discard_pending_draft)
         footer.addWidget(self.discard_draft_button)
+        footer.addWidget(self.apply_button)
         self.done_button = QPushButton("下一步：算量与成果" if self.embedded else "完成")
         footer.addWidget(self.done_button)
         cancel = QPushButton("取消")
@@ -1432,10 +1645,18 @@ class EngineeringDrawingsDialog(QDialog):
         self.cancel_preview_button.clicked.connect(self._cancel_preview)
 
     def _toggle_ranges(self, checked):
+        if getattr(self, "_workbench_navigation", False):
+            self.range_panel.setVisible(checked and self._special_range_view and self._aqueduct_component_kind() == "body")
+            self.ranges_toggle.setArrowType(Qt.DownArrow if checked else Qt.RightArrow)
+            return
         self.range_panel.setVisible((self.embedded or checked) and self._aqueduct_component_kind() == "body")
         self.ranges_toggle.setArrowType(Qt.NoArrow if self.embedded else Qt.DownArrow if checked else Qt.RightArrow)
 
     def _aqueduct_component_kind(self):
+        if getattr(self, "_workbench_navigation", False):
+            part = self._current_part()
+            if part and part.get("section_type") in {"aqueduct_u", "aqueduct_rectangular"}:
+                return self.aqueduct_component_choice.currentData() or "body"
         return self.aqueduct_component_choice.currentData() if self.structure_choice.currentText() == "渡槽" else "body"
 
     def _aqueduct_component_changed(self, *_):
@@ -1448,7 +1669,9 @@ class EngineeringDrawingsDialog(QDialog):
         self._component_navigation_epoch = self._epoch
 
     def _update_aqueduct_component_ui(self):
-        aqueduct = self.structure_choice.currentText() == "渡槽"
+        workbench = getattr(self, "_workbench_navigation", False)
+        selected_part = self._current_part() or {}
+        aqueduct = selected_part.get("section_type") in {"aqueduct_u", "aqueduct_rectangular"} if workbench else self.structure_choice.currentText() == "渡槽"
         component = self._aqueduct_component_kind()
         body = component == "body"
         self.aqueduct_component_panel.setVisible(aqueduct)
@@ -1456,7 +1679,10 @@ class EngineeringDrawingsDialog(QDialog):
         self.aqueduct_component_details.setVisible(aqueduct and not body)
         self.frame_button.setVisible(aqueduct and not body)
         self.aqueduct_manual_button.setVisible(aqueduct and not body)
-        self.frame_button.setText("设置扩大基础…" if component == "foundation" else "设置排架柱…")
+        if workbench:
+            self.frame_button.setText("编辑或重新生成扩大基础" if component == "foundation" else "编辑或重新生成排架柱")
+        else:
+            self.frame_button.setText("设置扩大基础…" if component == "foundation" else "设置排架柱…")
         self.scheme_header.setText(("" if self.embedded else "2  ") + ("槽身工况与构造方案" if aqueduct else "工况与构造方案"))
         for widget in (self.scheme_header, self.scheme_list, self.terrain_hint, self.support_button,
                        self.dn_button, self.view_mode, self.description, self.parameters_toggle,
@@ -1470,7 +1696,7 @@ class EngineeringDrawingsDialog(QDialog):
         self.range_panel.setVisible(body and (self.embedded or self.ranges_toggle.isChecked()))
         self.source_review.setVisible(body and bool((self._parameter_scheme() or {}).get("source_review_required")))
         self.restore_default_button.setVisible(body and self._default_scheme() is not None)
-        part = self._current_part()
+        part = selected_part
         try:
             station = self._parse(self.station_edit.text())
             if not part or not part["station_start"]-1e-8 <= station <= part["station_end"]+1e-8:
@@ -1480,6 +1706,19 @@ class EngineeringDrawingsDialog(QDialog):
         editable = bool(aqueduct and not body and part and part.get("section_type") in {"aqueduct_u", "aqueduct_rectangular"})
         self.frame_button.setEnabled(editable)
         self.aqueduct_manual_button.setEnabled(editable)
+        stale = False
+        if workbench and aqueduct and selected_part.get("section", {}).get("aqueduct_frame_layout"):
+            from 土石方计算.services.aqueduct_frames import frame_sources_changed, _height_terrain_basis
+            owner = next((n for n in self.updated_inputs.get("networks", ())
+                          if str(n.get("route_id") or n.get("network_id")) == self.selected_route_id()), {})
+            if self._terrain is not None and self._terrain_basis_cache is None:
+                self._terrain_basis_cache = _height_terrain_basis(self._terrain)
+            previous = getattr(self, "_frame_source_status", None)
+            if previous is None or previous[0] is not selected_part or previous[1] is not self._terrain_basis_cache:
+                stale = frame_sources_changed(selected_part, alignment=owner.get("alignment"), terrain_basis=self._terrain_basis_cache)
+                self._frame_source_status = selected_part, self._terrain_basis_cache, stale
+            else:
+                stale = previous[2]
         if not editable:
             self.aqueduct_component_summary.setText("仅浏览渡槽构件分类。请先选择实际渡槽工程对象，并定位其有效桩号区段。")
         else:
@@ -1487,14 +1726,56 @@ class EngineeringDrawingsDialog(QDialog):
             saved = section.get("aqueduct_frame_layout") or {}
             snapshot = saved.get("generated_snapshot") or {}
             members = section.get("discrete_components") or []
-            columns = len(snapshot.get("columns") or [])
+            columns = snapshot.get("columns") or []
             foundations = sum(bool(member.get("generated_aqueduct_foundation_member")) for member in members)
             summary = (f"当前实际区段：{part.get('name') or part['asset_id']}\n"
                        f"{self._format(part['station_start'])} ～ {self._format(part['station_end'])}\n")
-            summary += f"已布置排架柱 {columns} 根、扩大基础 {foundations} 座。" if saved else "尚未配置自动排架与基础布置。"
+            if saved:
+                rows = len({column.get("station") for column in columns})
+                summary += f"排架 {rows} 排 · 柱 {len(columns)} 根 · 扩大基础 {foundations} 座"
+                heights = [column["height_m"] for column in columns if column.get("height_m") is not None]
+                if heights:
+                    summary += f" · 柱高 {min(heights):g}～{max(heights):g} m"
+                weathering = saved.get("weathering_foundation") or {}
+                if weathering:
+                    layer = "强风化" if weathering.get("bearing_layer") == "strong" else "弱风化"
+                    top = weathering.get("strong_top_depth_m" if layer == "强风化" else "strong_bottom_depth_m")
+                    if top is not None:
+                        summary += f"\n{layer}持力层顶埋深 {top:g} m，基底进入 {weathering['embedment_m']:g} m"
+                if foundations:
+                    volume = sum(row.get("foundation_volume_m3", 0.) for row in snapshot.get("foundations", ()))
+                    summary += f"\n基础混凝土 {volume:g} m³"
+                    result = self.quantity_result() or {}
+                    pits = [row for row in result.get("rows", ()) if row.get("generated_aqueduct_foundation")
+                            and row.get("parent_route_id") == self.selected_route_id()
+                            and row.get("parent_component_id") in {
+                                member["component_id"] for member in members if member.get("generated_aqueduct_foundation_member")}]
+                    if pits:
+                        cut = sum(row["excavation_volume"] for row in pits)
+                        fill = sum(row["backfill_volume"] for row in pits)
+                        summary += f" · 基坑开挖 {cut:.3f} m³ · 回填 {fill:.3f} m³"
+                    else:
+                        summary += " · 基坑挖填待算"
+            else:
+                summary += "尚未配置排架与基础。"
             self.aqueduct_component_summary.setText(summary)
+            if workbench:
+                self.aqueduct_component_summary.setMinimumHeight(
+                    self.aqueduct_component_summary.fontMetrics().lineSpacing() * (summary.count("\n")+1) + 4)
         self._update_material_mode_ui()
         self._update_inspection_ui()
+        if workbench:
+            self._set_channel_tabs(selected_part, component, stale)
+            self._stale_component = bool(editable and stale)
+            if self._stale_component:
+                self.stale_message.setText("水面线或地形已变化，请按当前资料重新生成排架与基础。")
+                self.preview_stack.setCurrentWidget(self.stale_panel)
+                self.progress.clear()
+                self.view_status.setText("排架与基础需重新生成")
+            elif self.preview_stack.currentWidget() is self.stale_panel:
+                self.preview_stack.setCurrentWidget(self.preview)
+            for button in self.zoom_buttons:
+                button.setVisible(not self._stale_component)
 
     def _material_length_view(self):
         widget = getattr(self, "materials_widget", None)
@@ -1604,7 +1885,15 @@ class EngineeringDrawingsDialog(QDialog):
 
     def _parse(self, text):
         from 土石方计算.services.section_scheme_bindings import parse_station
-        return parse_station(text, prefix=self._prefix())
+        station = parse_station(text, prefix=self._prefix())
+        group = self._asset()
+        # Display stations in millimetres, retaining the surveyed boundary for
+        # location, application and replay. A finer typed station stays exact.
+        if not group or station != round(station, 3):
+            return station
+        boundaries = (part[key] for part in group["parts"] for key in ("station_start", "station_end"))
+        return min((value for value in boundaries if round(value, 3) == station),
+                   key=lambda value: abs(value - station), default=station)
 
     def _refresh_assets(self, identity=None):
         from 土石方计算.services.section_scheme_bindings import list_asset_groups
@@ -1643,6 +1932,9 @@ class EngineeringDrawingsDialog(QDialog):
                     self._show_pending_draft()
                     return
         self._active_asset_identity = identity
+        if previous_identity != identity:
+            self._special_range_view = False
+            self.inline_options.setChecked(False)
         self.dn_button.setEnabled(bool(asset and asset.get("section_type") in {"circular_channel", "circular_culvert", "circular_siphon"}))
         self._overrides = {}
         self._preview_candidate = False
@@ -1732,7 +2024,7 @@ class EngineeringDrawingsDialog(QDialog):
         if scheme:
             description = str(scheme.get("description") or "")
             if scheme.get("structure_group") == "边坡支护":
-                description = "按原图类型配置坡面和每延米清单，再填写长度。\n点击左侧「支护类型与长度计量」，支护独立计量，主体断面保留。"
+                description = "打开「坡面支护清单」，按原图类型配置坡面和每延米用量，再填写支护长度。"
             source = next((d.get("title", "") for d in self.drawings if d.get("drawing_id") == scheme.get("drawing_id")), "")
             self.description.setText(description[:220] + ("\n来源：" + source if source and "来源" not in description else ""))
             self.description.setToolTip(description)
@@ -1792,6 +2084,11 @@ class EngineeringDrawingsDialog(QDialog):
         self._building = True
         parts = (self._asset() or {}).get("parts", [])
         self.ranges_table.setRowCount(len(parts))
+        if getattr(self, "_workbench_navigation", False):
+            self.ranges_toggle.setText(f"区段清单（{len(parts)}）")
+            header = self.ranges_table.horizontalHeader().sizeHint().height()
+            height = self.ranges_table.verticalHeader().defaultSectionSize() * min(3, len(parts))
+            self.ranges_table.setFixedHeight(header + height + 4)
         for row, part in enumerate(parts):
             check = QTableWidgetItem()
             check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
@@ -1898,10 +2195,10 @@ class EngineeringDrawingsDialog(QDialog):
             return
         if self.materials_widget.group():
             self.materials_widget.select_mode("station")
-        if self._has_parameter_draft():
-            self._show_pending_draft()
+        if self._has_parameter_draft() and not self._can_leave_draft():
             return
-        self.ranges_toggle.setChecked(True)
+        if not getattr(self, "_workbench_navigation", False):
+            self.ranges_toggle.setChecked(True)
         self._building = True
         self.batch_check.setChecked(False)
         for row in range(self.ranges_table.rowCount()):
@@ -1922,8 +2219,7 @@ class EngineeringDrawingsDialog(QDialog):
     def _restore_default_range(self):
         if not self._asset() or not self._default_scheme():
             return
-        if self.has_pending_draft():
-            self._show_pending_draft()
+        if not self._can_leave_draft():
             return
         try:
             from 土石方计算.services.default_section_schemes import restore_default_section_range
@@ -1946,13 +2242,18 @@ class EngineeringDrawingsDialog(QDialog):
     def _select_range(self, row, column=1):
         if self._building or column == 0:
             return
-        if self.embedded and self.has_pending_draft():
-            self._show_pending_draft()
-            return
         item = self.ranges_table.item(row, 0)
         if item is None:
             return
         part = item.data(Qt.UserRole)
+        if self.embedded and self.has_pending_draft():
+            # Applying the outgoing draft may split the selected row.
+            station = (part["station_start"] + part["station_end"]) / 2
+            if not self._can_leave_draft():
+                return
+            part = self._current_part(station)
+            if not part:
+                return
         self._building = True
         self.start_edit.setText(self._format(part["station_start"]))
         self.end_edit.setText(self._format(part["station_end"]))
@@ -1982,15 +2283,16 @@ class EngineeringDrawingsDialog(QDialog):
         self._schedule_preview()
 
     def _locate_station(self):
+        station_text = self.station_edit.text()
         station = self._valid_station()
         if station is None:
             return
-        if self.has_pending_draft():
-            self._show_pending_draft()
+        if not self._can_leave_draft():
             return
         part = self._current_part(station)
         if part and part["station_start"] - 1e-8 <= station <= part["station_end"] + 1e-8:
             self._building = True
+            self.station_edit.setText(station_text)
             self.start_edit.setText(self._format(part["station_start"]))
             self.end_edit.setText(self._format(part["station_end"]))
             self._building = False
@@ -2054,18 +2356,38 @@ class EngineeringDrawingsDialog(QDialog):
             self._schedule_preview()
 
     def _update_impact(self):
+        self._refresh_application_preview()
+        if (getattr(self, "_workbench_navigation", False) and not self._special_range_view
+                and self._aqueduct_component_kind() == "body" and not self._inspection_mode):
+            self.impact.setVisible(self._standard_application_error())
+
+    def _standard_application_error(self):
+        return bool(self.has_pending_draft() and not self.apply_button.isEnabled()
+                    and self.impact.text() and not self._material_length_view())
+
+    def _refresh_application_preview(self):
         self._report = None
         self.apply_button.setEnabled(False)
         pending = self.has_pending_draft()
         self.discard_draft_button.setEnabled(pending)
+        for path, edit in self._parameter_edits.items():
+            baseline = self._parameter_baseline.get(path)
+            text = edit.text().strip()
+            try:
+                changed = float(text) != baseline * self._parameter_scale(path)
+            except (TypeError, ValueError):
+                changed = text != self._parameter_text(path, baseline)
+            set_state(edit, "ewDirty", pending and edit.isEnabled() and (changed or path in self._overrides))
         editing_current = self._editing_current_structure()
         for control in (self.structure_choice, self.scheme_list, self.add_special_button):
             control.setEnabled(not (editing_current and pending))
-        self.apply_button.setText("应用到上述范围" if self._preview_candidate or editing_current else "预览所选方案")
+        if getattr(self, "_workbench_navigation", False):
+            self.scheme_choice.setEnabled(self.scheme_list.isEnabled())
+        self.apply_button.setText("应用修改" if self._preview_candidate or editing_current else "预览所选方案")
         asset, scheme = self._asset(), self._parameter_scheme()
         self.restore_default_button.setEnabled(bool(asset and self._default_scheme() and not self.has_pending_draft()))
         if scheme and scheme.get("structure_group") == "边坡支护":
-            self.impact.setText("支护使用独立长度清单；点击左侧「支护类型与长度计量」，无需替换主体断面或填写主结构桩号。")
+            self.impact.setText("打开「坡面支护清单」设置支护类型、每延米用量和计量长度。")
             self.length_hint.clear()
             return
         for edit, hint in ((self.start_edit, self.start_hint), (self.end_edit, self.end_hint)):
@@ -2129,7 +2451,7 @@ class EngineeringDrawingsDialog(QDialog):
                 text += f"\n替换 {replaced} 处：" + "、".join(examples) + "；未覆盖部分保留。"
             warnings = list(dict.fromkeys(str(w) for r in reports for w in r.get("warnings", [])))
             pending = list(dict.fromkeys("实际判为" + item.get("label", "对应工况") + "时需" +
-                "、".join(_field_label(path) for path in item.get("fields", []))
+                "、".join(self._parameter_label(path) for path in item.get("fields", []))
                 for report in reports for item in report.get("pending_terrain_requirements", [])))
             if pending:
                 text += "\n" + "；".join(pending[:2])
@@ -2147,7 +2469,7 @@ class EngineeringDrawingsDialog(QDialog):
         text = str(error)
         paths = set(self._parameter_edits) | _required_paths(self._scheme() or {})
         for path in sorted(paths, key=len, reverse=True):
-            text = text.replace(path, _field_label(path))
+            text = text.replace(path, self._parameter_label(path))
         return text
 
     def _show_impact(self):
@@ -2167,8 +2489,12 @@ class EngineeringDrawingsDialog(QDialog):
                 rows.append((f"{self._format(item['station_start'])}～{self._format(item['station_end'])}",
                              "断面方案", item.get("title", "未匹配"), self._scheme()["title"]))
             for item in report.get("field_changes", []):
+                path = item["field"]
+                values = [self._parameter_text(path, item[key]) if self._parameter_scale(path) == 1000
+                          and isinstance(item.get(key), (float, int)) else _display(item.get(key))
+                          for key in ("before", "after")]
                 rows.append((f"{self._format(item['station_start'])}～{self._format(item['station_end'])}",
-                             _field_label(item["field"]), _display(item.get("before")), _display(item.get("after"))))
+                             self._parameter_label(path), *values))
             for item in report.get("preserved_ranges", []):
                 rows.append((f"{self._format(item['station_start'])}～{self._format(item['station_end'])}", "范围保留", "原设置", "保持原设置"))
         table = QTableWidget(len(rows), 4)
@@ -2231,6 +2557,23 @@ class EngineeringDrawingsDialog(QDialog):
                 _set_path(part, path, value)
         return part
 
+    def _parameter_scale(self, path):
+        if path == "section.nominal_diameter_m":
+            return 1000
+        if path == "section.wall_thickness" and (self._asset() or {}).get("section_type") in {
+                "circular_culvert", "circular_siphon", "circular_channel"}:
+            return 1000
+        return 1
+
+    def _parameter_text(self, path, value):
+        if value is None:
+            return ""
+        return f"{value * 1000:.12g}" if self._parameter_scale(path) == 1000 else f"{value:g}"
+
+    def _parameter_label(self, path):
+        label = _field_label(path)
+        return label.replace("（m）", "（mm）") if self._parameter_scale(path) == 1000 else label
+
     def _load_parameters(self, *, extra_fields=None):
         self._building = True
         asset = self._candidate_asset()
@@ -2254,6 +2597,20 @@ class EngineeringDrawingsDialog(QDialog):
         for path, value in (extra_fields or {}).items():
             if isinstance(path, str) and path.startswith(("section.", "construction.")) and path.split(".")[-1] in _FIELD_NAMES:
                 values.setdefault(path, value)
+        pipes = (asset.get("section") or {}).get("pipes") or []
+        if asset.get("section_type") == "circular_culvert" and pipes:
+            for key in ("nominal_diameter_m", "wall_thickness"):
+                path = "section." + key
+                if len(pipes) == 1:
+                    if pipes[0].get(key) is not None:
+                        values[path] = pipes[0][key]
+                else:
+                    values.pop(path, None)
+        topsoil_path = "construction." + TOPSOIL_STRIPPING_THICKNESS_KEY
+        if topsoil_stripping_applicable(asset):
+            values.setdefault(topsoil_path, DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M)
+        else:
+            values.pop(topsoil_path, None)
         if asset.get("section_type") in {"u_channel", "aqueduct_u"}:
             # U-channel width is derived from radius, arc/wall angles and height.
             # A legacy rectangular width may remain in source data but has no
@@ -2261,11 +2618,25 @@ class EngineeringDrawingsDialog(QDialog):
             values.pop("section.inner_width", None)
         if self._inline_parameters:
             from 土石方计算.services.construction_rules import bedding_applicable
+            if asset.get("kind") == "open_channel":
+                hydraulic_dimensions = {
+                    "u_channel": {"inner_height", "inner_radius", "bottom_radius", "u_angle",
+                                  "u_arc_angle_degrees", "u_side_angle_degrees"},
+                    "rectangular_channel": {"inner_width", "inner_height"},
+                    "trapezoidal_channel": {"inner_width", "inner_height", "inner_side_slope", "side_slope"},
+                    "compound_trapezoidal_channel": {"inner_width", "inner_height", "compound_lower_height",
+                        "compound_bench_width", "compound_lower_slope", "compound_upper_slope", "compound_right_slope"},
+                }.get(asset.get("section_type"))
+                if hydraulic_dimensions:
+                    for field in _NET_FIELDS - hydraulic_dimensions:
+                        values.pop("section." + field, None)
             if not bedding_applicable(asset):
                 values.pop("construction.bedding_thickness", None)
                 values.pop("construction.bedding_extension", None)
         widget = QWidget()
         form = QFormLayout(widget)
+        if asset.get("section_type") == "circular_culvert" and len(pipes) > 1:
+            form.addRow(QLabel("多管圆涵的管径和壁厚可在高级构造中逐管修改。" if getattr(self, "_workbench_navigation", False) else "多管圆涵的管径和壁厚可在结构参数中逐管修改。"))
         form.setContentsMargins(3, 8, 3, 8)
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self._parameter_edits = {}
@@ -2276,7 +2647,8 @@ class EngineeringDrawingsDialog(QDialog):
         from 土石方计算.services.replacement_geometry import replacement_geometry_paths
         part = self._current_part() or {}
         enclosure = (asset.get("construction") or {}).get("encasement") or {}
-        if encasement_uniform_dimension(scheme):
+        uniform_encasement = encasement_uniform_dimension(scheme)
+        if uniform_encasement:
             for key in ("left_thickness", "right_thickness"):
                 if enclosure.get(key) is not None:
                     values["construction.encasement." + key] = enclosure[key]
@@ -2295,7 +2667,24 @@ class EngineeringDrawingsDialog(QDialog):
             manual = manual or any(_net_field(path) for path in asset.get("drawing_user_overrides", {}))
         self.net_override.setChecked(manual)
         self.net_restore.setEnabled(not self._inline_parameters or manual)
-        for path, value in sorted(values.items(), key=lambda pair: (not _net_field(pair[0]), pair[0])):
+        compact = getattr(self, "_workbench_navigation", False)
+        detail_rows = []
+        detail_keys = {
+            "foundation_replacement_thickness", "foundation_replacement_width",
+            "overburden_thickness", "shotcrete_thickness", "bedding_extension",
+            "top_thickness", "side_thickness", "bottom_thickness",
+        }
+        frequently_edited = (
+            "working_space_left", "working_space_right", "excavation_slope_left", "excavation_slope_right",
+            "bank_top_width_left", "bank_top_width_right", "bank_slope_left", "bank_slope_right", "bedding_thickness",
+        )
+        priority = {"construction." + key: index for index, key in enumerate(frequently_edited)}
+        def display_order(pair):
+            path = pair[0]
+            if compact:
+                return (priority.get(path, len(priority)), path)
+            return (not _net_field(path), path)
+        for path, value in sorted(values.items(), key=display_order):
             if path in linked:
                 from .replacement_parameters import ReplacementDimension
                 control = ReplacementDimension(path, replacement_source, scheme=scheme)
@@ -2306,21 +2695,36 @@ class EngineeringDrawingsDialog(QDialog):
                 control.changed.connect(lambda p=path: self._replacement_changed(p, initial_overrides))
                 form.addRow(_field_label(path), control)
                 continue
-            edit = QLineEdit("" if value is None else f"{value:g}")
+            text = self._parameter_text(path, value)
+            if path == topsoil_path and value == DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M:
+                text = f"{value:.2f}"
+            edit = QLineEdit(text)
             edit.setPlaceholderText("待补充")
             edit.setProperty("parameter_path", path)
             edit.installEventFilter(self)
             net = _net_field(path)
             edit.setEnabled(not net or manual)
             edit.setToolTip("水面线来源；勾选手动调整后可覆盖" if net else "修改后先预览，点击应用才写入当前区段")
+            if path == topsoil_path:
+                edit.setToolTip("按应用桩段计量，填 0 表示该段无表土剥离。")
             self._parameter_edits[path] = edit
-            form.addRow(_field_label(path), edit)
+            label = self._parameter_label(path)
+            if (compact and path not in required_paths and path.split(".")[-1] in detail_keys
+                    and not (uniform_encasement and path.startswith("construction.encasement."))):
+                detail_rows.append((label, edit))
+            else:
+                form.addRow(label, edit)
+            if compact and net:
+                form.setRowVisible(edit, manual or path in required_paths and value is None)
+            if path == "section.nominal_diameter_m":
+                from .pipe_section_form import watch_nominal_mm
+                form.addRow(watch_nominal_mm(edit))
             edit.textEdited.connect(lambda _, p=path: self._parameter_changed(p))
         from .parameter_form import DrawingSharedDimension
         grouped = (
             (drawing_workspace_dimension(scheme), ["construction.working_space_left", "construction.working_space_right"],
              "每侧工作面 b（m）", "分别设置左右工作面"),
-            (encasement_uniform_dimension(scheme), ["construction.encasement." + key for key in (
+            (uniform_encasement, ["construction.encasement." + key for key in (
              "side_thickness", "top_thickness", "bottom_thickness", "left_thickness", "right_thickness")],
              "四面包封厚度 b1（m）", "分别设置包封厚度"),
         )
@@ -2364,6 +2768,28 @@ class EngineeringDrawingsDialog(QDialog):
             self._parameter_actions["section.fill_membrane_confirmed"] = check
         if not values:
             form.addRow(QLabel("选中工程对象后显示实际参数。"))
+        self._extra_parameters = None
+        if compact:
+            net_dimensions = [(path, value) for path, value in values.items() if _net_field(path)]
+            self.net_summary.setText(" · ".join(self._parameter_label(path) + " " + self._parameter_text(path, value)
+                                                 for path, value in net_dimensions if value is not None))
+            self.net_summary.setVisible(bool(self.net_summary.text()))
+            self.net_override.setVisible(bool(net_dimensions))
+            self.net_restore.setVisible(manual)
+            if detail_rows:
+                more = self._extra_parameters = QToolButton()
+                more.setText("其他构造参数")
+                more.setCheckable(True)
+                more.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                form.addRow(more)
+                for label, field in detail_rows:
+                    form.addRow(label, field)
+                def show_details(opened):
+                    more.setArrowType(Qt.DownArrow if opened else Qt.RightArrow)
+                    for _, field in detail_rows:
+                        form.setRowVisible(field, opened)
+                more.toggled.connect(show_details)
+                show_details(False)
         old = self.parameter_scroll.takeWidget()
         self.parameter_scroll.setWidget(widget)
         if old:
@@ -2429,7 +2855,7 @@ class EngineeringDrawingsDialog(QDialog):
     def _edit_discrete_components(self, *, actual=False):
         """Place actual supports/foundations with engineering fields and chainages."""
         asset = copy.deepcopy(self._current_part() or {}) if actual else self._candidate_asset()
-        if actual and (self.structure_choice.currentText() != "渡槽" or self._aqueduct_component_kind() == "body"
+        if actual and (self._aqueduct_component_kind() == "body"
                        or asset.get("section_type") not in {"aqueduct_u", "aqueduct_rectangular"}):
             return
         members = edit_discrete_components(self, asset, self._prefix())
@@ -2462,6 +2888,11 @@ class EngineeringDrawingsDialog(QDialog):
         for path, edit in self._parameter_edits.items():
             if _net_field(path):
                 edit.setEnabled(checked)
+                if getattr(self, "_workbench_navigation", False):
+                    self.parameter_scroll.widget().layout().setRowVisible(edit, checked or not edit.text())
+        if getattr(self, "_workbench_navigation", False):
+            self.net_restore.setVisible(checked)
+            self.net_restore.setEnabled(checked)
         self._notify_draft_changed()
 
     def _parameter_changed(self, path):
@@ -2469,7 +2900,7 @@ class EngineeringDrawingsDialog(QDialog):
             return
         self._preview_candidate = True
         try:
-            value = float(self._parameter_edits[path].text())
+            value = float(self._parameter_edits[path].text()) / self._parameter_scale(path)
             if math.isfinite(value) and value >= 0:
                 if self._editing_current_structure() and value == self._parameter_baseline.get(path):
                     self._overrides.pop(path, None)
@@ -2502,16 +2933,16 @@ class EngineeringDrawingsDialog(QDialog):
             baseline = self._parameter_baseline.get(path)
             if not text:
                 if baseline is not None or path in overrides:
-                    raise ValueError(f"请填写{_field_label(path)}，或恢复原值。")
+                    raise ValueError(f"请填写{self._parameter_label(path)}，或恢复原值。")
                 continue
             try:
-                value = float(text)
+                value = float(text) / self._parameter_scale(path)
                 if not math.isfinite(value) or value < 0:
                     raise ValueError
             except ValueError:
-                raise ValueError(f"{_field_label(path)}应为不小于零的数值。") from None
+                raise ValueError(f"{self._parameter_label(path)}应为不小于零的数值。") from None
             validate_u_angle(path, value)
-            if baseline is not None and text == f"{baseline:g}":
+            if baseline is not None and text == self._parameter_text(path, baseline):
                 continue
             if baseline is None or abs(value - float(baseline)) > 1e-12:
                 overrides[path] = value
@@ -2625,13 +3056,14 @@ class EngineeringDrawingsDialog(QDialog):
         self._emit_inputs_applied()
 
     def _edit_slope_support(self):
-        if self.embedded and self.has_pending_draft():
-            self._show_pending_draft()
+        if self.embedded and not self._can_leave_draft():
             return
         from .slope_support_dialog import SlopeSupportDialog
         scheme = self._scheme() or {}
         code = str(scheme.get("scheme_id", ""))[-1:].upper()
-        dialog = SlopeSupportDialog(self.updated_inputs, self, initial_type=code if code in "ABCD" and code else "A")
+        group = self._asset() or {}
+        owner = (group["route_id"], group["asset_id"]) if getattr(self, "_workbench_navigation", False) and group else None
+        dialog = SlopeSupportDialog(self.updated_inputs, self, initial_type=code if code in "ABCD" and code else "A", owner=owner)
         if dialog.exec() != QDialog.Accepted or dialog.updated_inputs == self.updated_inputs:
             return
         asset = self._asset()
@@ -2733,11 +3165,25 @@ class EngineeringDrawingsDialog(QDialog):
         self.notice.setText(notice)
         self._emit_inputs_applied()
 
+    def _regenerate_aqueduct_frames(self):
+        from 土石方计算.services.aqueduct_frames import generate_aqueduct_frames
+        part = self._current_part()
+        if not getattr(self, "_stale_component", False) or not part:
+            return
+        route = next((item for item in self.updated_inputs.get("networks", ())
+                      if str(item.get("route_id") or item.get("network_id")) == self.selected_route_id()), {})
+        try:
+            updated = generate_aqueduct_frames(part, self._terrain, alignment=route.get("alignment"))
+        except ValueError as error:
+            self.stale_message.setText(str(error))
+            return
+        self._commit_aqueduct_part(part, updated, self._aqueduct_component_kind(), "排架与基础已按当前资料重新生成。")
+
     def _edit_aqueduct_frames(self, component=None):
         from .aqueduct_frames_dialog import AqueductFramesDialog
         component = component or self._aqueduct_component_kind()
         group, part = self._asset(), self._current_part()
-        if (component not in {"columns", "foundation"} or self.structure_choice.currentText() != "渡槽"
+        if (component not in {"columns", "foundation"}
                 or not self.frame_button.isEnabled() or not group or not part
                 or part.get("section_type") not in {"aqueduct_u", "aqueduct_rectangular"}):
             return
@@ -2757,8 +3203,7 @@ class EngineeringDrawingsDialog(QDialog):
             "当前渡槽区段排架与基础布置已更新，柱与基础标高联动；正式工程量需重新计算。")
 
     def _use_dn_envelope(self):
-        if self.embedded and self.has_pending_draft():
-            self._show_pending_draft()
+        if self.embedded and not self._can_leave_draft():
             return
         from 土石方计算.services.pipe_dimensions import use_nominal_pipe_envelope
         group = self._asset()
@@ -2774,7 +3219,7 @@ class EngineeringDrawingsDialog(QDialog):
                 try:
                     use_nominal_pipe_envelope(asset)
                 except (ValueError, TypeError) as error:
-                    self.notice.setText("尚未采用DN占位：" + str(error))
+                    self.notice.setText("施工外径未更新：" + str(error))
                     return
                 from 土石方计算.services.section_scheme_bindings import _get
                 for key in ("missing_fields", "source_missing_fields"):
@@ -2785,12 +3230,12 @@ class EngineeringDrawingsDialog(QDialog):
             candidate["construction_assumptions"] = [r for r in candidate["construction_assumptions"]
                 if (r.get("asset_id"), r.get("field")) not in removed]
         if candidate == self.updated_inputs:
-            self.notice.setText("当前管道已采用DN占位或明确实际外径，参数未改变。")
+            self.notice.setText("当前施工外径已取公称直径或已知实际外径。")
             return
         self._history.append(copy.deepcopy(self.updated_inputs)); self.updated_inputs = candidate
         self.has_changes = True; self.undo_button.setEnabled(True)
         self._refresh_assets((group["route_id"], group["asset_id"]))
-        self.notice.setText("当前管道已采用DN施工占位，明确实际外径保留；缺实际壁厚的管材量未计，正式工程量需重新计算。")
+        self.notice.setText("已采用公称直径作为施工外径。已知实际外径的管段沿用实际值，缺少壁厚的管段仅计管外土方。")
         self._emit_inputs_applied()
 
     def _schedule_preview(self):
@@ -2827,6 +3272,8 @@ class EngineeringDrawingsDialog(QDialog):
             self._advanced_parameters(focus_path=path)
             return
         if self.parameter_scroll.widget().isAncestorOf(target):
+            if not target.isVisibleTo(self.parameter_scroll) and self._extra_parameters and target.isEnabled():
+                self._extra_parameters.setChecked(True)
             self.parameter_scroll.ensureWidgetVisible(target)
         if target.isEnabled():
             target.setFocus()
@@ -2893,9 +3340,9 @@ class EngineeringDrawingsDialog(QDialog):
             self.preview_stack.setCurrentWidget(self.preview)
             self._schedule_preview()
 
-    def _source_reference(self):
+    def _source_reference(self, scheme=None):
         from 土石方计算.services.section_scheme_bindings import _preview_names
-        scheme = self._parameter_scheme() or {}
+        scheme = scheme or self._parameter_scheme() or {}
         case = (self._record or {}).get("terrain_case", {})
         if case.get("source_preview") in _preview_names(scheme):
             return case["source_preview"]
@@ -2906,14 +3353,23 @@ class EngineeringDrawingsDialog(QDialog):
 
     def _show_source(self):
         self.preview_stack.setCurrentWidget(self.preview)
-        status = self.preview.show_scheme_drawing(self._parameter_scheme() or {}, self._source_reference(),
+        adopted = self._parameter_scheme()
+        scheme = adopted or self._scheme() or {}
+        status = self.preview.show_scheme_drawing(scheme, self._source_reference(scheme),
             self.library_path.parent, self.updated_inputs.get("input_files", []))
+        if not adopted and scheme and self._asset():
+            status = "参考原图 · " + status
         self.view_status.setText(status)
 
     def _start_preview(self):
         if self._closed:
             return
         component_view = self._aqueduct_component_kind() != "body"
+        if component_view and getattr(self, "_stale_component", False):
+            self._preview_pending = False
+            self.preview_stack.setCurrentWidget(self.stale_panel)
+            self.progress.clear()
+            return
         if self.view_mode.currentData() == "model" and not component_view:
             self._preview_pending = False
             self._show_parametric_model()
@@ -2985,7 +3441,7 @@ class EngineeringDrawingsDialog(QDialog):
         def failed(error):
             if epoch == self._epoch and not self._closed:
                 self.preview.show_message("当前断面无法生成：\n" + str(error))
-                self.progress.setText("预览未完成；可切换原 DXF 对照并补齐所需参数。")
+                self.progress.clear()
         self.runner.submit(work, on_success=done, on_error=failed,
                            on_cancelled=lambda: self.progress.setText("预览已取消"))
 

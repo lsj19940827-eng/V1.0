@@ -17,6 +17,8 @@ from 土石方计算.services.sluice_gate import (
     reference_gate_dimensions, reference_gate_lining, resolve_gate_section,
 )
 
+from .object_workspace_header import ObjectWorkspaceHeader
+from .theme import set_role, set_state
 from .channel_size_calculator import RectangularChannelCalculator
 from .section_preparation import construction_field_label, flow_section_label
 from .section_scheme_view import SectionSchemeView
@@ -33,14 +35,12 @@ _FIELDS = (
 )
 
 
-class GateSectionPage(QScrollArea):
+class GateSectionPage(QWidget):
     applied = Signal(object, object)
     draft_changed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWidgetResizable(True)
-        self.setFrameShape(QScrollArea.NoFrame)
         self._key = None
         self._asset = None
         self._reference = None
@@ -49,19 +49,12 @@ class GateSectionPage(QScrollArea):
         self._calculator_values = {}
         self._calculator_defaults = {}
         self._suggested_dimensions = {}
-        content = QWidget()
-        self.setWidget(content)
-        layout = QVBoxLayout(content)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 9, 9, 6)
 
-        self.title = QLabel()
-        self.title.setTextFormat(Qt.PlainText)
-        self.title.setStyleSheet("font-size:20px;font-weight:600;color:#18212E")
-        layout.addWidget(self.title)
-        self.span = QLabel()
-        self.span.setTextFormat(Qt.PlainText)
-        self.span.setStyleSheet("color:#596578")
-        layout.addWidget(self.span)
+        self.header = ObjectWorkspaceHeader()
+        self.title, self.span = self.header.title, self.header.meta
+        layout.addWidget(self.header)
 
         body = QHBoxLayout()
         layout.addLayout(body, 1)
@@ -69,8 +62,17 @@ class GateSectionPage(QScrollArea):
         self.preview.setMinimumWidth(300)
         self.preview.setAccessibleName("闸室参数化断面")
         body.addWidget(self.preview, 1)
-        right = QVBoxLayout()
-        body.addLayout(right)
+        self.parameter_scroll = set_role(QScrollArea(), "editorScroll")
+        self.parameter_scroll.setFrameShape(QScrollArea.NoFrame)
+        self.parameter_scroll.setWidgetResizable(True)
+        self.parameter_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.parameter_scroll.setMinimumWidth(240)
+        self.parameter_scroll.setMaximumWidth(300)
+        side = QWidget()
+        self.parameter_scroll.setWidget(side)
+        right = QVBoxLayout(side)
+        right.setContentsMargins(0, 0, 4, 0)
+        body.addWidget(self.parameter_scroll)
         parameters = QGroupBox("闸室结构参数")
         right.addWidget(parameters)
         form = QFormLayout(parameters)
@@ -87,7 +89,7 @@ class GateSectionPage(QScrollArea):
             edit.editingFinished.connect(self._refresh_preview)
             self.edits[path] = edit
             form.addRow(title, edit)
-        self.calculator = RectangularChannelCalculator()
+        self.calculator = RectangularChannelCalculator(compact=True)
         self.calculator.dimensions_applied.connect(self._use_channel_dimensions)
         self.calculator.inputs_edited.connect(self.draft_changed)
         right.addWidget(self.calculator)
@@ -101,11 +103,11 @@ class GateSectionPage(QScrollArea):
         self.status = QLabel()
         self.status.setWordWrap(True)
         actions.addWidget(self.status, 1)
-        self.discard_button = QPushButton("放弃未应用修改")
+        self.discard_button = QPushButton("放弃修改")
         self.discard_button.clicked.connect(self._discard)
         actions.addWidget(self.discard_button)
-        self.apply_button = QPushButton("应用到当前闸")
-        self.apply_button.setStyleSheet("background:#1965A7;color:white;font-weight:600;padding:6px 12px;")
+        self.apply_button = QPushButton("应用修改")
+        set_role(self.apply_button, "primary")
         self.apply_button.clicked.connect(self._apply)
         actions.addWidget(self.apply_button)
 
@@ -116,6 +118,7 @@ class GateSectionPage(QScrollArea):
         self._key, self._asset, self._reference = key, asset, reference
         self._prefix = owner.get("station_prefix") or "K"
         self.title.setText(str(asset.get("name") or "闸"))
+        self._route_label = (owner or {}).get("name") or (owner or {}).get("route_name")
         name = (reference or {}).get("name")
         flow = flow_section_label((reference or {}).get("flow_section"))
         if reference:
@@ -262,7 +265,9 @@ class GateSectionPage(QScrollArea):
         self.discard_button.setEnabled(self._key in self._drafts)
         self.apply_button.setEnabled(False)
         self.quantity_label.clear()
-        captions = [flow_section_label(self._asset.get("flow_section"))]
+        captions = [self._route_label, flow_section_label(self._asset.get("flow_section"))]
+        for path, edit in self.edits.items():
+            set_state(edit, "ewDirty", path in self._drafts.get(self._key, {}))
         station = self._asset.get("gate_station")
         if station is not None:
             captions.append(f"中心桩号 {format_station(station, self._prefix)}")
@@ -271,6 +276,7 @@ class GateSectionPage(QScrollArea):
         except ValueError as error:
             self.span.setText(" · ".join(filter(None, captions)))
             self.status.setText(str(error))
+            self.header.set_status("待补", "warning")
             return
         start, end = gate_station_range(candidate)
         if start is not None and end is not None:
@@ -295,12 +301,14 @@ class GateSectionPage(QScrollArea):
             items = gate_quantity_items(candidate, self._reference)
         except ValueError as error:
             self.status.setText(str(error))
+            self.header.set_status("待补", "warning")
             return
         if items:
             details = [f"{item['name']} {item['quantity']:.3f} m³" for item in items]
             details.append(f"合计 {math.fsum(item['quantity'] for item in items):.3f} m³")
             self.quantity_label.setText("  ·  ".join(details))
         missing = gate_missing_fields(candidate, self._reference)
+        self.header.set_status("待补" if missing else "可算", "warning" if missing else "success")
         self.status.setText("待补 " + "、".join(construction_field_label(path) for path in missing) if missing else "")
         changed = any(candidate.get(key, {}) != self._asset.get(key, {}) for key in ("section", "construction"))
         self.apply_button.setEnabled(not missing and (self._key in self._drafts or changed))

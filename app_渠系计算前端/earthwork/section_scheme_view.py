@@ -25,7 +25,7 @@ def pipe_cut_note(pipes):
         diameter = pipe.get("outer_diameter")
         nominal = pipe.get("nominal_diameter_m")
         designation = f"DN{1000 * nominal:g} " if nominal else ""
-        label = designation + "施工占位直径"
+        label = designation + "施工外径"
     else:
         diameter = pipe.get("inner_diameter")
         label = "管轴法向净内径"

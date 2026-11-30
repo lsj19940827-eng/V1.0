@@ -1,0 +1,3013 @@
+{
+  "case_name": "马鹏支渠",
+  "design_source": {
+    "hydraulic_project_sha256": "61b5b8eb470cc8ae7a6676b9adf33492807c609d2e003ab3f9993b05da02d6be",
+    "workbook_sha256": "4c328fe76acf01dc1696a83173caded6fa408bab20a4148d4ca9fa44e3d570a0",
+    "water_profile_provenance": {
+      "channel_name": "马鹏",
+      "channel_level": "支渠",
+      "source_sha256": "4c328fe76acf01dc1696a83173caded6fa408bab20a4148d4ca9fa44e3d570a0"
+    }
+  },
+  "_fixture_source": {
+    "file": "outputs\\两算例_水面线成果_覆土2.5m_施工假定_20261015_正式交付_r2\\马鹏支渠_水面线成果_覆土2.5m_施工假定\\计算输入.json",
+    "sha256": "e2c7f9cd09744a03959e064a00a2b7ae4b6c6e145f5066c515bc4a9c69219a3e",
+    "extraction": "Identity, actual source BC/MC/EC and alignment station lengths copied without rounding; unrelated water loss details omitted."
+  },
+  "networks": [
+    {
+      "network_id": "network-a3dd336f763904bf",
+      "source_identity": "water_profile",
+      "source": {
+        "kind": "water_profile_panel"
+      },
+      "alignment": {
+        "station_basis": "true_plan_arclength",
+        "ip_station_convention": "rounded_corner_arc_midpoint; original_IP_XY_preserved_separately",
+        "start_station": 0.0,
+        "end_station": 6909.824957911857,
+        "elements": [
+          {
+            "kind": "line",
+            "station_start": 0.0,
+            "station_end": 20.000027946430748,
+            "length": 20.000027946430748
+          },
+          {
+            "kind": "line",
+            "station_start": 20.000027946430748,
+            "station_end": 623.488582245966,
+            "length": 603.4885542995353
+          },
+          {
+            "kind": "arc",
+            "station_start": 623.488582245966,
+            "station_end": 624.5883568777766,
+            "length": 1.0997746318106465
+          },
+          {
+            "kind": "line",
+            "station_start": 624.5883568777766,
+            "station_end": 1326.540085940438,
+            "length": 701.9517290626615
+          },
+          {
+            "kind": "arc",
+            "station_start": 1326.540085940438,
+            "station_end": 1327.0152929665,
+            "length": 0.4752070260619803
+          },
+          {
+            "kind": "line",
+            "station_start": 1327.0152929665,
+            "station_end": 1693.2535674790279,
+            "length": 366.2382745125278
+          },
+          {
+            "kind": "arc",
+            "station_start": 1693.2535674790279,
+            "station_end": 1695.2805257747457,
+            "length": 2.0269582957178045
+          },
+          {
+            "kind": "line",
+            "station_start": 1695.2805257747457,
+            "station_end": 1878.0993478617602,
+            "length": 182.8188220870145
+          },
+          {
+            "kind": "arc",
+            "station_start": 1878.0993478617602,
+            "station_end": 1879.747474002654,
+            "length": 1.648126140893737
+          },
+          {
+            "kind": "line",
+            "station_start": 1879.747474002654,
+            "station_end": 1919.6664788158803,
+            "length": 39.919004813226366
+          },
+          {
+            "kind": "arc",
+            "station_start": 1919.6664788158803,
+            "station_end": 1924.1311489184332,
+            "length": 4.464670102552873
+          },
+          {
+            "kind": "line",
+            "station_start": 1924.1311489184332,
+            "station_end": 1978.4340215266059,
+            "length": 54.30287260817272
+          },
+          {
+            "kind": "arc",
+            "station_start": 1978.4340215266059,
+            "station_end": 1983.008871217646,
+            "length": 4.574849691040072
+          },
+          {
+            "kind": "line",
+            "station_start": 1983.008871217646,
+            "station_end": 2036.2016876189834,
+            "length": 53.192816401337495
+          },
+          {
+            "kind": "arc",
+            "station_start": 2036.2016876189834,
+            "station_end": 2037.6269854747993,
+            "length": 1.4252978558158702
+          },
+          {
+            "kind": "line",
+            "station_start": 2037.6269854747993,
+            "station_end": 2079.115830648943,
+            "length": 41.488845174143535
+          },
+          {
+            "kind": "arc",
+            "station_start": 2079.115830648943,
+            "station_end": 2081.930210641164,
+            "length": 2.8143799922213475
+          },
+          {
+            "kind": "line",
+            "station_start": 2081.930210641164,
+            "station_end": 2221.6346625770793,
+            "length": 139.70445193591513
+          },
+          {
+            "kind": "arc",
+            "station_start": 2221.6346625770793,
+            "station_end": 2222.5228537722182,
+            "length": 0.8881911951389156
+          },
+          {
+            "kind": "line",
+            "station_start": 2222.5228537722182,
+            "station_end": 2657.567568080177,
+            "length": 435.04471430795866
+          },
+          {
+            "kind": "arc",
+            "station_start": 2657.567568080177,
+            "station_end": 2658.1769282765435,
+            "length": 0.6093601963666515
+          },
+          {
+            "kind": "line",
+            "station_start": 2658.1769282765435,
+            "station_end": 2861.2848700045956,
+            "length": 203.10794172805208
+          },
+          {
+            "kind": "arc",
+            "station_start": 2861.2848700045956,
+            "station_end": 2863.9763258309367,
+            "length": 2.691455826341098
+          },
+          {
+            "kind": "line",
+            "station_start": 2863.9763258309367,
+            "station_end": 2914.158489339701,
+            "length": 50.18216350876446
+          },
+          {
+            "kind": "arc",
+            "station_start": 2914.158489339701,
+            "station_end": 2916.3775248276397,
+            "length": 2.219035487938527
+          },
+          {
+            "kind": "line",
+            "station_start": 2916.3775248276397,
+            "station_end": 2976.9166370071644,
+            "length": 60.539112179524636
+          },
+          {
+            "kind": "arc",
+            "station_start": 2976.9166370071644,
+            "station_end": 2978.4522107296657,
+            "length": 1.53557372250134
+          },
+          {
+            "kind": "line",
+            "station_start": 2978.4522107296657,
+            "station_end": 3106.733382189711,
+            "length": 128.28117146004524
+          },
+          {
+            "kind": "line",
+            "station_start": 3106.733382189711,
+            "station_end": 3111.133214071396,
+            "length": 4.399831881685259
+          },
+          {
+            "kind": "arc",
+            "station_start": 3111.133214071396,
+            "station_end": 3111.6008195691265,
+            "length": 0.46760549773034654
+          },
+          {
+            "kind": "line",
+            "station_start": 3111.6008195691265,
+            "station_end": 3131.447121975917,
+            "length": 19.846302406790528
+          },
+          {
+            "kind": "arc",
+            "station_start": 3131.447121975917,
+            "station_end": 3132.383675353382,
+            "length": 0.9365533774648611
+          },
+          {
+            "kind": "line",
+            "station_start": 3132.383675353382,
+            "station_end": 3197.3837287444926,
+            "length": 65.00005339111067
+          },
+          {
+            "kind": "arc",
+            "station_start": 3197.3837287444926,
+            "station_end": 3197.3837364501096,
+            "length": 7.705617008468835e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 3197.3837364501096,
+            "station_end": 3232.5361363303873,
+            "length": 35.1523998802777
+          },
+          {
+            "kind": "arc",
+            "station_start": 3232.5361363303873,
+            "station_end": 3238.788450858251,
+            "length": 6.252314527863746
+          },
+          {
+            "kind": "line",
+            "station_start": 3238.788450858251,
+            "station_end": 3296.161911188746,
+            "length": 57.37346033049516
+          },
+          {
+            "kind": "arc",
+            "station_start": 3296.161911188746,
+            "station_end": 3301.4409773245807,
+            "length": 5.279066135834455
+          },
+          {
+            "kind": "line",
+            "station_start": 3301.4409773245807,
+            "station_end": 3361.440932649341,
+            "length": 59.99995532476032
+          },
+          {
+            "kind": "arc",
+            "station_start": 3361.440932649341,
+            "station_end": 3361.4409435388943,
+            "length": 1.0889553323067958e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 3361.4409435388943,
+            "station_end": 3374.7531939432884,
+            "length": 13.312250404394035
+          },
+          {
+            "kind": "arc",
+            "station_start": 3374.7531939432884,
+            "station_end": 3374.753223901135,
+            "length": 2.9957846436445834e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 3374.753223901135,
+            "station_end": 3382.9222961867004,
+            "length": 8.169072285565562
+          },
+          {
+            "kind": "arc",
+            "station_start": 3382.9222961867004,
+            "station_end": 3386.253245451159,
+            "length": 3.330949264458468
+          },
+          {
+            "kind": "line",
+            "station_start": 3386.253245451159,
+            "station_end": 3425.773231129571,
+            "length": 39.51998567841201
+          },
+          {
+            "kind": "arc",
+            "station_start": 3425.773231129571,
+            "station_end": 3427.223100880301,
+            "length": 1.4498697507301586
+          },
+          {
+            "kind": "line",
+            "station_start": 3427.223100880301,
+            "station_end": 3457.810916438774,
+            "length": 30.587815558472812
+          },
+          {
+            "kind": "arc",
+            "station_start": 3457.810916438774,
+            "station_end": 3460.851859515218,
+            "length": 3.040943076444364
+          },
+          {
+            "kind": "line",
+            "station_start": 3460.851859515218,
+            "station_end": 3480.1812736307147,
+            "length": 19.329414115496547
+          },
+          {
+            "kind": "arc",
+            "station_start": 3480.1812736307147,
+            "station_end": 3481.509995410302,
+            "length": 1.3287217795873403
+          },
+          {
+            "kind": "line",
+            "station_start": 3481.509995410302,
+            "station_end": 3537.715527324308,
+            "length": 56.20553191400586
+          },
+          {
+            "kind": "arc",
+            "station_start": 3537.715527324308,
+            "station_end": 3542.54493926391,
+            "length": 4.829411939601869
+          },
+          {
+            "kind": "line",
+            "station_start": 3542.54493926391,
+            "station_end": 3580.0709408972607,
+            "length": 37.526001633350916
+          },
+          {
+            "kind": "arc",
+            "station_start": 3580.0709408972607,
+            "station_end": 3584.176885776804,
+            "length": 4.105944879543131
+          },
+          {
+            "kind": "line",
+            "station_start": 3584.176885776804,
+            "station_end": 3632.853417286609,
+            "length": 48.676531509805045
+          },
+          {
+            "kind": "arc",
+            "station_start": 3632.853417286609,
+            "station_end": 3634.882581484007,
+            "length": 2.0291641973981314
+          },
+          {
+            "kind": "line",
+            "station_start": 3634.882581484007,
+            "station_end": 3652.7188526794225,
+            "length": 17.83627119541552
+          },
+          {
+            "kind": "arc",
+            "station_start": 3652.7188526794225,
+            "station_end": 3657.029293190331,
+            "length": 4.310440510908393
+          },
+          {
+            "kind": "line",
+            "station_start": 3657.029293190331,
+            "station_end": 3702.841675844391,
+            "length": 45.81238265406
+          },
+          {
+            "kind": "arc",
+            "station_start": 3702.841675844391,
+            "station_end": 3710.300339071795,
+            "length": 7.458663227404031
+          },
+          {
+            "kind": "line",
+            "station_start": 3710.300339071795,
+            "station_end": 3728.1062982424205,
+            "length": 17.805959170625556
+          },
+          {
+            "kind": "arc",
+            "station_start": 3728.1062982424205,
+            "station_end": 3728.1063106364422,
+            "length": 1.2394021723594051e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 3728.1063106364422,
+            "station_end": 3736.106322321043,
+            "length": 8.00001168460085
+          },
+          {
+            "kind": "arc",
+            "station_start": 3736.106322321043,
+            "station_end": 3739.965490405863,
+            "length": 3.859168084819885
+          },
+          {
+            "kind": "line",
+            "station_start": 3739.965490405863,
+            "station_end": 3774.9655441948353,
+            "length": 35.00005378897231
+          },
+          {
+            "kind": "arc",
+            "station_start": 3774.9655441948353,
+            "station_end": 3774.9655470196035,
+            "length": 2.8247682166693266e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 3774.9655470196035,
+            "station_end": 3808.2393756283827,
+            "length": 33.27382860877924
+          },
+          {
+            "kind": "arc",
+            "station_start": 3808.2393756283827,
+            "station_end": 3813.6421859650936,
+            "length": 5.4028103367109
+          },
+          {
+            "kind": "line",
+            "station_start": 3813.6421859650936,
+            "station_end": 3833.6421720061135,
+            "length": 19.999986041019838
+          },
+          {
+            "kind": "arc",
+            "station_start": 3833.6421720061135,
+            "station_end": 3833.6421749419665,
+            "length": 2.9358529900491703e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 3833.6421749419665,
+            "station_end": 3894.113234320628,
+            "length": 60.47105937866172
+          },
+          {
+            "kind": "arc",
+            "station_start": 3894.113234320628,
+            "station_end": 3899.0165066705285,
+            "length": 4.903272349900362
+          },
+          {
+            "kind": "line",
+            "station_start": 3899.0165066705285,
+            "station_end": 3986.265299562528,
+            "length": 87.24879289199953
+          },
+          {
+            "kind": "arc",
+            "station_start": 3986.265299562528,
+            "station_end": 3987.991468288809,
+            "length": 1.7261687262807754
+          },
+          {
+            "kind": "line",
+            "station_start": 3987.991468288809,
+            "station_end": 4016.225058562611,
+            "length": 28.233590273802292
+          },
+          {
+            "kind": "arc",
+            "station_start": 4016.225058562611,
+            "station_end": 4020.723287246691,
+            "length": 4.498228684080004
+          },
+          {
+            "kind": "line",
+            "station_start": 4020.723287246691,
+            "station_end": 4020.7233922088067,
+            "length": 0.000104962115528906
+          },
+          {
+            "kind": "arc",
+            "station_start": 4020.7233922088067,
+            "station_end": 4020.723400108075,
+            "length": 7.89926843935973e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 4020.723400108075,
+            "station_end": 4041.3343598842725,
+            "length": 20.610959776197433
+          },
+          {
+            "kind": "arc",
+            "station_start": 4041.3343598842725,
+            "station_end": 4045.899340309372,
+            "length": 4.564980425099293
+          },
+          {
+            "kind": "line",
+            "station_start": 4045.899340309372,
+            "station_end": 4076.4441711920967,
+            "length": 30.54483088272491
+          },
+          {
+            "kind": "arc",
+            "station_start": 4076.4441711920967,
+            "station_end": 4083.506697179449,
+            "length": 7.062525987352274
+          },
+          {
+            "kind": "line",
+            "station_start": 4083.506697179449,
+            "station_end": 4098.150414278338,
+            "length": 14.643717098888828
+          },
+          {
+            "kind": "arc",
+            "station_start": 4098.150414278338,
+            "station_end": 4100.697740527832,
+            "length": 2.54732624949429
+          },
+          {
+            "kind": "line",
+            "station_start": 4100.697740527832,
+            "station_end": 4124.721364234195,
+            "length": 24.02362370636274
+          },
+          {
+            "kind": "arc",
+            "station_start": 4124.721364234195,
+            "station_end": 4126.119882412543,
+            "length": 1.3985181783482403
+          },
+          {
+            "kind": "line",
+            "station_start": 4126.119882412543,
+            "station_end": 4140.902995982789,
+            "length": 14.783113570246314
+          },
+          {
+            "kind": "arc",
+            "station_start": 4140.902995982789,
+            "station_end": 4143.144320050289,
+            "length": 2.2413240674995905
+          },
+          {
+            "kind": "line",
+            "station_start": 4143.144320050289,
+            "station_end": 4169.225181961331,
+            "length": 26.08086191104212
+          },
+          {
+            "kind": "arc",
+            "station_start": 4169.225181961331,
+            "station_end": 4173.7137499815,
+            "length": 4.488568020168714
+          },
+          {
+            "kind": "line",
+            "station_start": 4173.7137499815,
+            "station_end": 4204.962794055851,
+            "length": 31.249044074351332
+          },
+          {
+            "kind": "arc",
+            "station_start": 4204.962794055851,
+            "station_end": 4204.962796349802,
+            "length": 2.2939511836739257e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 4204.962796349802,
+            "station_end": 4223.117882059495,
+            "length": 18.155085709692685
+          },
+          {
+            "kind": "arc",
+            "station_start": 4223.117882059495,
+            "station_end": 4223.378118277421,
+            "length": 0.26023621792592166
+          },
+          {
+            "kind": "line",
+            "station_start": 4223.378118277421,
+            "station_end": 4291.05153361817,
+            "length": 67.67341534074876
+          },
+          {
+            "kind": "arc",
+            "station_start": 4291.05153361817,
+            "station_end": 4293.603902115873,
+            "length": 2.5523684977033554
+          },
+          {
+            "kind": "line",
+            "station_start": 4293.603902115873,
+            "station_end": 4327.268317676872,
+            "length": 33.66441556099926
+          },
+          {
+            "kind": "arc",
+            "station_start": 4327.268317676872,
+            "station_end": 4329.447307461543,
+            "length": 2.1789897846701933
+          },
+          {
+            "kind": "line",
+            "station_start": 4329.447307461543,
+            "station_end": 4374.9455226159025,
+            "length": 45.49821515435997
+          },
+          {
+            "kind": "line",
+            "station_start": 4374.9455226159025,
+            "station_end": 4380.168287542328,
+            "length": 5.222764926425043
+          },
+          {
+            "kind": "arc",
+            "station_start": 4380.168287542328,
+            "station_end": 4381.483319035725,
+            "length": 1.3150314933973277
+          },
+          {
+            "kind": "line",
+            "station_start": 4381.483319035725,
+            "station_end": 4498.040426670503,
+            "length": 116.55710763477782
+          },
+          {
+            "kind": "arc",
+            "station_start": 4498.040426670503,
+            "station_end": 4500.187019081941,
+            "length": 2.146592411438178
+          },
+          {
+            "kind": "line",
+            "station_start": 4500.187019081941,
+            "station_end": 4535.744856991509,
+            "length": 35.55783790956775
+          },
+          {
+            "kind": "arc",
+            "station_start": 4535.744856991509,
+            "station_end": 4536.946478659486,
+            "length": 1.2016216679776335
+          },
+          {
+            "kind": "line",
+            "station_start": 4536.946478659486,
+            "station_end": 4572.921695862735,
+            "length": 35.975217203248576
+          },
+          {
+            "kind": "line",
+            "station_start": 4572.921695862735,
+            "station_end": 4607.269631353359,
+            "length": 34.34793549062397
+          },
+          {
+            "kind": "arc",
+            "station_start": 4607.269631353359,
+            "station_end": 4607.269649653937,
+            "length": 1.830057863116963e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 4607.269649653937,
+            "station_end": 4630.7202015203875,
+            "length": 23.45055186645004
+          },
+          {
+            "kind": "arc",
+            "station_start": 4630.7202015203875,
+            "station_end": 4631.70218920642,
+            "length": 0.9819876860328804
+          },
+          {
+            "kind": "line",
+            "station_start": 4631.70218920642,
+            "station_end": 4709.765045653829,
+            "length": 78.0628564474082
+          },
+          {
+            "kind": "arc",
+            "station_start": 4709.765045653829,
+            "station_end": 4711.257743659002,
+            "length": 1.4926980051732244
+          },
+          {
+            "kind": "line",
+            "station_start": 4711.257743659002,
+            "station_end": 4728.501264229334,
+            "length": 17.243520570332294
+          },
+          {
+            "kind": "arc",
+            "station_start": 4728.501264229334,
+            "station_end": 4731.779913138935,
+            "length": 3.2786489096006335
+          },
+          {
+            "kind": "line",
+            "station_start": 4731.779913138935,
+            "station_end": 4755.304797991989,
+            "length": 23.524884853054573
+          },
+          {
+            "kind": "arc",
+            "station_start": 4755.304797991989,
+            "station_end": 4755.30480759183,
+            "length": 9.599840268492699e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 4755.30480759183,
+            "station_end": 4778.0992547636415,
+            "length": 22.794447171811953
+          },
+          {
+            "kind": "arc",
+            "station_start": 4778.0992547636415,
+            "station_end": 4779.221845158051,
+            "length": 1.122590394409599
+          },
+          {
+            "kind": "line",
+            "station_start": 4779.221845158051,
+            "station_end": 4798.648396798597,
+            "length": 19.426551640545767
+          },
+          {
+            "kind": "arc",
+            "station_start": 4798.648396798597,
+            "station_end": 4801.217912610371,
+            "length": 2.569515811774181
+          },
+          {
+            "kind": "line",
+            "station_start": 4801.217912610371,
+            "station_end": 4828.564772719629,
+            "length": 27.34686010925816
+          },
+          {
+            "kind": "arc",
+            "station_start": 4828.564772719629,
+            "station_end": 4828.564794640839,
+            "length": 2.1921209736319724e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 4828.564794640839,
+            "station_end": 4838.274031790485,
+            "length": 9.70923714964647
+          },
+          {
+            "kind": "arc",
+            "station_start": 4838.274031790485,
+            "station_end": 4842.789737535747,
+            "length": 4.5157057452615845
+          },
+          {
+            "kind": "line",
+            "station_start": 4842.789737535747,
+            "station_end": 4951.3657016181005,
+            "length": 108.5759640823535
+          },
+          {
+            "kind": "arc",
+            "station_start": 4951.3657016181005,
+            "station_end": 4959.463229708582,
+            "length": 8.097528090481319
+          },
+          {
+            "kind": "line",
+            "station_start": 4959.463229708582,
+            "station_end": 5018.552848848136,
+            "length": 59.08961913955409
+          },
+          {
+            "kind": "arc",
+            "station_start": 5018.552848848136,
+            "station_end": 5021.096494627874,
+            "length": 2.5436457797377443
+          },
+          {
+            "kind": "line",
+            "station_start": 5021.096494627874,
+            "station_end": 5076.019244660575,
+            "length": 54.922750032701515
+          },
+          {
+            "kind": "arc",
+            "station_start": 5076.019244660575,
+            "station_end": 5080.8991965342775,
+            "length": 4.879951873702339
+          },
+          {
+            "kind": "line",
+            "station_start": 5080.8991965342775,
+            "station_end": 5103.793302997759,
+            "length": 22.894106463481876
+          },
+          {
+            "kind": "arc",
+            "station_start": 5103.793302997759,
+            "station_end": 5107.360688290549,
+            "length": 3.5673852927893677
+          },
+          {
+            "kind": "line",
+            "station_start": 5107.360688290549,
+            "station_end": 5127.360703554812,
+            "length": 20.00001526426331
+          },
+          {
+            "kind": "arc",
+            "station_start": 5127.360703554812,
+            "station_end": 5127.360705307634,
+            "length": 1.7528218450024724e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 5127.360705307634,
+            "station_end": 5161.4812731785805,
+            "length": 34.120567870946616
+          },
+          {
+            "kind": "arc",
+            "station_start": 5161.4812731785805,
+            "station_end": 5164.755730093794,
+            "length": 3.2744569152137046
+          },
+          {
+            "kind": "line",
+            "station_start": 5164.755730093794,
+            "station_end": 5180.986860203902,
+            "length": 16.231130110108097
+          },
+          {
+            "kind": "arc",
+            "station_start": 5180.986860203902,
+            "station_end": 5183.739382049501,
+            "length": 2.752521845598494
+          },
+          {
+            "kind": "line",
+            "station_start": 5183.739382049501,
+            "station_end": 5196.560439170253,
+            "length": 12.821057120751902
+          },
+          {
+            "kind": "arc",
+            "station_start": 5196.560439170253,
+            "station_end": 5199.122587834133,
+            "length": 2.56214866388018
+          },
+          {
+            "kind": "line",
+            "station_start": 5199.122587834133,
+            "station_end": 5219.122582854924,
+            "length": 19.999995020791175
+          },
+          {
+            "kind": "arc",
+            "station_start": 5219.122582854924,
+            "station_end": 5219.122609015096,
+            "length": 2.6160171728406567e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 5219.122609015096,
+            "station_end": 5261.097153133976,
+            "length": 41.97454411887975
+          },
+          {
+            "kind": "arc",
+            "station_start": 5261.097153133976,
+            "station_end": 5264.28615631581,
+            "length": 3.189003181834778
+          },
+          {
+            "kind": "line",
+            "station_start": 5264.28615631581,
+            "station_end": 5365.944194354976,
+            "length": 101.65803803916606
+          },
+          {
+            "kind": "arc",
+            "station_start": 5365.944194354976,
+            "station_end": 5373.738520766554,
+            "length": 7.794326411577458
+          },
+          {
+            "kind": "line",
+            "station_start": 5373.738520766554,
+            "station_end": 5460.985466020431,
+            "length": 87.24694525387713
+          },
+          {
+            "kind": "arc",
+            "station_start": 5460.985466020431,
+            "station_end": 5466.969398650897,
+            "length": 5.98393263046637
+          },
+          {
+            "kind": "line",
+            "station_start": 5466.969398650897,
+            "station_end": 5508.097828117994,
+            "length": 41.128429467096794
+          },
+          {
+            "kind": "arc",
+            "station_start": 5508.097828117994,
+            "station_end": 5508.0978385086255,
+            "length": 1.0390631359769031e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 5508.0978385086255,
+            "station_end": 5532.559675464245,
+            "length": 24.46183695561922
+          },
+          {
+            "kind": "arc",
+            "station_start": 5532.559675464245,
+            "station_end": 5532.55968986268,
+            "length": 1.4398435268958565e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 5532.55968986268,
+            "station_end": 5583.609092565157,
+            "length": 51.04940270247698
+          },
+          {
+            "kind": "arc",
+            "station_start": 5583.609092565157,
+            "station_end": 5588.93715748563,
+            "length": 5.32806492047348
+          },
+          {
+            "kind": "line",
+            "station_start": 5588.93715748563,
+            "station_end": 5605.477765049327,
+            "length": 16.54060756369654
+          },
+          {
+            "kind": "arc",
+            "station_start": 5605.477765049327,
+            "station_end": 5606.889776001983,
+            "length": 1.4120109526556917
+          },
+          {
+            "kind": "line",
+            "station_start": 5606.889776001983,
+            "station_end": 5631.619488450217,
+            "length": 24.72971244823475
+          },
+          {
+            "kind": "arc",
+            "station_start": 5631.619488450217,
+            "station_end": 5636.35981667328,
+            "length": 4.740328223062534
+          },
+          {
+            "kind": "line",
+            "station_start": 5636.35981667328,
+            "station_end": 5655.511140964434,
+            "length": 19.151324291154197
+          },
+          {
+            "kind": "arc",
+            "station_start": 5655.511140964434,
+            "station_end": 5657.1837084403,
+            "length": 1.672567475865435
+          },
+          {
+            "kind": "line",
+            "station_start": 5657.1837084403,
+            "station_end": 5675.968647118946,
+            "length": 18.78493867864654
+          },
+          {
+            "kind": "arc",
+            "station_start": 5675.968647118946,
+            "station_end": 5678.030986477656,
+            "length": 2.0623393587102328
+          },
+          {
+            "kind": "line",
+            "station_start": 5678.030986477656,
+            "station_end": 5708.961213107512,
+            "length": 30.930226629855497
+          },
+          {
+            "kind": "arc",
+            "station_start": 5708.961213107512,
+            "station_end": 5713.165273694092,
+            "length": 4.204060586580454
+          },
+          {
+            "kind": "line",
+            "station_start": 5713.165273694092,
+            "station_end": 5743.6604118366295,
+            "length": 30.495138142537144
+          },
+          {
+            "kind": "arc",
+            "station_start": 5743.6604118366295,
+            "station_end": 5746.121163518871,
+            "length": 2.4607516822416073
+          },
+          {
+            "kind": "line",
+            "station_start": 5746.121163518871,
+            "station_end": 5795.511145803381,
+            "length": 49.38998228450964
+          },
+          {
+            "kind": "arc",
+            "station_start": 5795.511145803381,
+            "station_end": 5798.120612291975,
+            "length": 2.60946648859408
+          },
+          {
+            "kind": "line",
+            "station_start": 5798.120612291975,
+            "station_end": 5873.552328801433,
+            "length": 75.43171650945806
+          },
+          {
+            "kind": "arc",
+            "station_start": 5873.552328801433,
+            "station_end": 5876.850586636763,
+            "length": 3.2982578353303325
+          },
+          {
+            "kind": "line",
+            "station_start": 5876.850586636763,
+            "station_end": 5886.850523241189,
+            "length": 9.999936604425784
+          },
+          {
+            "kind": "arc",
+            "station_start": 5886.850523241189,
+            "station_end": 5886.850534399964,
+            "length": 1.1158775123476516e-05
+          },
+          {
+            "kind": "line",
+            "station_start": 5886.850534399964,
+            "station_end": 5928.58418097744,
+            "length": 41.733646577476065
+          },
+          {
+            "kind": "arc",
+            "station_start": 5928.58418097744,
+            "station_end": 5932.299799186836,
+            "length": 3.7156182093958705
+          },
+          {
+            "kind": "line",
+            "station_start": 5932.299799186836,
+            "station_end": 5942.299840805548,
+            "length": 10.000041618712203
+          },
+          {
+            "kind": "arc",
+            "station_start": 5942.299840805548,
+            "station_end": 5942.299846890578,
+            "length": 6.0850297813885845e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 5942.299846890578,
+            "station_end": 5979.597555622367,
+            "length": 37.29770873178859
+          },
+          {
+            "kind": "arc",
+            "station_start": 5979.597555622367,
+            "station_end": 5981.44261480771,
+            "length": 1.8450591853434162
+          },
+          {
+            "kind": "line",
+            "station_start": 5981.44261480771,
+            "station_end": 5992.005986955103,
+            "length": 10.563372147393238
+          },
+          {
+            "kind": "arc",
+            "station_start": 5992.005986955103,
+            "station_end": 5995.875923697267,
+            "length": 3.8699367421641
+          },
+          {
+            "kind": "line",
+            "station_start": 5995.875923697267,
+            "station_end": 6018.8722129736325,
+            "length": 22.996289276365133
+          },
+          {
+            "kind": "arc",
+            "station_start": 6018.8722129736325,
+            "station_end": 6020.061524526585,
+            "length": 1.1893115529528586
+          },
+          {
+            "kind": "line",
+            "station_start": 6020.061524526585,
+            "station_end": 6044.236007819074,
+            "length": 24.17448329248873
+          },
+          {
+            "kind": "arc",
+            "station_start": 6044.236007819074,
+            "station_end": 6052.163400149105,
+            "length": 7.927392330030671
+          },
+          {
+            "kind": "line",
+            "station_start": 6052.163400149105,
+            "station_end": 6076.251400743368,
+            "length": 24.088000594263576
+          },
+          {
+            "kind": "arc",
+            "station_start": 6076.251400743368,
+            "station_end": 6077.275868837484,
+            "length": 1.0244680941159459
+          },
+          {
+            "kind": "line",
+            "station_start": 6077.275868837484,
+            "station_end": 6130.801949253673,
+            "length": 53.52608041618896
+          },
+          {
+            "kind": "arc",
+            "station_start": 6130.801949253673,
+            "station_end": 6131.613061818951,
+            "length": 0.8111125652776536
+          },
+          {
+            "kind": "line",
+            "station_start": 6131.613061818951,
+            "station_end": 6155.535902564428,
+            "length": 23.922840745477515
+          },
+          {
+            "kind": "arc",
+            "station_start": 6155.535902564428,
+            "station_end": 6160.349559014339,
+            "length": 4.813656449910923
+          },
+          {
+            "kind": "line",
+            "station_start": 6160.349559014339,
+            "station_end": 6174.319888982421,
+            "length": 13.970329968081387
+          },
+          {
+            "kind": "arc",
+            "station_start": 6174.319888982421,
+            "station_end": 6179.41544634785,
+            "length": 5.095557365429158
+          },
+          {
+            "kind": "line",
+            "station_start": 6179.41544634785,
+            "station_end": 6200.57354350149,
+            "length": 21.158097153640483
+          },
+          {
+            "kind": "arc",
+            "station_start": 6200.57354350149,
+            "station_end": 6201.844047372843,
+            "length": 1.2705038713529575
+          },
+          {
+            "kind": "line",
+            "station_start": 6201.844047372843,
+            "station_end": 6236.782901670924,
+            "length": 34.938854298080514
+          },
+          {
+            "kind": "arc",
+            "station_start": 6236.782901670924,
+            "station_end": 6240.640011766234,
+            "length": 3.857110095310418
+          },
+          {
+            "kind": "line",
+            "station_start": 6240.640011766234,
+            "station_end": 6255.20811400278,
+            "length": 14.56810223654611
+          },
+          {
+            "kind": "arc",
+            "station_start": 6255.20811400278,
+            "station_end": 6255.208116168265,
+            "length": 2.1654850570484996e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 6255.208116168265,
+            "station_end": 6280.002489744722,
+            "length": 24.794373576456564
+          },
+          {
+            "kind": "arc",
+            "station_start": 6280.002489744722,
+            "station_end": 6282.562405026075,
+            "length": 2.5599152813529145
+          },
+          {
+            "kind": "line",
+            "station_start": 6282.562405026075,
+            "station_end": 6309.6152133406495,
+            "length": 27.052808314574577
+          },
+          {
+            "kind": "arc",
+            "station_start": 6309.6152133406495,
+            "station_end": 6310.9931236191915,
+            "length": 1.3779102785420037
+          },
+          {
+            "kind": "line",
+            "station_start": 6310.9931236191915,
+            "station_end": 6326.664868770951,
+            "length": 15.671745151759751
+          },
+          {
+            "kind": "arc",
+            "station_start": 6326.664868770951,
+            "station_end": 6331.2376931913,
+            "length": 4.572824420349207
+          },
+          {
+            "kind": "line",
+            "station_start": 6331.2376931913,
+            "station_end": 6362.314621883879,
+            "length": 31.076928692578804
+          },
+          {
+            "kind": "arc",
+            "station_start": 6362.314621883879,
+            "station_end": 6363.115580949262,
+            "length": 0.8009590653828127
+          },
+          {
+            "kind": "line",
+            "station_start": 6363.115580949262,
+            "station_end": 6379.048612142179,
+            "length": 15.933031192917042
+          },
+          {
+            "kind": "arc",
+            "station_start": 6379.048612142179,
+            "station_end": 6383.995777079702,
+            "length": 4.947164937522757
+          },
+          {
+            "kind": "line",
+            "station_start": 6383.995777079702,
+            "station_end": 6407.766914887349,
+            "length": 23.771137807647392
+          },
+          {
+            "kind": "arc",
+            "station_start": 6407.766914887349,
+            "station_end": 6409.76525659781,
+            "length": 1.9983417104604086
+          },
+          {
+            "kind": "line",
+            "station_start": 6409.76525659781,
+            "station_end": 6430.452974251,
+            "length": 20.687717653190703
+          },
+          {
+            "kind": "arc",
+            "station_start": 6430.452974251,
+            "station_end": 6432.195277033441,
+            "length": 1.7423027824406745
+          },
+          {
+            "kind": "line",
+            "station_start": 6432.195277033441,
+            "station_end": 6448.8870037272545,
+            "length": 16.691726693813507
+          },
+          {
+            "kind": "arc",
+            "station_start": 6448.8870037272545,
+            "station_end": 6451.099696171205,
+            "length": 2.2126924439508002
+          },
+          {
+            "kind": "line",
+            "station_start": 6451.099696171205,
+            "station_end": 6479.196664569563,
+            "length": 28.096968398357603
+          },
+          {
+            "kind": "arc",
+            "station_start": 6479.196664569563,
+            "station_end": 6484.766371589464,
+            "length": 5.569707019901216
+          },
+          {
+            "kind": "line",
+            "station_start": 6484.766371589464,
+            "station_end": 6505.6355364124265,
+            "length": 20.869164822962375
+          },
+          {
+            "kind": "arc",
+            "station_start": 6505.6355364124265,
+            "station_end": 6513.476860036708,
+            "length": 7.841323624281358
+          },
+          {
+            "kind": "line",
+            "station_start": 6513.476860036708,
+            "station_end": 6530.594578883193,
+            "length": 17.11771884648533
+          },
+          {
+            "kind": "arc",
+            "station_start": 6530.594578883193,
+            "station_end": 6535.370661702626,
+            "length": 4.7760828194332134
+          },
+          {
+            "kind": "line",
+            "station_start": 6535.370661702626,
+            "station_end": 6563.746117294779,
+            "length": 28.37545559215232
+          },
+          {
+            "kind": "arc",
+            "station_start": 6563.746117294779,
+            "station_end": 6564.513418820501,
+            "length": 0.7673015257223597
+          },
+          {
+            "kind": "line",
+            "station_start": 6564.513418820501,
+            "station_end": 6611.046093301047,
+            "length": 46.53267448054612
+          },
+          {
+            "kind": "arc",
+            "station_start": 6611.046093301047,
+            "station_end": 6617.749645522827,
+            "length": 6.703552221780228
+          },
+          {
+            "kind": "line",
+            "station_start": 6617.749645522827,
+            "station_end": 6638.776493288933,
+            "length": 21.026847766105675
+          },
+          {
+            "kind": "arc",
+            "station_start": 6638.776493288933,
+            "station_end": 6640.976140858523,
+            "length": 2.199647569589615
+          },
+          {
+            "kind": "line",
+            "station_start": 6640.976140858523,
+            "station_end": 6705.5254550697755,
+            "length": 64.54931421125275
+          },
+          {
+            "kind": "arc",
+            "station_start": 6705.5254550697755,
+            "station_end": 6710.135839991781,
+            "length": 4.6103849220053235
+          },
+          {
+            "kind": "line",
+            "station_start": 6710.135839991781,
+            "station_end": 6720.712320609136,
+            "length": 10.576480617355628
+          },
+          {
+            "kind": "arc",
+            "station_start": 6720.712320609136,
+            "station_end": 6724.709600682731,
+            "length": 3.997280073594993
+          },
+          {
+            "kind": "line",
+            "station_start": 6724.709600682731,
+            "station_end": 6754.522602036973,
+            "length": 29.81300135424135
+          },
+          {
+            "kind": "arc",
+            "station_start": 6754.522602036973,
+            "station_end": 6755.783274744014,
+            "length": 1.2606727070415218
+          },
+          {
+            "kind": "line",
+            "station_start": 6755.783274744014,
+            "station_end": 6803.353221860746,
+            "length": 47.56994711673178
+          },
+          {
+            "kind": "arc",
+            "station_start": 6803.353221860746,
+            "station_end": 6805.2648396932655,
+            "length": 1.9116178325193687
+          },
+          {
+            "kind": "line",
+            "station_start": 6805.2648396932655,
+            "station_end": 6818.478909134419,
+            "length": 13.214069441153697
+          },
+          {
+            "kind": "arc",
+            "station_start": 6818.478909134419,
+            "station_end": 6818.478911173451,
+            "length": 2.039031642198097e-06
+          },
+          {
+            "kind": "line",
+            "station_start": 6818.478911173451,
+            "station_end": 6842.058225886259,
+            "length": 23.5793147128079
+          },
+          {
+            "kind": "arc",
+            "station_start": 6842.058225886259,
+            "station_end": 6848.071876175261,
+            "length": 6.013650289002726
+          },
+          {
+            "kind": "line",
+            "station_start": 6848.071876175261,
+            "station_end": 6894.031998231775,
+            "length": 45.96012205651368
+          },
+          {
+            "kind": "arc",
+            "station_start": 6894.031998231775,
+            "station_end": 6896.288165296287,
+            "length": 2.2561670645118284
+          },
+          {
+            "kind": "line",
+            "station_start": 6896.288165296287,
+            "station_end": 6909.824957911857,
+            "length": 13.536792615570448
+          }
+        ],
+        "ip_points": [
+          {
+            "profile_row_id": "xlsx-row-3",
+            "route_station": 0.0
+          },
+          {
+            "profile_row_id": "xlsx-row-4",
+            "route_station": 20.000027946430748
+          },
+          {
+            "profile_row_id": "xlsx-row-5",
+            "route_station": 624.0384695618712
+          },
+          {
+            "profile_row_id": "xlsx-row-6",
+            "route_station": 1326.777689453469
+          },
+          {
+            "profile_row_id": "xlsx-row-7",
+            "route_station": 1694.267046626887
+          },
+          {
+            "profile_row_id": "xlsx-row-8",
+            "route_station": 1878.923410932207
+          },
+          {
+            "profile_row_id": "xlsx-row-9",
+            "route_station": 1921.8988138671566
+          },
+          {
+            "profile_row_id": "xlsx-row-10",
+            "route_station": 1980.721446372126
+          },
+          {
+            "profile_row_id": "xlsx-row-11",
+            "route_station": 2036.9143365468915
+          },
+          {
+            "profile_row_id": "xlsx-row-12",
+            "route_station": 2080.5230206450537
+          },
+          {
+            "profile_row_id": "xlsx-row-13",
+            "route_station": 2222.0787581746486
+          },
+          {
+            "profile_row_id": "xlsx-row-14",
+            "route_station": 2657.87224817836
+          },
+          {
+            "profile_row_id": "xlsx-row-15",
+            "route_station": 2862.6305979177664
+          },
+          {
+            "profile_row_id": "xlsx-row-16",
+            "route_station": 2915.2680070836705
+          },
+          {
+            "profile_row_id": "xlsx-row-17",
+            "route_station": 2977.684423868415
+          },
+          {
+            "profile_row_id": "xlsx-row-18",
+            "route_station": 3106.733382189711
+          },
+          {
+            "profile_row_id": "xlsx-row-19",
+            "route_station": 3111.367016820261
+          },
+          {
+            "profile_row_id": "xlsx-row-20",
+            "route_station": 3131.9153986646497
+          },
+          {
+            "profile_row_id": "xlsx-row-21",
+            "route_station": 3197.383732597301
+          },
+          {
+            "profile_row_id": "xlsx-row-22",
+            "route_station": 3235.662293594319
+          },
+          {
+            "profile_row_id": "xlsx-row-23",
+            "route_station": 3298.801444256663
+          },
+          {
+            "profile_row_id": "xlsx-row-24",
+            "route_station": 3361.440938094118
+          },
+          {
+            "profile_row_id": "xlsx-row-25",
+            "route_station": 3374.7532089222113
+          },
+          {
+            "profile_row_id": "xlsx-row-26",
+            "route_station": 3384.5877708189296
+          },
+          {
+            "profile_row_id": "xlsx-row-27",
+            "route_station": 3426.4981660049357
+          },
+          {
+            "profile_row_id": "xlsx-row-28",
+            "route_station": 3459.3313879769958
+          },
+          {
+            "profile_row_id": "xlsx-row-29",
+            "route_station": 3480.845634520508
+          },
+          {
+            "profile_row_id": "xlsx-row-30",
+            "route_station": 3540.1302332941086
+          },
+          {
+            "profile_row_id": "xlsx-row-31",
+            "route_station": 3582.1239133370323
+          },
+          {
+            "profile_row_id": "xlsx-row-32",
+            "route_station": 3633.867999385308
+          },
+          {
+            "profile_row_id": "xlsx-row-33",
+            "route_station": 3654.8740729348765
+          },
+          {
+            "profile_row_id": "xlsx-row-34",
+            "route_station": 3706.571007458093
+          },
+          {
+            "profile_row_id": "xlsx-row-35",
+            "route_station": 3728.1063044394314
+          },
+          {
+            "profile_row_id": "xlsx-row-36",
+            "route_station": 3738.0359063634533
+          },
+          {
+            "profile_row_id": "xlsx-row-37",
+            "route_station": 3774.965545607219
+          },
+          {
+            "profile_row_id": "xlsx-row-38",
+            "route_station": 3810.940780796738
+          },
+          {
+            "profile_row_id": "xlsx-row-39",
+            "route_station": 3833.6421734740397
+          },
+          {
+            "profile_row_id": "xlsx-row-40",
+            "route_station": 3896.5648704955784
+          },
+          {
+            "profile_row_id": "xlsx-row-41",
+            "route_station": 3987.1283839256685
+          },
+          {
+            "profile_row_id": "xlsx-row-42",
+            "route_station": 4018.4741729046514
+          },
+          {
+            "profile_row_id": "xlsx-row-43",
+            "route_station": 4020.7233961584407
+          },
+          {
+            "profile_row_id": "xlsx-row-44",
+            "route_station": 4043.6168500968224
+          },
+          {
+            "profile_row_id": "xlsx-row-45",
+            "route_station": 4079.975434185773
+          },
+          {
+            "profile_row_id": "xlsx-row-46",
+            "route_station": 4099.424077403085
+          },
+          {
+            "profile_row_id": "xlsx-row-47",
+            "route_station": 4125.420623323369
+          },
+          {
+            "profile_row_id": "xlsx-row-48",
+            "route_station": 4142.023658016539
+          },
+          {
+            "profile_row_id": "xlsx-row-49",
+            "route_station": 4171.469465971416
+          },
+          {
+            "profile_row_id": "xlsx-row-50",
+            "route_station": 4204.962795202827
+          },
+          {
+            "profile_row_id": "xlsx-row-51",
+            "route_station": 4223.248000168458
+          },
+          {
+            "profile_row_id": "xlsx-row-52",
+            "route_station": 4292.327717867021
+          },
+          {
+            "profile_row_id": "xlsx-row-53",
+            "route_station": 4328.357812569207
+          },
+          {
+            "profile_row_id": "xlsx-row-54",
+            "route_station": 4374.9455226159025
+          },
+          {
+            "profile_row_id": "xlsx-row-55",
+            "route_station": 4380.825803289026
+          },
+          {
+            "profile_row_id": "xlsx-row-56",
+            "route_station": 4499.113722876222
+          },
+          {
+            "profile_row_id": "xlsx-row-57",
+            "route_station": 4536.345667825497
+          },
+          {
+            "profile_row_id": "xlsx-row-58",
+            "route_station": 4572.921695862735
+          },
+          {
+            "profile_row_id": "xlsx-row-59",
+            "route_station": 4607.269640503649
+          },
+          {
+            "profile_row_id": "xlsx-row-60",
+            "route_station": 4631.211195363404
+          },
+          {
+            "profile_row_id": "xlsx-row-61",
+            "route_station": 4710.511394656415
+          },
+          {
+            "profile_row_id": "xlsx-row-62",
+            "route_station": 4730.140588684135
+          },
+          {
+            "profile_row_id": "xlsx-row-63",
+            "route_station": 4755.304802791909
+          },
+          {
+            "profile_row_id": "xlsx-row-64",
+            "route_station": 4778.660549960847
+          },
+          {
+            "profile_row_id": "xlsx-row-65",
+            "route_station": 4799.933154704484
+          },
+          {
+            "profile_row_id": "xlsx-row-66",
+            "route_station": 4828.5647836802345
+          },
+          {
+            "profile_row_id": "xlsx-row-67",
+            "route_station": 4840.531884663116
+          },
+          {
+            "profile_row_id": "xlsx-row-68",
+            "route_station": 4955.414465663342
+          },
+          {
+            "profile_row_id": "xlsx-row-69",
+            "route_station": 5019.824671738005
+          },
+          {
+            "profile_row_id": "xlsx-row-70",
+            "route_station": 5078.459220597426
+          },
+          {
+            "profile_row_id": "xlsx-row-71",
+            "route_station": 5105.5769956441545
+          },
+          {
+            "profile_row_id": "xlsx-row-72",
+            "route_station": 5127.360704431223
+          },
+          {
+            "profile_row_id": "xlsx-row-73",
+            "route_station": 5163.118501636187
+          },
+          {
+            "profile_row_id": "xlsx-row-74",
+            "route_station": 5182.363121126701
+          },
+          {
+            "profile_row_id": "xlsx-row-75",
+            "route_station": 5197.841513502192
+          },
+          {
+            "profile_row_id": "xlsx-row-76",
+            "route_station": 5219.12259593501
+          },
+          {
+            "profile_row_id": "xlsx-row-77",
+            "route_station": 5262.691654724893
+          },
+          {
+            "profile_row_id": "xlsx-row-78",
+            "route_station": 5369.841357560765
+          },
+          {
+            "profile_row_id": "xlsx-row-79",
+            "route_station": 5463.977432335664
+          },
+          {
+            "profile_row_id": "xlsx-row-80",
+            "route_station": 5508.09783331331
+          },
+          {
+            "profile_row_id": "xlsx-row-81",
+            "route_station": 5532.559682663462
+          },
+          {
+            "profile_row_id": "xlsx-row-82",
+            "route_station": 5586.273125025394
+          },
+          {
+            "profile_row_id": "xlsx-row-83",
+            "route_station": 5606.183770525655
+          },
+          {
+            "profile_row_id": "xlsx-row-84",
+            "route_station": 5633.989652561749
+          },
+          {
+            "profile_row_id": "xlsx-row-85",
+            "route_station": 5656.347424702367
+          },
+          {
+            "profile_row_id": "xlsx-row-86",
+            "route_station": 5676.999816798301
+          },
+          {
+            "profile_row_id": "xlsx-row-87",
+            "route_station": 5711.063243400802
+          },
+          {
+            "profile_row_id": "xlsx-row-88",
+            "route_station": 5744.89078767775
+          },
+          {
+            "profile_row_id": "xlsx-row-89",
+            "route_station": 5796.815879047677
+          },
+          {
+            "profile_row_id": "xlsx-row-90",
+            "route_station": 5875.201457719098
+          },
+          {
+            "profile_row_id": "xlsx-row-91",
+            "route_station": 5886.850528820577
+          },
+          {
+            "profile_row_id": "xlsx-row-92",
+            "route_station": 5930.441990082138
+          },
+          {
+            "profile_row_id": "xlsx-row-93",
+            "route_station": 5942.299843848063
+          },
+          {
+            "profile_row_id": "xlsx-row-94",
+            "route_station": 5980.520085215038
+          },
+          {
+            "profile_row_id": "xlsx-row-95",
+            "route_station": 5993.940955326186
+          },
+          {
+            "profile_row_id": "xlsx-row-96",
+            "route_station": 6019.466868750109
+          },
+          {
+            "profile_row_id": "xlsx-row-97",
+            "route_station": 6048.19970398409
+          },
+          {
+            "profile_row_id": "xlsx-row-98",
+            "route_station": 6076.763634790426
+          },
+          {
+            "profile_row_id": "xlsx-row-99",
+            "route_station": 6131.207505536312
+          },
+          {
+            "profile_row_id": "xlsx-row-100",
+            "route_station": 6157.942730789384
+          },
+          {
+            "profile_row_id": "xlsx-row-101",
+            "route_station": 6176.867667665135
+          },
+          {
+            "profile_row_id": "xlsx-row-102",
+            "route_station": 6201.208795437167
+          },
+          {
+            "profile_row_id": "xlsx-row-103",
+            "route_station": 6238.711456718579
+          },
+          {
+            "profile_row_id": "xlsx-row-104",
+            "route_station": 6255.208115085523
+          },
+          {
+            "profile_row_id": "xlsx-row-105",
+            "route_station": 6281.282447385399
+          },
+          {
+            "profile_row_id": "xlsx-row-106",
+            "route_station": 6310.30416847992
+          },
+          {
+            "profile_row_id": "xlsx-row-107",
+            "route_station": 6328.951280981126
+          },
+          {
+            "profile_row_id": "xlsx-row-108",
+            "route_station": 6362.715101416571
+          },
+          {
+            "profile_row_id": "xlsx-row-109",
+            "route_station": 6381.5221946109405
+          },
+          {
+            "profile_row_id": "xlsx-row-110",
+            "route_station": 6408.766085742579
+          },
+          {
+            "profile_row_id": "xlsx-row-111",
+            "route_station": 6431.324125642221
+          },
+          {
+            "profile_row_id": "xlsx-row-112",
+            "route_station": 6449.99334994923
+          },
+          {
+            "profile_row_id": "xlsx-row-113",
+            "route_station": 6481.981518079514
+          },
+          {
+            "profile_row_id": "xlsx-row-114",
+            "route_station": 6509.556198224567
+          },
+          {
+            "profile_row_id": "xlsx-row-115",
+            "route_station": 6532.98262029291
+          },
+          {
+            "profile_row_id": "xlsx-row-116",
+            "route_station": 6564.12976805764
+          },
+          {
+            "profile_row_id": "xlsx-row-117",
+            "route_station": 6614.397869411937
+          },
+          {
+            "profile_row_id": "xlsx-row-118",
+            "route_station": 6639.8763170737275
+          },
+          {
+            "profile_row_id": "xlsx-row-119",
+            "route_station": 6707.830647530778
+          },
+          {
+            "profile_row_id": "xlsx-row-120",
+            "route_station": 6722.7109606459335
+          },
+          {
+            "profile_row_id": "xlsx-row-121",
+            "route_station": 6755.152938390494
+          },
+          {
+            "profile_row_id": "xlsx-row-122",
+            "route_station": 6804.309030777005
+          },
+          {
+            "profile_row_id": "xlsx-row-123",
+            "route_station": 6818.478910153935
+          },
+          {
+            "profile_row_id": "xlsx-row-124",
+            "route_station": 6845.06505103076
+          },
+          {
+            "profile_row_id": "xlsx-row-125",
+            "route_station": 6895.160081764031
+          },
+          {
+            "profile_row_id": "xlsx-row-126",
+            "route_station": 6909.824957911857
+          }
+        ]
+      },
+      "assets": [
+        {
+          "asset_id": "design-75c6022a7de8ba4b",
+          "source_identity": "water_profile:xlsx-row-3",
+          "section_type": "u_channel",
+          "station_start": 0.0,
+          "station_end": 20.000027946430748,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-3",
+                "station_ip": 0.0,
+                "station_BC": 0.0,
+                "station_MC": 0.0,
+                "station_EC": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-090bc7a3a27d8f54",
+          "source_identity": "water_profile:xlsx-row-4",
+          "section_type": "circular_siphon",
+          "station_start": 20.000027946430748,
+          "station_end": 3106.7333821894763,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-4",
+                "station_ip": 20.000027946430748,
+                "station_BC": 20.000027946430748,
+                "station_MC": 20.000027946430748,
+                "station_EC": 20.000027946430748
+              },
+              {
+                "profile_row_id": "xlsx-row-5",
+                "station_ip": 624.0447117135191,
+                "station_BC": 623.4885822459202,
+                "station_MC": 624.0384695618254,
+                "station_EC": 624.5883568777308
+              },
+              {
+                "profile_row_id": "xlsx-row-6",
+                "station_ip": 1326.7906718215847,
+                "station_BC": 1326.5400859402953,
+                "station_MC": 1326.7776894533263,
+                "station_EC": 1327.0152929663573
+              },
+              {
+                "profile_row_id": "xlsx-row-7",
+                "station_ip": 1694.3209273667326,
+                "station_BC": 1693.253567479098,
+                "station_MC": 1694.267046626957,
+                "station_EC": 1695.2805257748157
+              },
+              {
+                "profile_row_id": "xlsx-row-8",
+                "station_ip": 1879.039063327124,
+                "station_BC": 1878.099347861843,
+                "station_MC": 1878.9234109322897,
+                "station_EC": 1879.7474740027367
+              },
+              {
+                "profile_row_id": "xlsx-row-9",
+                "station_ip": 1922.56547571187,
+                "station_BC": 1919.6664788159833,
+                "station_MC": 1921.8988138672596,
+                "station_EC": 1924.1311489185362
+              },
+              {
+                "profile_row_id": "xlsx-row-10",
+                "station_ip": 1982.4958413442002,
+                "station_BC": 1978.4340215267719,
+                "station_MC": 1980.721446372292,
+                "station_EC": 1983.008871217812
+              },
+              {
+                "profile_row_id": "xlsx-row-11",
+                "station_ip": 2039.2805410783037,
+                "station_BC": 2036.2016876190307,
+                "station_MC": 2036.9143365469388,
+                "station_EC": 2037.6269854748466
+              },
+              {
+                "profile_row_id": "xlsx-row-12",
+                "station_ip": 2083.016114017913,
+                "station_BC": 2079.1158306488296,
+                "station_MC": 2080.5230206449405,
+                "station_EC": 2081.930210641051
+              },
+              {
+                "profile_row_id": "xlsx-row-13",
+                "station_ip": 2224.688298430325,
+                "station_BC": 2221.6346625769415,
+                "station_MC": 2222.0787581745108,
+                "station_EC": 2222.5228537720805
+              },
+              {
+                "profile_row_id": "xlsx-row-14",
+                "station_ip": 2660.486112883697,
+                "station_BC": 2657.5675680800405,
+                "station_MC": 2657.872248178224,
+                "station_EC": 2658.176928276407
+              },
+              {
+                "profile_row_id": "xlsx-row-15",
+                "station_ip": 2865.343686455181,
+                "station_BC": 2861.284870004532,
+                "station_MC": 2862.6305979177027,
+                "station_EC": 2863.976325830873
+              },
+              {
+                "profile_row_id": "xlsx-row-16",
+                "station_ip": 2918.1327845482056,
+                "station_BC": 2914.1584893396553,
+                "station_MC": 2915.2680070836245,
+                "station_EC": 2916.377524827594
+              },
+              {
+                "profile_row_id": "xlsx-row-17",
+                "station_ip": 2980.6199327103755,
+                "station_BC": 2976.9166370069165,
+                "station_MC": 2977.684423868167,
+                "station_EC": 2978.452210729418
+              },
+              {
+                "profile_row_id": "xlsx-row-18",
+                "station_ip": 3109.6861054393116,
+                "station_BC": 3106.7333821894763,
+                "station_MC": 3106.7333821894763,
+                "station_EC": 3106.7333821894763
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-b07a9d37d058a733",
+          "source_identity": "water_profile:xlsx-row-19",
+          "section_type": "u_channel",
+          "station_start": 3106.7333821894763,
+          "station_end": 3197.3837325972095,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-19",
+                "station_ip": 3114.320006695286,
+                "station_BC": 3111.1332140711847,
+                "station_MC": 3111.3670168200497,
+                "station_EC": 3111.600819568915
+              },
+              {
+                "profile_row_id": "xlsx-row-20",
+                "station_ip": 3134.870806232018,
+                "station_BC": 3131.4471219757334,
+                "station_MC": 3131.915398664466,
+                "station_EC": 3132.383675353198
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-5fb8e2ed3ea2d81e",
+          "source_identity": "water_profile:xlsx-row-21",
+          "section_type": "circular_culvert",
+          "station_start": 3197.3837325972095,
+          "station_end": 3374.753208922286,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-21",
+                "station_ip": 3200.341291231676,
+                "station_BC": 3197.3837287441715,
+                "station_MC": 3197.3837325972095,
+                "station_EC": 3197.383736450248
+              },
+              {
+                "profile_row_id": "xlsx-row-22",
+                "station_ip": 3239.462942701182,
+                "station_BC": 3232.536136330379,
+                "station_MC": 3235.662293594311,
+                "station_EC": 3238.788450858243
+              },
+              {
+                "profile_row_id": "xlsx-row-23",
+                "station_ip": 3303.9093223038117,
+                "station_BC": 3296.161911188798,
+                "station_MC": 3298.801444256715,
+                "station_EC": 3301.4409773246325
+              },
+              {
+                "profile_row_id": "xlsx-row-24",
+                "station_ip": 3367.012954609094,
+                "station_BC": 3361.440932649723,
+                "station_MC": 3361.4409380941756,
+                "station_EC": 3361.4409435386287
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-12ff4b76e4613627",
+          "source_identity": "water_profile:xlsx-row-25",
+          "section_type": "u_channel",
+          "station_start": 3374.753208922286,
+          "station_end": 3728.1063044403168,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-25",
+                "station_ip": 3380.325225437204,
+                "station_BC": 3374.753193943335,
+                "station_MC": 3374.753208922286,
+                "station_EC": 3374.7532239012367
+              },
+              {
+                "profile_row_id": "xlsx-row-26",
+                "station_ip": 3390.26320889862,
+                "station_BC": 3382.9222961867836,
+                "station_MC": 3384.587770819013,
+                "station_EC": 3386.253245451242
+              },
+              {
+                "profile_row_id": "xlsx-row-27",
+                "station_ip": 3432.2850683209085,
+                "station_BC": 3425.7732311295995,
+                "station_MC": 3426.4981660049643,
+                "station_EC": 3427.2231008803296
+              },
+              {
+                "profile_row_id": "xlsx-row-28",
+                "station_ip": 3465.204059101207,
+                "station_BC": 3457.8109164390935,
+                "station_MC": 3459.3313879773154,
+                "station_EC": 3460.851859515538
+              },
+              {
+                "profile_row_id": "xlsx-row-29",
+                "station_ip": 3486.802208962739,
+                "station_BC": 3480.1812736309703,
+                "station_MC": 3480.8456345207637,
+                "station_EC": 3481.5099954105576
+              },
+              {
+                "profile_row_id": "xlsx-row-30",
+                "station_ip": 3546.4364697162237,
+                "station_BC": 3537.715527324687,
+                "station_MC": 3540.130233294488,
+                "station_EC": 3542.544939264289
+              },
+              {
+                "profile_row_id": "xlsx-row-31",
+                "station_ip": 3588.975159277038,
+                "station_BC": 3580.0709408979524,
+                "station_MC": 3582.123913337724,
+                "station_EC": 3584.1768857774955
+              },
+              {
+                "profile_row_id": "xlsx-row-32",
+                "station_ip": 3640.9431030165747,
+                "station_BC": 3632.853417287339,
+                "station_MC": 3633.8679993860383,
+                "station_EC": 3634.8825814847373
+              },
+              {
+                "profile_row_id": "xlsx-row-33",
+                "station_ip": 3662.20751523957,
+                "station_BC": 3652.71885268001,
+                "station_MC": 3654.874072935464,
+                "station_EC": 3657.0292931909185
+              },
+              {
+                "profile_row_id": "xlsx-row-34",
+                "station_ip": 3715.8008104637324,
+                "station_BC": 3702.8416758450144,
+                "station_MC": 3706.5710074587164,
+                "station_EC": 3710.3003390724184
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-980aaf15c8a683cb",
+          "source_identity": "water_profile:xlsx-row-35",
+          "section_type": "circular_culvert",
+          "station_start": 3728.1063044403168,
+          "station_end": 3810.9407807977955,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-35",
+                "station_ip": 3738.9964624442937,
+                "station_BC": 3728.106298243297,
+                "station_MC": 3728.1063044403168,
+                "station_EC": 3728.106310637337
+              },
+              {
+                "profile_row_id": "xlsx-row-36",
+                "station_ip": 3749.0911205999396,
+                "station_BC": 3736.1063223219962,
+                "station_MC": 3738.0359063644064,
+                "station_EC": 3739.965490406816
+              },
+              {
+                "profile_row_id": "xlsx-row-37",
+                "station_ip": 3786.1858160753077,
+                "station_BC": 3774.965544195827,
+                "station_MC": 3774.9655456082182,
+                "station_EC": 3774.9655470206094
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-cddca487b12dac0d",
+          "source_identity": "water_profile:xlsx-row-38",
+          "section_type": "u_channel",
+          "station_start": 3810.9407807977955,
+          "station_end": 3833.642173474708,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-38",
+                "station_ip": 3822.66365194812,
+                "station_BC": 3808.23937562944,
+                "station_MC": 3810.9407807977955,
+                "station_EC": 3813.642185966151
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-d11a9ca905563988",
+          "source_identity": "water_profile:xlsx-row-39",
+          "section_type": "circular_culvert",
+          "station_start": 3833.642173474708,
+          "station_end": 4043.6168500966205,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-39",
+                "station_ip": 3845.8676453082676,
+                "station_BC": 3833.642172007719,
+                "station_MC": 3833.642173474708,
+                "station_EC": 3833.642174941697
+              },
+              {
+                "profile_row_id": "xlsx-row-40",
+                "station_ip": 3909.151737241681,
+                "station_BC": 3894.113234320976,
+                "station_MC": 3896.5648704959262,
+                "station_EC": 3899.0165066708764
+              },
+              {
+                "profile_row_id": "xlsx-row-41",
+                "station_ip": 4000.0902940675846,
+                "station_BC": 3986.265299562848,
+                "station_MC": 3987.1283839259886,
+                "station_EC": 3987.991468289129
+              },
+              {
+                "profile_row_id": "xlsx-row-42",
+                "station_ip": 4031.721130392039,
+                "station_BC": 4016.2250585629217,
+                "station_MC": 4018.474172904962,
+                "station_EC": 4020.7232872470017
+              },
+              {
+                "profile_row_id": "xlsx-row-43",
+                "station_ip": 4034.2417525074206,
+                "station_BC": 4020.7233922087166,
+                "station_MC": 4020.7233961585084,
+                "station_EC": 4020.7234001082998
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-04df08800e188e60",
+          "source_identity": "water_profile:xlsx-row-44",
+          "section_type": "u_channel",
+          "station_start": 4043.6168500966205,
+          "station_end": 4374.9455226161,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-44",
+                "station_ip": 4057.420105135953,
+                "station_BC": 4041.3343598840706,
+                "station_MC": 4043.6168500966205,
+                "station_EC": 4045.89934030917
+              },
+              {
+                "profile_row_id": "xlsx-row-45",
+                "station_ip": 4095.398820291313,
+                "station_BC": 4076.4441711918853,
+                "station_MC": 4079.9754341855614,
+                "station_EC": 4083.5066971792376
+              },
+              {
+                "profile_row_id": "xlsx-row-46",
+                "station_ip": 4116.227561281102,
+                "station_BC": 4098.150414278267,
+                "station_MC": 4099.424077403014,
+                "station_EC": 4100.697740527761
+              },
+              {
+                "profile_row_id": "xlsx-row-47",
+                "station_ip": 4142.276183929154,
+                "station_BC": 4124.721364233853,
+                "station_MC": 4125.420623323027,
+                "station_EC": 4126.119882412201
+              },
+              {
+                "profile_row_id": "xlsx-row-48",
+                "station_ip": 4158.91670203313,
+                "station_BC": 4140.902995982552,
+                "station_MC": 4142.023658016302,
+                "station_EC": 4143.144320050052
+              },
+              {
+                "profile_row_id": "xlsx-row-49",
+                "station_ip": 4188.662268116983,
+                "station_BC": 4169.225181961139,
+                "station_MC": 4171.469465971224,
+                "station_EC": 4173.713749981308
+              },
+              {
+                "profile_row_id": "xlsx-row-50",
+                "station_ip": 4222.425083398259,
+                "station_BC": 4204.9627940560495,
+                "station_MC": 4204.962795202568,
+                "station_EC": 4204.962796349086
+              },
+              {
+                "profile_row_id": "xlsx-row-51",
+                "station_ip": 4240.710334278855,
+                "station_BC": 4223.117882059067,
+                "station_MC": 4223.24800016803,
+                "station_EC": 4223.378118276993
+              },
+              {
+                "profile_row_id": "xlsx-row-52",
+                "station_ip": 4309.835237809062,
+                "station_BC": 4291.051533618075,
+                "station_MC": 4292.327717866927,
+                "station_EC": 4293.6039021157785
+              },
+              {
+                "profile_row_id": "xlsx-row-53",
+                "station_ip": 4345.938238972205,
+                "station_BC": 4327.268317677102,
+                "station_MC": 4328.357812569437,
+                "station_EC": 4329.447307461772
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-17d2c81f58865bbc",
+          "source_identity": "water_profile:xlsx-row-54",
+          "section_type": "circular_siphon",
+          "station_start": 4374.9455226161,
+          "station_end": 4572.92169586261,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-54",
+                "station_ip": 4392.553715563326,
+                "station_BC": 4374.9455226161,
+                "station_MC": 4374.9455226161,
+                "station_EC": 4374.9455226161
+              },
+              {
+                "profile_row_id": "xlsx-row-55",
+                "station_ip": 4398.444730756496,
+                "station_BC": 4380.168287542364,
+                "station_MC": 4380.825803289063,
+                "station_EC": 4381.483319035761
+              },
+              {
+                "profile_row_id": "xlsx-row-56",
+                "station_ip": 4516.791650050612,
+                "station_BC": 4498.040426670542,
+                "station_MC": 4499.113722876261,
+                "station_EC": 4500.18701908198
+              },
+              {
+                "profile_row_id": "xlsx-row-57",
+                "station_ip": 4554.080023657621,
+                "station_BC": 4535.744856991503,
+                "station_MC": 4536.345667825492,
+                "station_EC": 4536.946478659481
+              },
+              {
+                "profile_row_id": "xlsx-row-58",
+                "station_ip": 4590.664215165808,
+                "station_BC": 4572.92169586261,
+                "station_MC": 4572.92169586261,
+                "station_EC": 4572.92169586261
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-dec277d27a016cff",
+          "source_identity": "water_profile:xlsx-row-59",
+          "section_type": "u_channel",
+          "station_start": 4572.92169586261,
+          "station_end": 5127.3607044308155,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-59",
+                "station_ip": 4625.012159806631,
+                "station_BC": 4607.269631353295,
+                "station_MC": 4607.269640503433,
+                "station_EC": 4607.269649653571
+              },
+              {
+                "profile_row_id": "xlsx-row-60",
+                "station_ip": 4648.956195584377,
+                "station_BC": 4630.720201519949,
+                "station_MC": 4631.211195362966,
+                "station_EC": 4631.702189205982
+              },
+              {
+                "profile_row_id": "xlsx-row-61",
+                "station_ip": 4728.267659467559,
+                "station_BC": 4709.765045653373,
+                "station_MC": 4710.5113946559595,
+                "station_EC": 4711.257743658546
+              },
+              {
+                "profile_row_id": "xlsx-row-62",
+                "station_ip": 4748.004034431539,
+                "station_BC": 4728.501264229207,
+                "station_MC": 4730.1405886840075,
+                "station_EC": 4731.779913138807
+              },
+              {
+                "profile_row_id": "xlsx-row-63",
+                "station_ip": 4773.26664580321,
+                "station_BC": 4755.3047979917865,
+                "station_MC": 4755.304802791718,
+                "station_EC": 4755.30480759165
+              },
+              {
+                "profile_row_id": "xlsx-row-64",
+                "station_ip": 4796.626106333384,
+                "station_BC": 4778.099254763074,
+                "station_MC": 4778.660549960279,
+                "station_EC": 4779.221845157484
+              },
+              {
+                "profile_row_id": "xlsx-row-65",
+                "station_ip": 4817.948506652574,
+                "station_BC": 4798.648396798154,
+                "station_MC": 4799.933154704041,
+                "station_EC": 4801.217912609928
+              },
+              {
+                "profile_row_id": "xlsx-row-66",
+                "station_ip": 4846.626217841936,
+                "station_BC": 4828.564772718976,
+                "station_MC": 4828.564783679588,
+                "station_EC": 4828.5647946402
+              },
+              {
+                "profile_row_id": "xlsx-row-67",
+                "station_ip": 4858.868204270941,
+                "station_BC": 4838.27403179,
+                "station_MC": 4840.531884662631,
+                "station_EC": 4842.789737535261
+              },
+              {
+                "profile_row_id": "xlsx-row-68",
+                "station_ip": 4976.376821230679,
+                "station_BC": 4951.365701617596,
+                "station_MC": 4955.414465662837,
+                "station_EC": 4959.463229708077
+              },
+              {
+                "profile_row_id": "xlsx-row-69",
+                "station_ip": 5043.182843569601,
+                "station_BC": 5018.5528488478085,
+                "station_MC": 5019.824671737678,
+                "station_EC": 5021.096494627546
+              },
+              {
+                "profile_row_id": "xlsx-row-70",
+                "station_ip": 5102.21772187429,
+                "station_BC": 5076.019244660293,
+                "station_MC": 5078.459220597144,
+                "station_EC": 5080.899196533996
+              },
+              {
+                "profile_row_id": "xlsx-row-71",
+                "station_ip": 5129.819615103827,
+                "station_BC": 5103.793302997264,
+                "station_MC": 5105.576995643659,
+                "station_EC": 5107.360688290053
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-7f95652cbe720310",
+          "source_identity": "water_profile:xlsx-row-72",
+          "section_type": "circular_culvert",
+          "station_start": 5127.3607044308155,
+          "station_end": 5262.691654724477,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-72",
+                "station_ip": 5151.731778379295,
+                "station_BC": 5127.3607035532905,
+                "station_MC": 5127.3607044308155,
+                "station_EC": 5127.3607053083415
+              },
+              {
+                "profile_row_id": "xlsx-row-73",
+                "station_ip": 5187.587577837997,
+                "station_BC": 5161.48127317825,
+                "station_MC": 5163.118501635857,
+                "station_EC": 5164.755730093464
+              },
+              {
+                "profile_row_id": "xlsx-row-74",
+                "station_ip": 5206.987208268616,
+                "station_BC": 5180.986860203676,
+                "station_MC": 5182.363121126475,
+                "station_EC": 5183.739382049274
+              },
+              {
+                "profile_row_id": "xlsx-row-75",
+                "station_ip": 5222.568285039366,
+                "station_BC": 5196.5604391698935,
+                "station_MC": 5197.841513501833,
+                "station_EC": 5199.122587833774
+              },
+              {
+                "profile_row_id": "xlsx-row-76",
+                "station_ip": 5243.895043181377,
+                "station_BC": 5219.122582854698,
+                "station_MC": 5219.122595934794,
+                "station_EC": 5219.12260901489
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-24c05fca829e8a0b",
+          "source_identity": "water_profile:xlsx-row-77",
+          "section_type": "u_channel",
+          "station_start": 5262.691654724477,
+          "station_end": 5886.850528820909,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-77",
+                "station_ip": 5287.554295743286,
+                "station_BC": 5261.09715313356,
+                "station_MC": 5262.691654724477,
+                "station_EC": 5264.286156315395
+              },
+              {
+                "profile_row_id": "xlsx-row-78",
+                "station_ip": 5396.787880653536,
+                "station_BC": 5365.944194354743,
+                "station_MC": 5369.841357560531,
+                "station_EC": 5373.73852076632
+              },
+              {
+                "profile_row_id": "xlsx-row-79",
+                "station_ip": 5493.637085364295,
+                "station_BC": 5460.985466020023,
+                "station_MC": 5463.977432335256,
+                "station_EC": 5466.969398650489
+              },
+              {
+                "profile_row_id": "xlsx-row-80",
+                "station_ip": 5538.476927975985,
+                "station_BC": 5508.09782811744,
+                "station_MC": 5508.097833312883,
+                "station_EC": 5508.097838508326
+              },
+              {
+                "profile_row_id": "xlsx-row-81",
+                "station_ip": 5562.9387773263725,
+                "station_BC": 5532.559675463928,
+                "station_MC": 5532.559682663271,
+                "station_EC": 5532.5596898626145
+              },
+              {
+                "profile_row_id": "xlsx-row-82",
+                "station_ip": 5617.131295893655,
+                "station_BC": 5583.609092565225,
+                "station_MC": 5586.273125025462,
+                "station_EC": 5588.937157485699
+              },
+              {
+                "profile_row_id": "xlsx-row-83",
+                "station_ip": 5637.528441455789,
+                "station_BC": 5605.477765049631,
+                "station_MC": 5606.183770525959,
+                "station_EC": 5606.889776002286
+              },
+              {
+                "profile_row_id": "xlsx-row-84",
+                "station_ip": 5665.664551670318,
+                "station_BC": 5631.61948845037,
+                "station_MC": 5633.9896525619015,
+                "station_EC": 5636.359816673433
+              },
+              {
+                "profile_row_id": "xlsx-row-85",
+                "station_ip": 5688.357529849928,
+                "station_BC": 5655.511140964615,
+                "station_MC": 5656.347424702548,
+                "station_EC": 5657.183708440481
+              },
+              {
+                "profile_row_id": "xlsx-row-86",
+                "station_ip": 5709.045790464178,
+                "station_BC": 5675.968647118875,
+                "station_MC": 5676.99981679823,
+                "station_EC": 5678.030986477585
+              },
+              {
+                "profile_row_id": "xlsx-row-87",
+                "station_ip": 5743.350246150259,
+                "station_BC": 5708.961213107513,
+                "station_MC": 5711.063243400803,
+                "station_EC": 5713.165273694093
+              },
+              {
+                "profile_row_id": "xlsx-row-88",
+                "station_ip": 5777.435683349283,
+                "station_BC": 5743.66041183678,
+                "station_MC": 5744.890787677901,
+                "station_EC": 5746.121163519022
+              },
+              {
+                "profile_row_id": "xlsx-row-89",
+                "station_ip": 5829.449435871862,
+                "station_BC": 5795.511145803678,
+                "station_MC": 5796.815879047975,
+                "station_EC": 5798.120612292272
+              },
+              {
+                "profile_row_id": "xlsx-row-90",
+                "station_ip": 5907.983605161191,
+                "station_BC": 5873.552328801767,
+                "station_MC": 5875.201457719431,
+                "station_EC": 5876.850586637097
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-43f6f518bf5d7ec3",
+          "source_identity": "water_profile:xlsx-row-91",
+          "section_type": "circular_culvert",
+          "station_start": 5886.850528820909,
+          "station_end": 5980.520085214974,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-91",
+                "station_ip": 5919.7329363680965,
+                "station_BC": 5886.8505232413445,
+                "station_MC": 5886.850528820909,
+                "station_EC": 5886.850534400473
+              },
+              {
+                "profile_row_id": "xlsx-row-92",
+                "station_ip": 5963.470613481098,
+                "station_BC": 5928.5841809777985,
+                "station_MC": 5930.441990082496,
+                "station_EC": 5932.299799187194
+              },
+              {
+                "profile_row_id": "xlsx-row-93",
+                "station_ip": 5975.474683098244,
+                "station_BC": 5942.299840805763,
+                "station_MC": 5942.299843848228,
+                "station_EC": 5942.2998468906935
+              }
+            ]
+          }
+        },
+        {
+          "asset_id": "design-d2aeef9cd95b03bb",
+          "source_identity": "water_profile:xlsx-row-94",
+          "section_type": "u_channel",
+          "station_start": 5980.520085214974,
+          "station_end": 6909.824957911857,
+          "original_fields": {
+            "records": [
+              {
+                "profile_row_id": "xlsx-row-94",
+                "station_ip": 6013.711636990053,
+                "station_BC": 5979.597555622302,
+                "station_MC": 5980.520085214974,
+                "station_EC": 5981.442614807645
+              },
+              {
+                "profile_row_id": "xlsx-row-95",
+                "station_ip": 6027.315757191376,
+                "station_BC": 5992.0059869550205,
+                "station_MC": 5993.940955326103,
+                "station_EC": 5995.875923697185
+              },
+              {
+                "profile_row_id": "xlsx-row-96",
+                "station_ip": 6053.012628081017,
+                "station_BC": 6018.872212973571,
+                "station_MC": 6019.466868750047,
+                "station_EC": 6020.0615245265235
+              },
+              {
+                "profile_row_id": "xlsx-row-97",
+                "station_ip": 6083.893188475422,
+                "station_BC": 6044.236007818697,
+                "station_MC": 6048.199703983712,
+                "station_EC": 6052.163400148727
+              },
+              {
+                "profile_row_id": "xlsx-row-98",
+                "station_ip": 6114.603243070783,
+                "station_BC": 6076.251400742949,
+                "station_MC": 6076.763634790007,
+                "station_EC": 6077.275868837065
+              },
+              {
+                "profile_row_id": "xlsx-row-99",
+                "station_ip": 6169.051327755201,
+                "station_BC": 6130.80194925329,
+                "station_MC": 6131.207505535929,
+                "station_EC": 6131.613061818568
+              },
+              {
+                "profile_row_id": "xlsx-row-100",
+                "station_ip": 6196.1277032854405,
+                "station_BC": 6155.535902563946,
+                "station_MC": 6157.942730788902,
+                "station_EC": 6160.349559013857
+              },
+              {
+                "profile_row_id": "xlsx-row-101",
+                "station_ip": 6215.8038385412365,
+                "station_BC": 6174.31988898169,
+                "station_MC": 6176.8676676644045,
+                "station_EC": 6179.4154463471195
+              },
+              {
+                "profile_row_id": "xlsx-row-102",
+                "station_ip": 6240.561804944171,
+                "station_BC": 6200.57354350074,
+                "station_MC": 6201.208795436417,
+                "station_EC": 6201.844047372093
+              },
+              {
+                "profile_row_id": "xlsx-row-103",
+                "station_ip": 6278.234635581308,
+                "station_BC": 6236.782901670278,
+                "station_MC": 6238.711456717933,
+                "station_EC": 6240.6400117655885
+              },
+              {
+                "profile_row_id": "xlsx-row-104",
+                "station_ip": 6294.896068185585,
+                "station_BC": 6255.208114001702,
+                "station_MC": 6255.2081150848835,
+                "station_EC": 6255.208116168066
+              },
+              {
+                "profile_row_id": "xlsx-row-105",
+                "station_ip": 6321.015953454676,
+                "station_BC": 6280.002489744092,
+                "station_MC": 6281.282447384769,
+                "station_EC": 6282.562405025445
+              },
+              {
+                "profile_row_id": "xlsx-row-106",
+                "station_ip": 6350.090122239547,
+                "station_BC": 6309.615213340104,
+                "station_MC": 6310.304168479374,
+                "station_EC": 6310.993123618646
+              },
+              {
+                "profile_row_id": "xlsx-row-107",
+                "station_ip": 6369.030647378233,
+                "station_BC": 6326.664868770394,
+                "station_MC": 6328.951280980568,
+                "station_EC": 6331.237693190743
+              },
+              {
+                "profile_row_id": "xlsx-row-108",
+                "station_ip": 6403.082329251807,
+                "station_BC": 6362.314621883371,
+                "station_MC": 6362.715101416063,
+                "station_EC": 6363.115580948754
+              },
+              {
+                "profile_row_id": "xlsx-row-109",
+                "station_ip": 6422.263142272373,
+                "station_BC": 6379.048612141645,
+                "station_MC": 6381.522194610407,
+                "station_EC": 6383.995777079168
+              },
+              {
+                "profile_row_id": "xlsx-row-110",
+                "station_ip": 6449.900723380214,
+                "station_BC": 6407.766914886648,
+                "station_MC": 6408.766085741878,
+                "station_EC": 6409.765256597108
+              },
+              {
+                "profile_row_id": "xlsx-row-111",
+                "station_ip": 6472.4941167359175,
+                "station_BC": 6430.452974250182,
+                "station_MC": 6431.324125641402,
+                "station_EC": 6432.1952770326225
+              },
+              {
+                "profile_row_id": "xlsx-row-112",
+                "station_ip": 6491.20648357206,
+                "station_BC": 6448.887003726341,
+                "station_MC": 6449.993349948317,
+                "station_EC": 6451.099696170292
+              },
+              {
+                "profile_row_id": "xlsx-row-113",
+                "station_ip": 6523.782244491572,
+                "station_BC": 6479.196664568565,
+                "station_MC": 6481.981518078516,
+                "station_EC": 6484.766371588466
+              },
+              {
+                "profile_row_id": "xlsx-row-114",
+                "station_ip": 6553.960719451367,
+                "station_BC": 6505.635536411441,
+                "station_MC": 6509.556198223581,
+                "station_EC": 6513.476860035722
+              },
+              {
+                "profile_row_id": "xlsx-row-115",
+                "station_ip": 6579.763432168581,
+                "station_BC": 6530.594578882149,
+                "station_MC": 6532.982620291866,
+                "station_EC": 6535.370661701582
+              },
+              {
+                "profile_row_id": "xlsx-row-116",
+                "station_ip": 6611.2427465895,
+                "station_BC": 6563.746117293805,
+                "station_MC": 6564.129768056666,
+                "station_EC": 6564.513418819527
+              },
+              {
+                "profile_row_id": "xlsx-row-117",
+                "station_ip": 6662.60436458896,
+                "station_BC": 6611.046093299934,
+                "station_MC": 6614.397869410824,
+                "station_EC": 6617.749645521714
+              },
+              {
+                "profile_row_id": "xlsx-row-118",
+                "station_ip": 6689.203728554301,
+                "station_BC": 6638.776493287586,
+                "station_MC": 6639.8763170723805,
+                "station_EC": 6640.976140857176
+              },
+              {
+                "profile_row_id": "xlsx-row-119",
+                "station_ip": 6757.4810082789,
+                "station_BC": 6705.525455068448,
+                "station_MC": 6707.83064752945,
+                "station_EC": 6710.135839990453
+              },
+              {
+                "profile_row_id": "xlsx-row-120",
+                "station_ip": 6772.840494636505,
+                "station_BC": 6720.7123206075685,
+                "station_MC": 6722.7109606443655,
+                "station_EC": 6724.7096006811635
+              },
+              {
+                "profile_row_id": "xlsx-row-121",
+                "station_ip": 6805.472546806431,
+                "station_BC": 6754.522602035285,
+                "station_MC": 6755.1529383888055,
+                "station_EC": 6755.783274742326
+              },
+              {
+                "profile_row_id": "xlsx-row-122",
+                "station_ip": 6854.652526166919,
+                "station_BC": 6803.3532218590735,
+                "station_MC": 6804.309030775333,
+                "station_EC": 6805.264839691593
+              },
+              {
+                "profile_row_id": "xlsx-row-123",
+                "station_ip": 6868.841022503467,
+                "station_BC": 6818.478909132914,
+                "station_MC": 6818.47891015231,
+                "station_EC": 6818.478911171706
+              },
+              {
+                "profile_row_id": "xlsx-row-124",
+                "station_ip": 6896.159492880988,
+                "station_BC": 6842.058225884686,
+                "station_MC": 6845.065051029187,
+                "station_EC": 6848.071876173689
+              },
+              {
+                "profile_row_id": "xlsx-row-125",
+                "station_ip": 6947.017743925487,
+                "station_BC": 6894.031998230066,
+                "station_MC": 6895.160081762322,
+                "station_EC": 6896.288165294578
+              },
+              {
+                "profile_row_id": "xlsx-row-126",
+                "station_ip": 6961.713510883816,
+                "station_BC": 6909.824957909932,
+                "station_MC": 6909.824957909932,
+                "station_EC": 6909.824957909932
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -260,7 +260,8 @@ class ParameterSectionView(SectionSchemeView):
                     ("wall_thickness", "壁厚", cx+actual_radius-pipe["wall_thickness"], cx+actual_radius),
                     ("lining_thickness", "衬厚", cx+pipe["inner_diameter"]/2, cx+actual_radius-pipe["wall_thickness"]),
                 ):
-                    self._detail(prefix+field, ((start,cz),(end,cz)), title+" "+_fmt(end-start)+" m",
+                    value = _fmt((end-start)*1000)+" mm" if field == "wall_thickness" else _fmt(end-start)+" m"
+                    self._detail(prefix+field, ((start,cz),(end,cz)), title+" "+value,
                                  *(("section."+field,) if i == 1 else ()))
             if len(s["pipes"]) == 1 or od*self._scale > 74:
                 dimension = self._measurement(od_points, "Ø " + _fmt(od) + " m", primary, related=aliases)

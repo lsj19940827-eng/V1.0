@@ -14,6 +14,7 @@ from shapely import affinity
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
 
+from ..core.construction_geometry import _polygonal
 from .contracts import ConstructionInputError, finite_number
 from .workbench_scope import AssetDataPending
 
@@ -268,6 +269,8 @@ def dedicated_structure(asset, *, elevation=0., slope=0., arc_segments=64, stati
         result["dedicated_construction"] = True
         result["measured"] = Polygon()
         result["occupancy"] = result["outer"]
+        if typ in AQUEDUCT_TYPES:
+            result["aqueduct_body"] = result["outer"]
         regions = dict(result.get("component_regions",{}))
         foundations = []
         all_members = []
@@ -301,7 +304,8 @@ def dedicated_structure(asset, *, elevation=0., slope=0., arc_segments=64, stati
                 x=finite_number(foundation.get("offset",0.),"基础偏距")
                 half=_number(foundation,"width",positive=True)/2
                 low=finite_number(foundation["bottom_elevation"],"基础底高程")-_number(fc,"bedding_thickness",default=0.)
-                shared.append((x-half,x+half,low))
+                column_id = foundation.get("column_component_id") if foundation.get("generated_aqueduct_foundation_member") else None
+                shared.append((x-half,x+half,low,column_id))
         result["shared_excavation_footprints"]=shared
         if all_members:
             result["outer"] = unary_union([result["outer"], *all_members])
@@ -384,12 +388,32 @@ def tunnel_outline_exposed(outline, ground):
     return False
 
 
-def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top):
+def _soil_below(ground, left, right, bottom):
     from ..adapters.independent_assets import _ground_at
+    cropped = [(left, _ground_at(ground, left)), *[(x,z) for x,z in ground if left < x < right],
+               (right, _ground_at(ground, right))]
+    return Polygon([(left, bottom), (right, bottom), *reversed(cropped)]), cropped
+
+
+def _aqueduct_body_cut(asset, body, ground, *, bottom, top):
+    """At an abutment, cut the actual embedded trough with its open-channel profile."""
+    from .section_geometry import construction_on_ground
+    left, outer_bottom, right, _ = body.bounds
+    soil, cropped = _soil_below(ground, left, right, bottom)
+    if max(z for _, z in cropped) <= outer_bottom or not body.relate_pattern(soil, "T********"):
+        return None
+    body_asset = {**asset, "section_type": "u_channel" if asset["section_type"] == "aqueduct_u" else "rectangular_channel",
+                  "construction": {**asset.get("construction", {}), "target_mode": "restore_terrain"}}
+    stencil = {"outer": body, "occupancy": body, "measured": Polygon()}
+    return construction_on_ground(body_asset, stencil, ground, bottom=bottom, top=top)
+
+
+def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top, independent_sections=True):
     from .section_geometry import construction_on_ground
     c = asset.get("construction", {})
     outer = structure["outer"]
-    excavation, bedding = Polygon(), Polygon()
+    excavation, bedding, open_air = Polygon(), Polygon(), Polygon()
+    floor_path = []
     if asset["section_type"] in TUNNEL_TYPES:
         bedding=structure["materials"].get("bedding",Polygon())
         _number(c, "excavation_clearance")
@@ -400,6 +424,12 @@ def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top):
     else:
         pieces = []
         bedding_parts = []
+        if "aqueduct_body" in structure:
+            cut = _aqueduct_body_cut(asset, structure["aqueduct_body"], ground, bottom=bottom, top=top)
+            if cut is not None:
+                pieces.append(cut["roles"]["excavation"])
+                open_air = cut["roles"]["open_air"]
+                floor_path = cut["floor_path"]
         for foundation in structure.get("foundation_regions", []):
             low = foundation.bounds[1]
             thick = _number(c, "bedding_thickness", default=0.)
@@ -419,22 +449,25 @@ def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top):
         structure["measured"] = bedding
     shapes = [g for g in (outer, excavation, bedding) if not g.is_empty]
     left, right = min(g.bounds[0] for g in shapes), max(g.bounds[2] for g in shapes)
-    cropped = [(left, _ground_at(ground,left)), *[(x,z) for x,z in ground if left < x < right],
-               (right, _ground_at(ground,right))]
-    soil = Polygon([(left,bottom),(right,bottom),*reversed(cropped)])
-    # A pier embedded within its explicitly configured footing pit occupies
-    # an already designed excavation. Its overlap is allocated here and
-    # deducted from the generated pit by the common spatial union policy.
-    # Restrict this to the actual footing footprint, not an inferred pit.
+    soil, cropped = _soil_below(ground, left, right, bottom)
     shared=structure.get("shared_excavation_footprints",[])
     if shared:
-        covered=unary_union([box(l,low,r,top) for l,r,low in shared])
+        footprints = [box(l,low,r,top) for l,r,low,_ in shared]
+        if independent_sections:
+            # The linked footing pit owns the earth displaced by its pier.
+            # The complete column geometry still belongs to the parent for concrete.
+            columns = structure["component_regions"]
+            assigned = [foot.intersection(columns[column_id]["geometry"])
+                        for foot, (_, _, _, column_id) in zip(footprints, shared) if column_id in columns]
+            if assigned:
+                soil = soil.difference(unary_union(assigned))
+        covered=unary_union(footprints)
         borrowed=outer.intersection(soil).intersection(covered)
-        excavation=unary_union([excavation,borrowed])
-        if excavation.is_empty:excavation=Polygon()
+        excavation=_polygonal(unary_union([excavation,borrowed]))
     domain = box(left,bottom,right,top)
-    roles = {"permanent":outer,"measured":bedding,"excavation":excavation,"target":soil,
-             "open_air":Polygon(),"removal":Polygon()}
-    return {"roles":roles,"soil":soil,"target":soil,"domain":domain,"ground":cropped,
+    target = soil.difference(open_air) if not open_air.is_empty else soil
+    roles = {"permanent":outer,"measured":bedding,"excavation":excavation,"target":target,
+             "open_air":open_air,"removal":Polygon()}
+    return {"roles":roles,"soil":soil,"target":target,"domain":domain,"ground":cropped,
             "daylight":[left,right],"target_bounds":[left,right],"floor":outer.bounds[1],
-            "floor_path":[],"finished_profile":[]}
+            "floor_path":floor_path,"finished_profile":[]}

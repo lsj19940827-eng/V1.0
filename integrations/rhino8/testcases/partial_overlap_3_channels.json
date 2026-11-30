@@ -1,0 +1,3468 @@
+{
+  "schema_version": "1.0",
+  "project_id": "synthetic-native-acceptance",
+  "snapshot_id": "partial_overlap_3_channels",
+  "input_hash": "e107f46e99bbeef12ad4782c93b18e57fc878d94a82de1b7488b468cb067d751",
+  "revisions": {
+    "terrain": 1,
+    "alignment": 1,
+    "section": 1,
+    "construction": 1
+  },
+  "coordinate_reference": {
+    "units": "m",
+    "horizontal": "synthetic_local",
+    "vertical": "synthetic_local"
+  },
+  "terrain": {
+    "vertices": [
+      [
+        -5,
+        -60,
+        100.0
+      ],
+      [
+        35,
+        -60,
+        100.0
+      ],
+      [
+        35,
+        60,
+        100.0
+      ],
+      [
+        -5,
+        60,
+        100.0
+      ]
+    ],
+    "faces": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        0,
+        2,
+        3
+      ]
+    ],
+    "source": "synthetic_flat_ground_100m"
+  },
+  "assets": [
+    {
+      "asset_id": "synthetic-a1",
+      "name": "合成20米直线验算",
+      "kind": "open_channel",
+      "section_type": "rectangular_channel",
+      "section": {
+        "inner_width": 2.0,
+        "inner_height": 1.5,
+        "inner_side_slope": 1.0,
+        "inner_radius": 1.0,
+        "inner_diameter": 1.4,
+        "wall_thickness": 0.2,
+        "base_thickness": 0.2,
+        "roof_thickness": 0.2,
+        "wall_height": 1.0,
+        "arch_angle_degrees": 180.0,
+        "pipe_count": 1,
+        "pipe_spacing": 0.5,
+        "compound_lower_height": 0.6,
+        "compound_bench_width": 0.8,
+        "compound_upper_slope": 1.0,
+        "compound_lower_slope": 0.75,
+        "compound_right_slope": 1.0,
+        "foundation_width": 2.0,
+        "foundation_height": 1.0
+      },
+      "construction": {
+        "working_space_left": 0.5,
+        "working_space_right": 0.5,
+        "excavation_slope_left": 0.5,
+        "excavation_slope_right": 0.5,
+        "bedding_thickness": 0.15,
+        "bedding_extension": 0.2,
+        "installation_mode": "buried",
+        "target_mode": "union_terrain",
+        "bank_top_width_left": 0.5,
+        "bank_top_width_right": 0.5,
+        "bank_slope_left": 1.5,
+        "bank_slope_right": 1.5
+      },
+      "enabled": true,
+      "alignment": {
+        "plan_points": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "station": 0.0
+          },
+          {
+            "x": 20.0,
+            "y": 0.0,
+            "station": 20.0
+          }
+        ],
+        "profile_points": [
+          {
+            "station": 0.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 20.0,
+            "elevation": 99.2
+          }
+        ],
+        "elevation_reference": "inner_invert",
+        "plan_geometry": "test_source_polyline",
+        "station_basis": "test_plan_chord",
+        "curves_require_resolution": false
+      },
+      "original_fields": {
+        "source": "synthetic_only"
+      },
+      "test_overrides": {
+        "label": "明确测试参数，不作为正式设计或工程量成果",
+        "profile_id": "synthetic_native_acceptance_v1",
+        "section_type": "rectangular_channel",
+        "section": {
+          "inner_width": 2.0,
+          "inner_height": 1.5,
+          "inner_side_slope": 1.0,
+          "inner_radius": 1.0,
+          "inner_diameter": 1.4,
+          "wall_thickness": 0.2,
+          "base_thickness": 0.2,
+          "roof_thickness": 0.2,
+          "wall_height": 1.0,
+          "arch_angle_degrees": 180.0,
+          "pipe_count": 1,
+          "pipe_spacing": 0.5,
+          "compound_lower_height": 0.6,
+          "compound_bench_width": 0.8,
+          "compound_upper_slope": 1.0,
+          "compound_lower_slope": 0.75,
+          "compound_right_slope": 1.0,
+          "foundation_width": 2.0,
+          "foundation_height": 1.0
+        },
+        "construction": {
+          "working_space_left": 0.5,
+          "working_space_right": 0.5,
+          "excavation_slope_left": 0.5,
+          "excavation_slope_right": 0.5,
+          "bedding_thickness": 0.15,
+          "bedding_extension": 0.2,
+          "installation_mode": "buried",
+          "target_mode": "union_terrain",
+          "bank_top_width_left": 0.5,
+          "bank_top_width_right": 0.5,
+          "bank_slope_left": 1.5,
+          "bank_slope_right": 1.5
+        },
+        "profile_points": [
+          {
+            "station": 0.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 20.0,
+            "elevation": 99.2
+          }
+        ],
+        "ground_elevations": [
+          100.0,
+          100.0
+        ],
+        "cover_depth": 1.0,
+        "open_invert_depth": 0.8,
+        "plan_assumption": "保留所有原坐标，测试采用IP折线；原转弯半径仍保留在original_fields中",
+        "ground_source": "sampled_terrain"
+      },
+      "is_test": true,
+      "section_variation_requires_resolution": false,
+      "geometry_sections": [
+        {
+          "station": 0.0,
+          "origin": [
+            0.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 5.0,
+          "origin": [
+            5.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 10.0,
+          "origin": [
+            10.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 15.0,
+          "origin": [
+            15.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 20.0,
+          "origin": [
+            20.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        }
+      ],
+      "target_mode": "union_terrain",
+      "permanent_mode": "loft_sections",
+      "station_start": 0.0,
+      "station_end": 20.0
+    },
+    {
+      "asset_id": "synthetic-a2",
+      "name": "合成20米直线验算",
+      "kind": "open_channel",
+      "section_type": "rectangular_channel",
+      "section": {
+        "inner_width": 2.0,
+        "inner_height": 1.5,
+        "inner_side_slope": 1.0,
+        "inner_radius": 1.0,
+        "inner_diameter": 1.4,
+        "wall_thickness": 0.2,
+        "base_thickness": 0.2,
+        "roof_thickness": 0.2,
+        "wall_height": 1.0,
+        "arch_angle_degrees": 180.0,
+        "pipe_count": 1,
+        "pipe_spacing": 0.5,
+        "compound_lower_height": 0.6,
+        "compound_bench_width": 0.8,
+        "compound_upper_slope": 1.0,
+        "compound_lower_slope": 0.75,
+        "compound_right_slope": 1.0,
+        "foundation_width": 2.0,
+        "foundation_height": 1.0
+      },
+      "construction": {
+        "working_space_left": 0.5,
+        "working_space_right": 0.5,
+        "excavation_slope_left": 0.5,
+        "excavation_slope_right": 0.5,
+        "bedding_thickness": 0.15,
+        "bedding_extension": 0.2,
+        "installation_mode": "buried",
+        "target_mode": "union_terrain",
+        "bank_top_width_left": 0.5,
+        "bank_top_width_right": 0.5,
+        "bank_slope_left": 1.5,
+        "bank_slope_right": 1.5
+      },
+      "enabled": true,
+      "alignment": {
+        "plan_points": [
+          {
+            "x": 5.0,
+            "y": 0.0,
+            "station": 5.0
+          },
+          {
+            "x": 25.0,
+            "y": 0.0,
+            "station": 25.0
+          }
+        ],
+        "profile_points": [
+          {
+            "station": 5.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 25.0,
+            "elevation": 99.2
+          }
+        ],
+        "elevation_reference": "inner_invert",
+        "plan_geometry": "test_source_polyline",
+        "station_basis": "test_plan_chord",
+        "curves_require_resolution": false
+      },
+      "original_fields": {
+        "source": "synthetic_only"
+      },
+      "test_overrides": {
+        "label": "明确测试参数，不作为正式设计或工程量成果",
+        "profile_id": "synthetic_native_acceptance_v1",
+        "section_type": "rectangular_channel",
+        "section": {
+          "inner_width": 2.0,
+          "inner_height": 1.5,
+          "inner_side_slope": 1.0,
+          "inner_radius": 1.0,
+          "inner_diameter": 1.4,
+          "wall_thickness": 0.2,
+          "base_thickness": 0.2,
+          "roof_thickness": 0.2,
+          "wall_height": 1.0,
+          "arch_angle_degrees": 180.0,
+          "pipe_count": 1,
+          "pipe_spacing": 0.5,
+          "compound_lower_height": 0.6,
+          "compound_bench_width": 0.8,
+          "compound_upper_slope": 1.0,
+          "compound_lower_slope": 0.75,
+          "compound_right_slope": 1.0,
+          "foundation_width": 2.0,
+          "foundation_height": 1.0
+        },
+        "construction": {
+          "working_space_left": 0.5,
+          "working_space_right": 0.5,
+          "excavation_slope_left": 0.5,
+          "excavation_slope_right": 0.5,
+          "bedding_thickness": 0.15,
+          "bedding_extension": 0.2,
+          "installation_mode": "buried",
+          "target_mode": "union_terrain",
+          "bank_top_width_left": 0.5,
+          "bank_top_width_right": 0.5,
+          "bank_slope_left": 1.5,
+          "bank_slope_right": 1.5
+        },
+        "profile_points": [
+          {
+            "station": 0.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 20.0,
+            "elevation": 99.2
+          }
+        ],
+        "ground_elevations": [
+          100.0,
+          100.0
+        ],
+        "cover_depth": 1.0,
+        "open_invert_depth": 0.8,
+        "plan_assumption": "保留所有原坐标，测试采用IP折线；原转弯半径仍保留在original_fields中",
+        "ground_source": "sampled_terrain"
+      },
+      "is_test": true,
+      "section_variation_requires_resolution": false,
+      "geometry_sections": [
+        {
+          "station": 5.0,
+          "origin": [
+            5.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 10.0,
+          "origin": [
+            10.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 15.0,
+          "origin": [
+            15.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 20.0,
+          "origin": [
+            20.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 25.0,
+          "origin": [
+            25.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        }
+      ],
+      "target_mode": "union_terrain",
+      "permanent_mode": "loft_sections",
+      "station_start": 5.0,
+      "station_end": 25.0
+    },
+    {
+      "asset_id": "synthetic-a3",
+      "name": "合成20米直线验算",
+      "kind": "open_channel",
+      "section_type": "rectangular_channel",
+      "section": {
+        "inner_width": 2.0,
+        "inner_height": 1.5,
+        "inner_side_slope": 1.0,
+        "inner_radius": 1.0,
+        "inner_diameter": 1.4,
+        "wall_thickness": 0.2,
+        "base_thickness": 0.2,
+        "roof_thickness": 0.2,
+        "wall_height": 1.0,
+        "arch_angle_degrees": 180.0,
+        "pipe_count": 1,
+        "pipe_spacing": 0.5,
+        "compound_lower_height": 0.6,
+        "compound_bench_width": 0.8,
+        "compound_upper_slope": 1.0,
+        "compound_lower_slope": 0.75,
+        "compound_right_slope": 1.0,
+        "foundation_width": 2.0,
+        "foundation_height": 1.0
+      },
+      "construction": {
+        "working_space_left": 0.5,
+        "working_space_right": 0.5,
+        "excavation_slope_left": 0.5,
+        "excavation_slope_right": 0.5,
+        "bedding_thickness": 0.15,
+        "bedding_extension": 0.2,
+        "installation_mode": "buried",
+        "target_mode": "union_terrain",
+        "bank_top_width_left": 0.5,
+        "bank_top_width_right": 0.5,
+        "bank_slope_left": 1.5,
+        "bank_slope_right": 1.5
+      },
+      "enabled": true,
+      "alignment": {
+        "plan_points": [
+          {
+            "x": 10.0,
+            "y": 0.0,
+            "station": 10.0
+          },
+          {
+            "x": 30.0,
+            "y": 0.0,
+            "station": 30.0
+          }
+        ],
+        "profile_points": [
+          {
+            "station": 10.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 30.0,
+            "elevation": 99.2
+          }
+        ],
+        "elevation_reference": "inner_invert",
+        "plan_geometry": "test_source_polyline",
+        "station_basis": "test_plan_chord",
+        "curves_require_resolution": false
+      },
+      "original_fields": {
+        "source": "synthetic_only"
+      },
+      "test_overrides": {
+        "label": "明确测试参数，不作为正式设计或工程量成果",
+        "profile_id": "synthetic_native_acceptance_v1",
+        "section_type": "rectangular_channel",
+        "section": {
+          "inner_width": 2.0,
+          "inner_height": 1.5,
+          "inner_side_slope": 1.0,
+          "inner_radius": 1.0,
+          "inner_diameter": 1.4,
+          "wall_thickness": 0.2,
+          "base_thickness": 0.2,
+          "roof_thickness": 0.2,
+          "wall_height": 1.0,
+          "arch_angle_degrees": 180.0,
+          "pipe_count": 1,
+          "pipe_spacing": 0.5,
+          "compound_lower_height": 0.6,
+          "compound_bench_width": 0.8,
+          "compound_upper_slope": 1.0,
+          "compound_lower_slope": 0.75,
+          "compound_right_slope": 1.0,
+          "foundation_width": 2.0,
+          "foundation_height": 1.0
+        },
+        "construction": {
+          "working_space_left": 0.5,
+          "working_space_right": 0.5,
+          "excavation_slope_left": 0.5,
+          "excavation_slope_right": 0.5,
+          "bedding_thickness": 0.15,
+          "bedding_extension": 0.2,
+          "installation_mode": "buried",
+          "target_mode": "union_terrain",
+          "bank_top_width_left": 0.5,
+          "bank_top_width_right": 0.5,
+          "bank_slope_left": 1.5,
+          "bank_slope_right": 1.5
+        },
+        "profile_points": [
+          {
+            "station": 0.0,
+            "elevation": 99.2
+          },
+          {
+            "station": 20.0,
+            "elevation": 99.2
+          }
+        ],
+        "ground_elevations": [
+          100.0,
+          100.0
+        ],
+        "cover_depth": 1.0,
+        "open_invert_depth": 0.8,
+        "plan_assumption": "保留所有原坐标，测试采用IP折线；原转弯半径仍保留在original_fields中",
+        "ground_source": "sampled_terrain"
+      },
+      "is_test": true,
+      "section_variation_requires_resolution": false,
+      "geometry_sections": [
+        {
+          "station": 10.0,
+          "origin": [
+            10.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 15.0,
+          "origin": [
+            15.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 20.0,
+          "origin": [
+            20.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 25.0,
+          "origin": [
+            25.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        },
+        {
+          "station": 30.0,
+          "origin": [
+            30.0,
+            0.0,
+            99.2
+          ],
+          "tangent": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "lateral": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "coordinate_mode": "offset_absolute_elevation",
+          "excavation": [
+            [
+              [
+                1.9000000000000001,
+                98.85
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -1.9000000000000001,
+                98.85
+              ],
+              [
+                1.9000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "target": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                1.7000000000000002,
+                100.7
+              ],
+              [
+                -1.7000000000000002,
+                100.7
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "permanent": [
+            [
+              [
+                -1.2,
+                99.0
+              ],
+              [
+                1.2000000000000002,
+                99.0
+              ],
+              [
+                1.2,
+                100.7
+              ],
+              [
+                -1.2000000000000002,
+                100.7
+              ],
+              [
+                -1.2,
+                99.0
+              ]
+            ]
+          ],
+          "measured": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "open_air": [
+            [
+              [
+                2.8250000000000046,
+                100.7
+              ],
+              [
+                7.475000000000003,
+                110.0
+              ],
+              [
+                -7.475000000000003,
+                110.0
+              ],
+              [
+                -2.8250000000000046,
+                100.7
+              ],
+              [
+                2.8250000000000046,
+                100.7
+              ]
+            ]
+          ],
+          "measured_envelope": [
+            [
+              [
+                -1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                98.85
+              ],
+              [
+                1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                99.0
+              ],
+              [
+                -1.4000000000000001,
+                98.85
+              ]
+            ]
+          ],
+          "domain": [
+            [
+              [
+                -32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                80.0
+              ],
+              [
+                32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                110.0
+              ],
+              [
+                -32.75000000000001,
+                80.0
+              ]
+            ]
+          ],
+          "target_mode": "union_terrain",
+          "trench_floor_z": 98.85,
+          "domain_semantics": "calculation_clip_only",
+          "template_metadata": {
+            "reference": "inner_invert",
+            "height": 1.5
+          }
+        }
+      ],
+      "target_mode": "union_terrain",
+      "permanent_mode": "loft_sections",
+      "station_start": 10.0,
+      "station_end": 30.0
+    }
+  ],
+  "settings": {
+    "base_z": 80.0,
+    "clip_top_z": 110.0,
+    "section_max_spacing": 5.0,
+    "arc_segments": 64,
+    "linear_tolerance": 0.001,
+    "volume_absolute_tolerance": 0.001,
+    "section_relative_tolerance": 0.005
+  },
+  "test_only": true
+}

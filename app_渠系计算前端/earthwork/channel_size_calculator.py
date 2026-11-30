@@ -53,16 +53,17 @@ class RectangularChannelCalculator(QGroupBox):
     dimensions_applied = Signal(float, float)
     inputs_edited = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, compact=False):
         super().__init__("矩形明渠水力计算", parent)
         self._defaults = dict(_DEFAULTS)
         self._dimensions = None
         grid = QGridLayout(self)
         grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(3, 1)
+        if not compact:
+            grid.setColumnStretch(3, 1)
         self.fields = {}
         for index, (key, title, default) in enumerate(_FIELDS):
-            row, pair = divmod(index, 2)
+            row, pair = divmod(index, 1 if compact else 2)
             label = QLabel(title)
             field = QLineEdit(default)
             label.setBuddy(field)
@@ -71,13 +72,20 @@ class RectangularChannelCalculator(QGroupBox):
             grid.addWidget(field, row, 2 * pair + 1)
         self.fields["bottom_width"].setPlaceholderText("自动")
         self.calculate_button = QPushButton("计算")
-        grid.addWidget(self.calculate_button, 3, 2, 1, 2)
+        if compact:
+            grid.addWidget(self.calculate_button, len(_FIELDS), 1)
+        else:
+            grid.addWidget(self.calculate_button, 3, 2, 1, 2)
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
-        grid.addWidget(self.result_label, 4, 0, 1, 3)
         self.apply_button = QPushButton("采用净宽和边墙高")
         self.apply_button.setEnabled(False)
-        grid.addWidget(self.apply_button, 4, 3)
+        if compact:
+            grid.addWidget(self.result_label, len(_FIELDS) + 1, 0, 1, 2)
+            grid.addWidget(self.apply_button, len(_FIELDS) + 2, 0, 1, 2)
+        else:
+            grid.addWidget(self.result_label, 4, 0, 1, 3)
+            grid.addWidget(self.apply_button, 4, 3)
         self.calculate_button.clicked.connect(self._calculate)
         self.apply_button.clicked.connect(self._apply)
         for field in self.fields.values():

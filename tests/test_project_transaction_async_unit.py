@@ -29,6 +29,8 @@ def runtime(monkeypatch):
     monkeypatch.setattr(manager, '_add_recent_project', lambda path: None)
     monkeypatch.setattr(module.QMessageBox, 'critical', lambda *args: None)
     yield app, manager, state
+    manager.cancel_project_open()
+    assert manager._project_open_runner.wait(5000)
     assert manager.finish_background_save(5000)
     manager.deleteLater()
     app.processEvents()
@@ -103,6 +105,166 @@ def test_running_embedded_batch_prevents_switch_without_creating_panel(runtime, 
     monkeypatch.setattr(manager, '_iter_project_panel_entries', lambda **kwargs: [('water_profile_panel', panel, '合并面板')])
     with pytest.raises(RuntimeError, match='正在批量计算'):
         manager._require_panels_idle()
+
+
+def test_running_earthwork_keeps_current_project_available(runtime, tmp_path, monkeypatch):
+    _app, manager, _meta = runtime
+    runner = SimpleNamespace(isRunning=lambda: True, wait=lambda _timeout: True)
+    panel = SimpleNamespace(runner=runner)
+    monkeypatch.setattr(manager, '_iter_project_panel_entries', lambda **kwargs: [('earthwork_panel', panel, '挖填工程量')])
+    messages = []
+    manager.status_message.connect(messages.append)
+    assert not manager.open_project_async(str(tmp_path / '另一工程.qxproj'))
+    assert '挖填工程量' in messages[-1] and '等待计算完成' in messages[-1]
+    assert manager.current_path == ''
+
+
+@pytest.mark.parametrize('action', ['完成', '取消读取', '编辑后取消切换', '已切换其他工程'])
+def test_project_menu_reads_in_background_and_applies_only_current_open(runtime, tmp_path, monkeypatch, action):
+    app, manager, meta = runtime
+    entered, release = threading.Event(), threading.Event()
+    gui_thread = threading.get_ident()
+    path = tmp_path / '目标工程.qxproj'
+    path.write_text(json.dumps({'report_meta': {'project_name': '目标工程'}}), encoding='utf-8')
+    reader = module.ProjectCodec.read
+
+    def slow_read(target):
+        assert threading.get_ident() != gui_thread
+        entered.set()
+        assert release.wait(5)
+        return reader(target)
+
+    monkeypatch.setattr(module.ProjectCodec, 'read', staticmethod(slow_read))
+    checks = []
+    monkeypatch.setattr(manager, '_check_save_before_close', lambda: checks.append(manager.is_dirty) or not manager.is_dirty)
+    progress, messages = [], []
+    manager.project_open_progress.connect(lambda *values: progress.append(values))
+    manager.status_message.connect(messages.append)
+    manager._current_path = '原工程.qxproj'
+    assert manager.open_project_async(str(path))
+    try:
+        assert entered.wait(2)
+        ticks = []
+        QTimer.singleShot(0, lambda: ticks.append(True))
+        app.processEvents()
+        assert ticks == [True] and checks == []
+        assert progress == [('正在读取项目 目标工程.qxproj', True)]
+        assert manager.current_path == '原工程.qxproj'
+        if action == '取消读取':
+            manager.cancel_project_open()
+            assert progress[-1] == ('正在取消打开项目，当前读取步骤结束后返回。', False)
+        elif action == '编辑后取消切换':
+            manager.mark_dirty()
+        elif action == '已切换其他工程':
+            assert manager.new_project()
+    finally:
+        release.set()
+    assert manager._project_open_runner.wait(4000)
+    assert progress[-1] == ('', False)
+
+    if action == '完成':
+        assert ('正在恢复项目 目标工程.qxproj', False) in progress
+        assert checks == [False]
+        assert manager.current_path == str(path)
+        assert meta[0].project_name == '目标工程'
+    elif action == '已切换其他工程':
+        assert checks == [False]
+        assert manager.current_path == ''
+        assert messages == ['已新建项目']
+    else:
+        assert checks == ([True] if action == '编辑后取消切换' else [])
+        assert manager.current_path == '原工程.qxproj'
+        assert manager.is_dirty is (action == '编辑后取消切换')
+        assert '已取消打开项目' in messages[-1]
+        assert meta[0].project_name == '原工程'
+
+
+def test_project_menu_failure_leaves_old_project_and_reports_how_to_continue(runtime, tmp_path):
+    _app, manager, meta = runtime
+    messages = []
+    manager.status_message.connect(messages.append)
+    manager._current_path = '原工程.qxproj'
+    manager.mark_dirty()
+    assert manager.open_project_async(str(tmp_path / '已移动.qxproj'))
+    assert manager._project_open_runner.wait(4000)
+    assert manager.current_path == '原工程.qxproj'
+    assert manager.is_dirty and meta[0].project_name == '原工程'
+    assert messages == ['打开项目 已移动.qxproj 未完成。找不到项目文件，可重新选择。']
+
+
+def test_project_read_cannot_overwrite_changes_saved_to_the_same_path(runtime, tmp_path, monkeypatch):
+    _app, manager, meta = runtime
+    path = tmp_path / '同一工程.qxproj'
+    path.write_text(json.dumps({'report_meta': {'project_name': '旧内容'}}), encoding='utf-8')
+    entered, release = threading.Event(), threading.Event()
+    reader = module.ProjectCodec.read
+
+    def slow_read(target):
+        data = reader(target)
+        entered.set()
+        assert release.wait(5)
+        return data
+
+    monkeypatch.setattr(module.ProjectCodec, 'read', staticmethod(slow_read))
+    manager._current_path = str(path)
+    messages = []
+    manager.status_message.connect(messages.append)
+    assert manager.open_project_async(str(path))
+    try:
+        assert entered.wait(2)
+        meta[0].project_name = '新内容'
+        manager.mark_dirty()
+        assert manager.save_project()
+    finally:
+        release.set()
+    assert manager._project_open_runner.wait(4000)
+    assert manager.session.generation == 0
+    assert meta[0].project_name == '新内容' and not manager.is_dirty
+    assert '在读取期间已保存' in messages[-1]
+
+
+def test_async_workbench_restore_uses_separate_owned_state_for_view_and_session(runtime, tmp_path, monkeypatch):
+    _app, manager, _meta = runtime
+    path = tmp_path / '挖填工程.qxproj'
+    raw = {'earthwork_panel': {'kind': 'section_workbench', 'last_result': {'sections': [{'station': 12.0}]}}}
+    monkeypatch.setattr(module.ProjectCodec, 'read', staticmethod(lambda _path: raw))
+    applied = []
+
+    def restore(data, *, normalized, detached_earthwork):
+        assert normalized and data['earthwork_panel'] is not detached_earthwork
+        assert detached_earthwork['last_result'] is not data['earthwork_panel']['last_result']
+        detached_earthwork['last_result']['sections'][0]['station'] = 13.0
+        applied.append(detached_earthwork)
+
+    monkeypatch.setattr(manager, '_restore_project_data', restore)
+    assert manager.open_project_async(str(path))
+    assert manager._project_open_runner.wait(4000)
+    assert manager.current_path == str(path)
+    assert applied[0]['last_result']['sections'][0]['station'] == 13.0
+    assert manager.session.data['earthwork_panel']['last_result']['sections'][0]['station'] == 12.0
+
+
+def test_closing_cancels_pending_project_read_before_it_can_replace_current_project(runtime, tmp_path, monkeypatch):
+    _app, manager, _meta = runtime
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_read(_path):
+        entered.set()
+        assert release.wait(5)
+        return module.ProjectCodec.normalize({})
+
+    monkeypatch.setattr(module.ProjectCodec, 'read', staticmethod(slow_read))
+    manager._current_path = '原工程.qxproj'
+    assert manager.open_project_async(str(tmp_path / '目标工程.qxproj'))
+    try:
+        assert entered.wait(2)
+        assert not manager.finish_background_tasks(1)
+    finally:
+        release.set()
+    assert manager.finish_background_tasks(4000)
+    assert manager.current_path == '原工程.qxproj'
+    assert manager.session.generation == 0
 
 
 def test_close_timeout_keeps_autosave_active_for_remaining_open_window(runtime, monkeypatch):

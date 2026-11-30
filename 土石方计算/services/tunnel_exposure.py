@@ -33,7 +33,13 @@ def _retained_boundary(probe, left, right, left_exposed):
         middle = left+(right-left)/2
         exposed = probe(middle, "right")
         if exposed is None:
-            return right if left_exposed else left
+            # There is no evidence of exposure in a survey hole. Approach
+            # its edge from the side whose tunnel outline actually daylights.
+            if left_exposed:
+                right = middle
+            else:
+                left = middle
+            continue
         if exposed == left_exposed:
             left = middle
         else:
@@ -181,6 +187,7 @@ def find_tunnel_exposure(tin, network, settings, *, cancelled=None, progress=Non
     probe_step = min(profile_step, 10.)
 
     for ai, asset in enumerate(assets):
+        first_span = len(spans)
         _cancel(cancelled)
         if progress:
             name = asset.get("name") or asset["asset_id"]
@@ -251,9 +258,14 @@ def find_tunnel_exposure(tin, network, settings, *, cancelled=None, progress=Non
                     before = after
                     if left_state is None or after is None or not (left_state or after):
                         continue
+                    witness = (left, "right") if left_state else (right, side)
                     if left_state != after:
                         boundary = _retained_boundary(probe, left, right, left_state)
                         left, right = (left, boundary) if left_state else (boundary, right)
+                    elif station_status((left+right)/2, "right") is None:
+                        # The two ends can both lie on surveyed triangle
+                        # edges with a hole throughout the intervening cell.
+                        continue
                     if right-left <= 1e-7:
                         continue
                     start_station, end_station = left-offset, right-offset
@@ -263,5 +275,22 @@ def find_tunnel_exposure(tin, network, settings, *, cancelled=None, progress=Non
                         spans[-1]["station_end"] = end_station
                     else:
                         spans.append({"asset_id": asset["original_asset_id"], "route_id": asset["route_id"],
-                                      "station_start": start_station, "station_end": end_station})
+                                      "station_start": start_station, "station_end": end_station,
+                                      "_exposed_witness": witness})
+        for span in spans[first_span:]:
+            station = (span["station_start"]+span["station_end"])/2 + offset
+            part = catalog.parts[catalog.part_at(asset["asset_id"], station)]
+            witness, side = span.pop("_exposed_witness")
+            try:
+                exposed = evaluator.workbench_exact(part, station, tunnel_probe=True)
+            except AssetDataPending as error:
+                if error.code != "section_terrain_unavailable":
+                    raise
+                exposed = False
+            if exposed:
+                side = "right"
+            else:
+                station = witness
+                part = catalog.parts[catalog.part_at(asset["asset_id"], station, side)]
+            span["review_section"] = evaluator.workbench_exact(part, station, side, tunnel_review=True)
     return spans

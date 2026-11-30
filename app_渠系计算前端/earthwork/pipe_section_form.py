@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from .theme import WORKBENCH_STYLE, set_role
 from .parameter_section_view import ParameterSectionView
 
 
@@ -54,7 +55,35 @@ def add_numeric_parameter(form, path, label, value):
     edit.setProperty("parameter_path", path)
     edit.setMaximumWidth(104)
     form.addRow(label + parameter_unit(path), edit)
+    if path.endswith(".nominal_diameter_m"):
+        form.addRow(watch_nominal_mm(edit))
     return edit
+
+
+def section_label(text):
+    label = QLabel(text)
+    set_role(label, "sectionLabel")
+    return label
+
+
+def watch_nominal_mm(edit, enabled_signal=None):
+    warning = QLabel("公称直径小于 20 mm，请核对录入单位。", edit)
+    warning.setObjectName("nominalUnitWarning")
+    warning.setWordWrap(True)
+    set_role(warning, "warning")
+
+    def check_unit(*_):
+        try:
+            small = 0 < float(edit.text()) < 20
+        except ValueError:
+            small = False
+        warning.setVisible(small and edit.isEnabled())
+
+    if enabled_signal is not None:
+        enabled_signal.connect(check_unit)
+    edit.textChanged.connect(check_unit)
+    check_unit()
+    return warning
 
 
 def focus_parameter(fields, path):
@@ -82,17 +111,8 @@ class PipeSectionEditorDialog(QDialog):
                          Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         self.setObjectName(object_name)
         self.setWindowTitle(title)
-        self.setStyleSheet("""
-            QDialog {background:#F4F7FA;}
-            QLineEdit {background:white; border:1px solid #B9C9D8;
-                border-radius:4px; min-height:22px; padding:0 8px;}
-            QLineEdit:focus {border-color:#2262A1;}
-            QPushButton {background:white; color:#24405B; border:1px solid #BDCDDB;
-                border-radius:5px; min-height:27px; padding:0 10px;}
-            QPushButton:hover {background:#EAF3FA;}
-            QPushButton[primary="true"]:enabled {background:#2262A1; color:white; border-color:#2262A1;}
-            QPushButton:disabled {color:#7990A4;}
-        """)
+        if view is None:
+            self.setStyleSheet(WORKBENCH_STYLE)
         outer = QVBoxLayout(self)
         side = QWidget()
         form = QVBoxLayout(side)
@@ -114,18 +134,18 @@ class PipeSectionEditorDialog(QDialog):
         self.message.hide()
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         self.save_parameters = self.buttons.button(QDialogButtonBox.Save)
-        self.save_parameters.setText("保存参数")
+        self.save_parameters.setText("应用修改")
         self.save_parameters.setObjectName("saveParameters")
-        self.save_parameters.setProperty("primary", True)
+        set_role(self.save_parameters, "primary")
         self.cancel_parameters = self.buttons.button(QDialogButtonBox.Cancel)
-        self.cancel_parameters.setText("取消")
+        self.cancel_parameters.setText("放弃修改")
         self.buttons.rejected.connect(self.reject)
 
         if view is not None:
+            set_role(self, "embeddedEditor")
             self.view = view
             outer.setContentsMargins(8, 4, 0, 0)
             outer.addWidget(side, 1)
-            self.setMinimumWidth(260)
             self.setMaximumWidth(330)
         else:
             self.setAttribute(Qt.WA_DeleteOnClose)
@@ -139,7 +159,7 @@ class PipeSectionEditorDialog(QDialog):
             fit.clicked.connect(self.view.fit_to_window)
             plot.addWidget(fit, alignment=Qt.AlignRight)
             plot.addWidget(self.view, 1)
-            scroll = QScrollArea()
+            scroll = set_role(QScrollArea(), "editorScroll")
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setMinimumWidth(275)

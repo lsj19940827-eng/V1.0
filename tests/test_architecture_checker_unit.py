@@ -83,6 +83,93 @@ def test_domain_cannot_reach_back_even_to_frontend_data_adapter():
     assert check_source(source, "推求水面线/models/example.py")[0].rule == "domain-ui-import"
 
 
+@pytest.mark.parametrize("module, function", [
+    ("project_state", "normalize_earthwork_payload"),
+    ("project_resources", "restore_project_resources"),
+])
+def test_project_codec_can_import_exact_earthwork_data_module(module, function):
+    source = f"from .earthwork.{module} import {function}"
+    assert check_source(source, "app_渠系计算前端/project_codec.py") == []
+    # 新模块只开放其准确路径，不能顺带放行相邻面板或名称相似的模块。
+    for source in (
+        "from .earthwork.panel import EarthworkPanel",
+        f"from .earthwork.{module}_ui import Panel",
+        "from . import earthwork",
+    ):
+        issues = check_source(source, "app_渠系计算前端/project_codec.py")
+        assert len(issues) == 1
+        assert issues[0].rule == "domain-ui-import"
+
+
+@pytest.mark.parametrize("module", ["project_state", "project_resources"])
+@pytest.mark.parametrize("source", [
+    "from PySide6.QtCore import QObject",
+    "from PyQt6 import QtWidgets",
+    "import qfluentwidgets",
+    "from .panel import EarthworkPanel",
+    "from .. import styles",
+    "import app_渠系计算前端.earthwork.panel",
+    "importlib.import_module('app_渠系计算前端.earthwork.panel')",
+])
+def test_earthwork_data_module_itself_cannot_import_ui(source, module):
+    issues = check_source(source, f"app_渠系计算前端/earthwork/{module}.py")
+    assert len(issues) == 1
+    assert issues[0].rule == "domain-ui-import"
+
+
+@pytest.mark.parametrize("module, function", [
+    ("project_state", "normalize_earthwork_payload"),
+    ("project_resources", "restore_project_resources"),
+])
+def test_domain_still_cannot_import_earthwork_frontend_data_module(module, function):
+    source = f"from app_渠系计算前端.earthwork.{module} import {function}"
+    issues = check_source(source, "推求水面线/models/example.py")
+    assert len(issues) == 1
+    assert issues[0].rule == "domain-ui-import"
+
+
+def test_earthwork_state_resources_and_package_entries_import_without_gui():
+    # 独立进程从空模块表导入，连同两个包入口一起证明没有隐式加载 Qt 或 Rhino。
+    script = r'''
+import importlib.abc
+import os
+import platform
+import sys
+def unavailable_wmi(*args, **kwargs):
+    raise OSError("WMI disabled as in application bootstrap")
+platform._wmi_query = unavailable_wmi
+platform._uname_cache = None
+sys.path.insert(0, os.getcwd())
+class BlockGui(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith(("PySide", "PyQt", "qfluentwidgets", "tkinter", "Rhino", "rhinoinside")):
+            raise AssertionError("纯数据导入触及界面或 Rhino：" + fullname)
+        if fullname in {"app_渠系计算前端.earthwork.panel", "app_渠系计算前端.styles"}:
+            raise AssertionError("纯数据导入触及相邻界面：" + fullname)
+        return None
+sys.meta_path.insert(0, BlockGui())
+from app_渠系计算前端.earthwork.project_state import normalize_earthwork_payload
+from app_渠系计算前端.earthwork.project_resources import restore_project_resources, prepare_project_resources
+from app_渠系计算前端.project_codec import ProjectCodec
+payload = {"schema_version": "1.0", "assets": []}
+assert normalize_earthwork_payload(payload) == payload
+assert ProjectCodec.normalize({"version": "2.0", "earthwork_panel": payload})["earthwork_panel"] == payload
+project = {"version": "2.0", "earthwork_panel": payload}
+# 没有几何引用的资源恢复只复制数据，不创建正式工程文件或缓存。
+restored = restore_project_resources(project, "pure_import_test.qxproj")
+assert restored == project and restored is not project
+assert callable(prepare_project_resources)
+assert not any(name.startswith(("PySide", "PyQt", "qfluentwidgets", "Rhino")) for name in sys.modules)
+print("PURE_EARTHWORK_IMPORT_OK")
+'''
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PURE_EARTHWORK_IMPORT_OK" in result.stdout
+
 
 def test_tool_reads_sources_without_executing_top_level_code(tmp_path):
     folder = tmp_path / "calc_渠系计算算法内核"

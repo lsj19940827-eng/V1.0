@@ -6,11 +6,11 @@
     {
       "template_id": "mp_u_lining",
       "version": "2026-10-16.2",
-      "title": "U形渠道参考构造U形参数化衬砌构造",
+      "title": "马鹏U形参数化衬砌构造",
       "drawing_id": "mp",
       "project_key": "mapeng",
       "project_names": [
-        "U形渠道参考组"
+        "马鹏支渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -68,11 +68,11 @@
     {
       "template_id": "mp_u_half_fill",
       "version": "2026-10-16.2",
-      "title": "U形渠道参考构造半挖半填：衬砌、防渗膜、M10砂浆",
+      "title": "马鹏半挖半填：衬砌、防渗膜、M10砂浆",
       "drawing_id": "mp",
       "project_key": "mapeng",
       "project_names": [
-        "U形渠道参考组"
+        "马鹏支渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -158,7 +158,278 @@
         "须先核对原图K桩号与实际路线对应；左右平台管理侧方向未确定，不自动分配2.5m/1.0m。"
       ],
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 3174.88,
+          "station_end": 3197.38,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "6E49",
+            "9DF1"
+          ]
+        },
+        {
+          "station_start": 3491.51,
+          "station_end": 3511.51,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "6E4B",
+            "9DF4"
+          ]
+        },
+        {
+          "station_start": 3542.54,
+          "station_end": 3557.54,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "6E4D",
+            "9DF7"
+          ]
+        },
+        {
+          "station_start": 3692.84,
+          "station_end": 3704.3,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "6E4F",
+            "9DFA"
+          ]
+        },
+        {
+          "station_start": 4159.22,
+          "station_end": 4223.12,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98F0",
+            "9DFD"
+          ]
+        },
+        {
+          "station_start": 4243.12,
+          "station_end": 4253.12,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98F3",
+            "9E00"
+          ]
+        },
+        {
+          "station_start": 4620.71,
+          "station_end": 4676.6900000000005,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98F9",
+            "9E03"
+          ]
+        },
+        {
+          "station_start": 4768.09,
+          "station_end": 4789.21,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98FC",
+            "9E06"
+          ]
+        },
+        {
+          "station_start": 4840.78,
+          "station_end": 4852.78,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98FF",
+            "9E09"
+          ]
+        },
+        {
+          "station_start": 4895.78,
+          "station_end": 4910.78,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9902",
+            "9E0C"
+          ]
+        },
+        {
+          "station_start": 5239.12,
+          "station_end": 5251.09,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9905",
+            "9E0F"
+          ]
+        },
+        {
+          "station_start": 5274.28,
+          "station_end": 5294.28,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9908",
+            "9E12"
+          ]
+        },
+        {
+          "station_start": 5334.28,
+          "station_end": 5355.94,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "990B",
+            "9E15"
+          ]
+        },
+        {
+          "station_start": 5373.73,
+          "station_end": 5383.73,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "990E",
+            "9E18"
+          ]
+        },
+        {
+          "station_start": 5460.98,
+          "station_end": 5520.55,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9912",
+            "9E7E"
+          ]
+        },
+        {
+          "station_start": 5542.55,
+          "station_end": 5760.11,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9914",
+            "9E81"
+          ]
+        },
+        {
+          "station_start": 5773.11,
+          "station_end": 5785.11,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9916",
+            "9E84"
+          ]
+        },
+        {
+          "station_start": 5808.11,
+          "station_end": 5818.11,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9918",
+            "9E87"
+          ]
+        },
+        {
+          "station_start": 5992.0,
+          "station_end": 6020.05,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9924",
+            "9EA2"
+          ]
+        },
+        {
+          "station_start": 6066.24,
+          "station_end": 6087.27,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9927",
+            "9E8A"
+          ]
+        },
+        {
+          "station_start": 6131.61,
+          "station_end": 6155.53,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "992A",
+            "9E8D"
+          ]
+        },
+        {
+          "station_start": 6167.34,
+          "station_end": 6190.41,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "992D",
+            "9E90"
+          ]
+        },
+        {
+          "station_start": 6211.84,
+          "station_end": 6230.78,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9930",
+            "9E93"
+          ]
+        },
+        {
+          "station_start": 6246.63,
+          "station_end": 6310.99,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9933",
+            "9E96"
+          ]
+        },
+        {
+          "station_start": 6372.04,
+          "station_end": 6463.09,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9936",
+            "9E99"
+          ]
+        },
+        {
+          "station_start": 6744.7,
+          "station_end": 6775.78,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9939",
+            "9E9C"
+          ]
+        },
+        {
+          "station_start": 6878.0599999999995,
+          "station_end": 6909.82,
+          "scope_label": "半挖半填U形",
+          "status": "verified_source",
+          "source_handles": [
+            "993C",
+            "9E9F"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "required_dimensions": {
           "section.inner_radius": 0.5
@@ -177,11 +448,11 @@
     {
       "template_id": "mp_u_fill",
       "version": "2026-10-16.2",
-      "title": "U形渠道参考构造全填：衬砌及填筑边坡",
+      "title": "马鹏全填：衬砌及填筑边坡",
       "drawing_id": "mp",
       "project_key": "mapeng",
       "project_names": [
-        "U形渠道参考组"
+        "马鹏支渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -216,10 +487,112 @@
       ],
       "warnings": [
         "水面线实际净尺寸、结构高度和角度参与建模；原图例示尺寸仅作参考，不锁定当前断面。厚度、倒角、找平和材料层是可编辑构造初值。",
-        "全填方膜说明与图示适用性不一致，本模板不启用膜/砂浆。"
+        "全填方膜说明与图示适用性不一致，本模板不启用膜/砂浆。",
+        "跨马鹏支/二道支的冲突表行未纳入适用区间。"
       ],
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 3704.3,
+          "station_end": 3723.3,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "8F3F",
+            "9FC8"
+          ]
+        },
+        {
+          "station_start": 4025.72,
+          "station_end": 4035.72,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "9899",
+            "9FCB"
+          ]
+        },
+        {
+          "station_start": 4223.12,
+          "station_end": 4243.12,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "989C",
+            "9FCE"
+          ]
+        },
+        {
+          "station_start": 5251.09,
+          "station_end": 5274.28,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98A2",
+            "9FD4"
+          ]
+        },
+        {
+          "station_start": 5355.94,
+          "station_end": 5373.73,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98A5",
+            "9FD7"
+          ]
+        },
+        {
+          "station_start": 5520.55,
+          "station_end": 5542.55,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98A8",
+            "9FDA"
+          ]
+        },
+        {
+          "station_start": 5785.11,
+          "station_end": 5808.11,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98AB",
+            "9FDD"
+          ]
+        },
+        {
+          "station_start": 6155.53,
+          "station_end": 6167.34,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98AE",
+            "9FE0"
+          ]
+        },
+        {
+          "station_start": 6230.78,
+          "station_end": 6246.63,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98B1",
+            "9FE3"
+          ]
+        },
+        {
+          "station_start": 6705.52,
+          "station_end": 6744.7,
+          "scope_label": "全填方U形",
+          "status": "verified_source",
+          "source_handles": [
+            "98B4",
+            "9FE6"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "required_dimensions": {
           "section.inner_radius": 0.5
@@ -238,11 +611,11 @@
     {
       "template_id": "mp_u_cut",
       "version": "2026-10-16.2",
-      "title": "U形渠道参考构造全挖：衬砌、防渗膜、M10砂浆",
+      "title": "马鹏全挖：衬砌、防渗膜、M10砂浆",
       "drawing_id": "mp",
       "project_key": "mapeng",
       "project_names": [
-        "U形渠道参考组"
+        "马鹏支渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -347,7 +720,7 @@
       "drawing_id": "left",
       "project_key": "left",
       "project_names": [
-        "梯形渠道参考组"
+        "左干渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -405,7 +778,68 @@
         "管理道路侧尚未明确，不自动分配平台宽度。"
       ],
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 640.0,
+          "station_end": 680.0,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3AEB",
+            "3AEC"
+          ]
+        },
+        {
+          "station_start": 840.0,
+          "station_end": 1080.0,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3AED",
+            "3AEE"
+          ]
+        },
+        {
+          "station_start": 1340.0,
+          "station_end": 1380.0,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3AEF",
+            "3AF0"
+          ]
+        },
+        {
+          "station_start": 1752.0,
+          "station_end": 1900.0,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3AF1",
+            "3AF2"
+          ]
+        },
+        {
+          "station_start": 2100.0,
+          "station_end": 2286.0,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3AF3",
+            "3AF4"
+          ]
+        },
+        {
+          "station_start": 5047.59,
+          "station_end": 5080.43,
+          "scope_label": "全挖方黏土岩无/弱膨胀",
+          "status": "verified_source",
+          "source_handles": [
+            "3B75",
+            "3B76"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "dimension_variants": [
           {
@@ -445,7 +879,7 @@
       "drawing_id": "left",
       "project_key": "left",
       "project_names": [
-        "梯形渠道参考组"
+        "左干渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -519,7 +953,48 @@
         "管理道路侧尚未明确，不自动分配平台宽度。"
       ],
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 680.0,
+          "station_end": 840.0,
+          "scope_label": "半挖半填黏土岩",
+          "status": "verified_source",
+          "source_handles": [
+            "3A8F",
+            "3A90"
+          ]
+        },
+        {
+          "station_start": 1080.0,
+          "station_end": 1340.0,
+          "scope_label": "半挖半填黏土岩",
+          "status": "verified_source",
+          "source_handles": [
+            "3A91",
+            "3A92"
+          ]
+        },
+        {
+          "station_start": 1380.0,
+          "station_end": 1752.0,
+          "scope_label": "半挖半填黏土岩",
+          "status": "verified_source",
+          "source_handles": [
+            "3A93",
+            "3A94"
+          ]
+        },
+        {
+          "station_start": 2047.03,
+          "station_end": 2100.0,
+          "scope_label": "半挖半填黏土岩",
+          "status": "verified_source",
+          "source_handles": [
+            "3A95",
+            "3A96"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "dimension_variants": [
           {
@@ -559,7 +1034,7 @@
       "drawing_id": "left",
       "project_key": "left",
       "project_names": [
-        "梯形渠道参考组"
+        "左干渠"
       ],
       "asset_kinds": [
         "open_channel"
@@ -633,7 +1108,18 @@
         "管理道路侧尚未明确，不自动分配平台宽度。"
       ],
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 2309.08,
+          "station_end": 2333.3,
+          "scope_label": "全填方",
+          "status": "verified_source",
+          "source_handles": [
+            "3B49",
+            "3B4A"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "dimension_variants": [
           {
@@ -669,11 +1155,11 @@
     {
       "template_id": "shihe_box",
       "version": "2026-10-16.2",
-      "title": "箱涵参考构造箱涵参数化倒角及C15找平构造",
+      "title": "石河箱涵参数化倒角及C15找平构造",
       "drawing_id": "culvert",
       "project_key": "shihe",
       "project_names": [
-        "箱涵参考组"
+        "石河分干渠"
       ],
       "asset_kinds": [
         "culvert"
@@ -727,7 +1213,20 @@
       ],
       "cover_depth_max_m": 5.0,
       "requires_station_mapping": true,
-      "station_ranges": [],
+      "station_ranges": [
+        {
+          "station_start": 13804.58,
+          "station_end": 13899.56,
+          "scope_label": "七流量段13+804.58～13+899.56，Ht≤5m",
+          "status": "verified_source",
+          "source_handles": [
+            "8C02F",
+            "8C013",
+            "8CB14",
+            "8CC12"
+          ]
+        }
+      ],
       "reference_dimensions": {
         "required_dimensions": {
           "section.inner_width": 2.2,
@@ -740,11 +1239,11 @@
     {
       "template_id": "tangniwan_general",
       "version": "2026-10-16.2",
-      "title": "历史埋管一般埋管：参数化砂砾石垫层构造",
+      "title": "塘泥湾一般埋管：参数化砂砾石垫层构造",
       "drawing_id": "pipe",
       "project_key": "tangniwan",
       "project_names": [
-        "历史埋管参考组"
+        "棉桠分干渠塘泥湾倒虹管"
       ],
       "asset_kinds": [
         "pipe",
@@ -812,5 +1311,44 @@
       "source_reference_notice": "原数量表和配筋表只对应原图实例，不能推广为当前参数化对象的数量。"
     }
   ],
-  "inactive_source_conflicts": []
+  "inactive_source_conflicts": [
+    {
+      "drawing_id": "mp",
+      "station_text": "马鹏支5+014.55～二道支1+234.06",
+      "station_handle": "989F",
+      "position": [
+        4043.873363869848,
+        99.39226905865758,
+        0.0
+      ],
+      "scope": "全填方U形",
+      "length_m": 30.54,
+      "length_handle": "9FD1",
+      "parsed_station_m": [
+        5014.55,
+        1234.06
+      ],
+      "status": "conflict_different_alignment_prefix",
+      "station_difference_m": -3780.49
+    },
+    {
+      "drawing_id": "left",
+      "station_text": "左干0+376.06～左干0+640",
+      "station_handle": "3A8D",
+      "position": [
+        3995.974172199271,
+        1891.305535791159,
+        0.0
+      ],
+      "scope": "半挖半填黏土岩",
+      "length_m": 236.94,
+      "length_handle": "3A8E",
+      "parsed_station_m": [
+        376.06,
+        640.0
+      ],
+      "status": "conflict",
+      "station_difference_m": 263.94
+    }
+  ]
 }

@@ -256,7 +256,7 @@ class ParameterPreviewBinding(QWidget):
                 if value is None:
                     pipe.pop(key, None)
                 else:
-                    pipe[key] = value / 1000 if col == 6 else value
+                    pipe[key] = value / 1000 if col in (2, 6) else value
                 if index >= len(self.initial_pipes) or self.initial_pipes[index][col] != raw[col]:
                     overrides[path] = pipe.get(key)
             pipe["earthwork_envelope_only"] = not bool(pipe.get("wall_thickness"))

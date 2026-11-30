@@ -6,18 +6,25 @@ import hashlib
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (QButtonGroup, QComboBox,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
     QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
+from qfluentwidgets import FluentIcon
 
 from app_渠系计算前端.task_feedback import TaskFeedbackWidget
+from app_渠系计算前端.task_runner import TaskRunner
 from 土石方计算.services.batch_cover_profiles import is_pressure_cover_asset
 from 土石方计算.services.sluice_gate import gate_reference_asset, is_sluice_gate
 
 from .gate_section_page import GateSectionPage
+from .draft_prompt import confirm_draft_leave
+from .object_workspace_header import ObjectWorkspaceHeader
 from .section_preparation import SectionPreparationMixin, asset_root, building_display_name, route_identity
 from .pipe_construction_flow import PipeConstructionFlowMixin
+from .theme import WORKBENCH_STYLE, set_role
+from .source_summary import coverage_route_key, design_summary, source_routes, terrain_coverage, terrain_statistics
 from .workbench_readiness import workbench_readiness
 
 
@@ -50,6 +57,19 @@ def _terrain_file_available(path):
         return False
 
 
+def _source_card(title, badge):
+    card = set_role(QFrame(), "sourceCard")
+    card.setAccessibleName(title)
+    body = QVBoxLayout(card)
+    body.setContentsMargins(12, 10, 12, 10)
+    header = QHBoxLayout()
+    header.addWidget(set_role(QLabel(title), "cardTitle"))
+    header.addStretch()
+    header.addWidget(badge, 0, Qt.AlignVCenter)
+    body.addLayout(header)
+    return card, body
+
+
 class _SectionWorkspaceContent(QWidget):
     def heightForWidth(self, width):
         # QScrollArea otherwise treats wrapped labels' preferred height as a
@@ -71,29 +91,23 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self._workbench_object = None
         self._workbench_design_stale = False
         self._readiness_cache = None
-        self.setStyleSheet(self.styleSheet() + """
-            QWidget#sectionEarthworkWorkbench {background:#FFFFFF;}
-            QPushButton[workspaceAction="true"] {
-                padding:5px 10px;border:1px solid #DDE3EB;border-radius:5px;background:#FFFFFF;color:#243246;}
-            QPushButton[workspaceAction="true"]:hover {background:#F7F8FB;}
-            QPushButton[workspaceAction="true"]:disabled {color:#79879A;background:#F7F8FB;}
-        """)
-        heading = QHBoxLayout()
-        title = QLabel("土石方算量")
-        title.setStyleSheet("font-size:18px;font-weight:600")
+        self.setStyleSheet(WORKBENCH_STYLE)
+        self.workflow_stepper = QWidget()
+        self.workflow_stepper.setObjectName("workflowStepper")
+        heading = QHBoxLayout(self.workflow_stepper)
+        heading.setContentsMargins(0, 0, 0, 4)
+        heading.setSpacing(6)
+        title = set_role(QLabel("挖填工程量"), "moduleTitle")
         heading.addWidget(title)
-        self.workbench_project_name = QLabel()
+        self.workbench_project_name = set_role(QLabel(), "subtitle")
         self.workbench_project_name.setTextFormat(Qt.PlainText)
-        self.workbench_project_name.setStyleSheet("color:#536478;padding-left:8px;")
-        heading.addWidget(self.workbench_project_name)
-        heading.addStretch()
+        self.workbench_project_name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        heading.addWidget(self.workbench_project_name, 1)
         self.workbench_calculate = QPushButton()
         self.workbench_calculate.setObjectName("workbenchCalculate")
-        self._style_step_button(self.workbench_calculate, "#3346A2", "#27377E")
         self.workbench_calculate.clicked.connect(lambda: self._guard(
             self._open_workbench_primary_action, notice="算量准备"))
-        heading.addWidget(self.workbench_calculate)
-        root.addLayout(heading)
+        root.addWidget(self.workflow_stepper)
 
         shell = QSplitter(Qt.Horizontal)
         shell.setObjectName("earthworkWorkspace")
@@ -102,46 +116,54 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         root.addWidget(shell, 1)
         rail = self.workbench_rail = QWidget()
         rail.setObjectName("earthworkObjectRail")
-        rail.setMinimumWidth(168)
-        rail.setStyleSheet("""
-            QWidget#earthworkObjectRail {background:#F7F8FB;border-right:1px solid #DDE3EB;}
-            QWidget#earthworkObjectRail QPushButton[checkable="true"] {
-                text-align:left;padding:7px 9px;border:0;border-radius:5px;background:transparent;}
-            QWidget#earthworkObjectRail QPushButton:hover {background:#F0F2F7;}
-            QWidget#earthworkObjectRail QPushButton:checked {background:#E9EEFF;color:#3346A2;font-weight:600;}
-        """)
+        rail.setMinimumWidth(220)
         self.workbench_rail_layout = QVBoxLayout(rail)
         self.workbench_rail_layout.setContentsMargins(8, 8, 8, 8)
         self.workbench_rail_layout.setSpacing(4)
         self.workflow_button_group = QButtonGroup(self)
         self.workflow_button_group.setExclusive(True)
-        self.source_page_button = QPushButton("工程与地形")
-        self.results_page_button = QPushButton("算量与成果")
-        self.workflow_buttons = (self.source_page_button, self.results_page_button)
+        self.source_page_button = QPushButton("1 工程与地形")
+        self.section_page_button = QPushButton("2 断面与施工")
+        self.results_page_button = QPushButton("3 算量与成果")
+        self.workflow_buttons = (self.source_page_button, self.section_page_button, self.results_page_button)
+        self.step_pending_badge = set_role(QLabel(), "warning")
         for index, button, action in (
                 (0, self.source_page_button, self.show_project_and_terrain),
+                (1, self.section_page_button, self._show_preparation_overview),
                 (2, self.results_page_button, self._show_workbench_results)):
-            button.setProperty("checkable", True)
+            set_role(button, "step")
             button.setCheckable(True)
             button.setMinimumHeight(31)
             button.clicked.connect(lambda _checked=False, callback=action: self._guard(callback))
             self.workflow_button_group.addButton(button, index)
-            self.workbench_rail_layout.addWidget(button)
+            heading.addWidget(button)
+            if index == 1:
+                heading.addWidget(self.step_pending_badge)
+            if index < 2:
+                heading.addWidget(set_role(QLabel("›"), "muted"))
+        heading.addStretch(1)
+        heading.addWidget(self.workbench_calculate)
         shell.addWidget(rail)
         main = QWidget()
         content = QVBoxLayout(main)
-        content.setContentsMargins(8, 0, 0, 0)
+        content.setContentsMargins(0, 0, 0, 0)
         content.setSpacing(5)
         shell.addWidget(main)
         shell.setStretchFactor(0, 0)
         shell.setStretchFactor(1, 1)
-        shell.setSizes([212, 950])
+        shell.setSizes([232, 950])
+        rail.hide()
         # Older host integrations may still address the section-entry button.
-        self.parameter_button = self.drawing_library_button = self.binding_button = self.source_page_button
+        self.parameter_button = self.drawing_library_button = self.binding_button = self.section_page_button
         self.workflow_hint = QLabel()
         self.workflow_hint.setWordWrap(True)
-        self.workflow_hint.setStyleSheet("color:#4D6178;padding:3px 0;")
+        set_role(self.workflow_hint, "subtitle")
         content.addWidget(self.workflow_hint)
+        self.draft_banner = QLabel()
+        set_role(self.draft_banner, "warning")
+        self.draft_banner.setWordWrap(True)
+        self.draft_banner.hide()
+        content.addWidget(self.draft_banner)
         self.feedback = TaskFeedbackWidget(self)
         self.progress = self.feedback.bar
         content.addWidget(self.feedback)
@@ -157,27 +179,13 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         # Each action stays with the source it changes.
         self.source_page = QWidget()
         self.source_page.setObjectName("workbenchSources")
-        self.source_page.setStyleSheet("""
-            QWidget#workbenchSourceContent {background:#FFFFFF;}
-            QWidget#workbenchSources QGroupBox {
-                border:1px solid #DDE3EB;border-radius:6px;margin-top:8px;background:#FFFFFF;}
-            QWidget#workbenchSources QGroupBox::title {
-                subcontrol-origin:margin;left:10px;padding:0 4px;background:#FFFFFF;color:#18212E;}
-            QWidget#workbenchSources QPushButton[sourceAction="true"] {
-                padding:6px 10px;border:1px solid #DDE3EB;border-radius:5px;background:#FFFFFF;color:#243246;}
-            QWidget#workbenchSources QPushButton[sourceAction="true"]:hover {background:#F7F8FB;}
-            QWidget#workbenchSources QPushButton[sourcePrimary="true"] {
-                background:#3346A2;color:white;border-color:#3346A2;font-weight:600;}
-            QWidget#workbenchSources QPushButton[sourcePrimary="true"]:hover {background:#27377E;}
-            QWidget#workbenchSources QPushButton[sourceAction="true"]:disabled {
-                color:#79879A;background:#F7F8FB;border-color:#DDE3EB;}
-        """)
         source_outer = QHBoxLayout(self.source_page)
         source_outer.setContentsMargins(0, 0, 0, 0)
         source_scroll = self.source_scroll = QScrollArea()
         source_scroll.setWidgetResizable(True)
         source_scroll.setFrameShape(QScrollArea.NoFrame)
-        source_scroll.setFixedWidth(340)
+        source_scroll.setFixedWidth(300)
+        source_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         source_outer.addWidget(source_scroll)
         source_content = QWidget()
         source_content.setObjectName("workbenchSourceContent")
@@ -186,10 +194,10 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         source.setContentsMargins(0, 4, 0, 4)
         self.source_guidance = QLabel()
         self.source_guidance.setWordWrap(True)
-        self.source_guidance.setStyleSheet("color:#4D6178;padding:4px 2px;")
+        set_role(self.source_guidance, "subtitle")
         source.addWidget(self.source_guidance)
-        project_group = QGroupBox("设计资料")
-        project = QVBoxLayout(project_group)
+        self.design_badge = QLabel()
+        project_group, project = _source_card("设计资料", self.design_badge)
         self.design_stale_label = QLabel("水面线成果需更新")
         self.design_stale_label.setStyleSheet("color:#895514;")
         self.design_stale_label.hide()
@@ -198,6 +206,10 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self.input_label.setTextFormat(Qt.PlainText)
         self.input_label.setWordWrap(True)
         project.addWidget(self.input_label)
+        self.design_summary = QLabel()
+        self.design_summary.setWordWrap(True)
+        self.design_summary.setTextFormat(Qt.PlainText)
+        project.addWidget(self.design_summary)
         project_actions = QHBoxLayout()
         self.import_button = QPushButton("读取水面线成果")
         self.import_button.setProperty("sourceAction", True)
@@ -206,13 +218,13 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         project_actions.addWidget(self.import_button)
         self.load_button = QPushButton("打开项目文件")
         self.load_button.setProperty("sourceAction", True)
-        self.load_button.setToolTip("打开已保存的水面线或土石方算量项目。")
+        self.load_button.setToolTip("打开已保存的水面线或挖填工程量项目。")
         self.load_button.clicked.connect(lambda: self._guard(lambda: self._run_workspace_action(self.choose_input)))
         project_actions.addWidget(self.load_button)
         project.addLayout(project_actions)
         source.addWidget(project_group)
-        terrain_group = QGroupBox("计算地形")
-        terrain = QVBoxLayout(terrain_group)
+        self.terrain_badge = QLabel()
+        terrain_group, terrain = _source_card("计算地形", self.terrain_badge)
         self.terrain_path = QLineEdit()
         self.terrain_path.setReadOnly(True)
         self.terrain_path.setPlaceholderText("导入原始地形图，自动识别测点与等高线")
@@ -222,6 +234,21 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self.terrain_source_label.setTextFormat(Qt.PlainText)
         self.terrain_source_label.setWordWrap(True)
         terrain.addWidget(self.terrain_source_label)
+        self.terrain_statistics = QLabel()
+        self.terrain_statistics.setWordWrap(True)
+        terrain.addWidget(self.terrain_statistics)
+        self.terrain_coverage = QLabel()
+        self.terrain_coverage.setTextFormat(Qt.PlainText)
+        self.terrain_coverage.setWordWrap(True)
+        terrain.addWidget(self.terrain_coverage)
+        self.terrain_gap_button = QPushButton("查看地形缺测区段")
+        self.terrain_gap_button.clicked.connect(lambda: self._guard(self._show_terrain_gap))
+        self.terrain_gap_button.hide()
+        terrain.addWidget(self.terrain_gap_button, alignment=Qt.AlignLeft)
+        self.coverage_runner = TaskRunner(self)
+        self._coverage_request_key = None
+        self._coverage_pending = None
+        self.coverage_runner.running_changed.connect(self._coverage_busy_changed)
         self.terrain_path.textChanged.connect(self._refresh_terrain_source_label)
         terrain_actions = QHBoxLayout()
         self.terrain_button = QPushButton("导入地形图")
@@ -254,14 +281,16 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         terrain.addWidget(self.terrain_import_hint)
         terrain.addWidget(self.terrain_recovery)
         source.addWidget(terrain_group)
-        profile_group = QGroupBox("天然地形纵断面")
-        profile_actions = QVBoxLayout(profile_group)
+        profile_group = QWidget()
+        profile_actions = QHBoxLayout(profile_group)
+        profile_actions.setContentsMargins(4, 6, 4, 6)
+        profile_actions.addWidget(set_role(QLabel("天然地形纵断面"), "sectionLabel"))
+        profile_actions.addStretch()
         self.centerline_source_button = QPushButton("剖纵断面")
         self.centerline_source_button.setProperty("sourceAction", True)
         self.centerline_source_button.clicked.connect(lambda: self._guard(self.open_centerline_profile))
         profile_actions.addWidget(self.centerline_source_button, alignment=Qt.AlignLeft)
         source.addWidget(profile_group)
-        self._build_source_preparation(source)
         source.addStretch()
         source_plan = QVBoxLayout()
         source_plan.setContentsMargins(6, 4, 0, 0)
@@ -278,30 +307,27 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self.section_scroll.setFrameShape(QScrollArea.NoFrame)
         self.section_views.addWidget(self.section_scroll)
         section_content = _SectionWorkspaceContent()
+        section_content.setObjectName("earthworkSectionContent")
         self.section_scroll.setWidget(section_content)
         section = QVBoxLayout(section_content)
         section.setContentsMargins(12, 9, 9, 6)
         section.setSpacing(6)
-        context_actions = QHBoxLayout()
-        heading = QVBoxLayout()
-        heading.setSpacing(6)
-        self.section_title = QLabel()
-        self.section_title.setTextFormat(Qt.PlainText)
-        self.section_title.setStyleSheet("font-size:20px;font-weight:600;color:#18212E")
-        heading.addWidget(self.section_title)
-        self.section_span = QLabel()
-        self.section_span.setTextFormat(Qt.PlainText)
-        self.section_span.setStyleSheet("color:#596578")
-        heading.addWidget(self.section_span)
-        context_actions.addLayout(heading)
-        context_actions.addStretch(1)
+        self.section_header = ObjectWorkspaceHeader()
+        self.section_title = self.section_header.title
+        self.section_span = self.section_header.meta
+        context_actions = self.section_header.actions
+        self.connection_settings_button = QPushButton("连接段设置")
+        self.connection_settings_button.hide()
+        self.connection_settings_button.clicked.connect(lambda: self._guard(lambda: self._run_workspace_action(
+            lambda: self.open_transition_connections(candidate_id=self.connection_settings_button.property("candidateId")))))
+        context_actions.addWidget(self.connection_settings_button)
         self.other_profile_button = QPushButton("编辑设计高程")
         self.other_profile_button.clicked.connect(lambda: self._guard(self._edit_control_elevations))
         context_actions.addWidget(self.other_profile_button)
         self.culvert_cover_button = QPushButton("预览覆土纵断面")
         self.culvert_cover_button.clicked.connect(lambda: self._guard(lambda: self._run_editor_tool(self.generate_cover)))
         context_actions.addWidget(self.culvert_cover_button)
-        section.addLayout(context_actions)
+        section.addWidget(self.section_header)
         self.section_editor_layout = QVBoxLayout()
         self.section_editor_layout.setContentsMargins(0, 0, 0, 0)
         section.addLayout(self.section_editor_layout, 1)
@@ -315,6 +341,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         section.addWidget(self.workspace_status)
         self._build_section_scope()
         self._build_pipe_construction()
+        self._build_preparation_overview()
         self._build_section_object_summary()
         self.gate_page = GateSectionPage(self.section_views)
         self.gate_page.draft_changed.connect(self._workspace_draft_changed)
@@ -324,6 +351,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self.section_views.currentChanged.connect(self._sync_workbench_navigation)
 
         self.workflow_stack.addWidget(self._build_results_page())
+        self.workflow_stack.currentChanged.connect(self._sync_workbench_navigation)
         self.source_page_button.setChecked(True)
 
     def show_project_and_terrain(self):
@@ -331,9 +359,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
 
     def _navigate_workflow(self, index, *, prepare=True):
         index = max(0, min(2, int(index)))
-        if (index != 1 and self.workflow_stack.currentIndex() == 1
-                and self.section_views.currentWidget() is self.pipe_special_page
-                and not self.pipe_segments.finish_inline_edit()):
+        if (self.workflow_stack.currentIndex() != index and not self._require_applied_workspace()):
             self._sync_workbench_navigation()
             return False
         if self.workflow_stack.currentIndex() != index:
@@ -350,6 +376,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
 
     def _sync_workbench_navigation(self, *_):
         page = self.workflow_stack.currentIndex()
+        self.workbench_rail.setVisible(page == 1)
         view = self.section_views.currentWidget()
         object_open = page == 1 and view in (
             self.section_scroll, self.pipe_page, self.pipe_special_page, self.pipe_profile_page,
@@ -365,6 +392,10 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         elif page == 1 and view is self.route_profile_page:
             key = self._channel_profile_key
         self._select_preparation_object(key, view=view)
+        self.overview_entry_button.setChecked(page == 1 and view is self.preparation_overview)
+        if hasattr(self, "structure_filter"):
+            self._refresh_workbench_primary_action(self._workbench_readiness(),
+                                                   self.runner.isRunning() or getattr(self, "_ui_busy", False))
 
     def _gate_entry(self, route_id, asset_id):
         return self._gate_objects.get((route_id, asset_id))
@@ -431,16 +462,39 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         return _ACTION_LABELS[action]
 
     def _refresh_workbench_primary_action(self, readiness, busy):
-        action = "confirm" if readiness.can_calculate else readiness.action
         on_source = self.workflow_stack.currentWidget() is self.source_page
         on_results = self.workflow_stack.currentWidget() is self.results_page
-        self.workbench_calculate.setText(self._workbench_action_text(readiness, action))
-        self.workbench_calculate.setEnabled(not busy)
-        self.workbench_calculate.setVisible(not on_results and not (on_source and action in _SOURCE_ACTIONS)
-            and not (action == "scope" and self.section_views.currentWidget() is self.section_scope and not on_source))
+        self.workbench_calculate.setText("检查断面 →" if on_source else "确认算量范围 →")
+        reason = ("查看各建筑物的断面、纵断面和施工参数" if on_source else
+                  "核对本次可算、待补和不计的区段")
+        self.workbench_calculate.setToolTip(reason)
+        self.workbench_calculate.setEnabled(not busy and (not on_source or readiness.has_design))
+        self.workbench_calculate.setVisible(not on_results)
+        next_primary = (readiness.has_design and not readiness.design_stale and not readiness.terrain_action
+                        if on_source else self.section_views.currentWidget() is self.preparation_overview)
+        set_role(self.workbench_calculate, "primary" if next_primary and not readiness.has_draft else "secondary")
+        source_complete = readiness.has_design and not readiness.design_stale and not readiness.terrain_action
+        complete = (source_complete, readiness.can_calculate and not readiness.has_draft
+                    and readiness.pending_count == 0, bool(self._valid))
+        for index, button in enumerate(self.workflow_buttons):
+            completed = complete[index] and self.workflow_stack.currentIndex() != index
+            if button.property("stepComplete") != completed:
+                button.setProperty("stepComplete", completed)
+                button.setIcon(FluentIcon.ACCEPT.icon() if completed else QIcon())
+            button.setAccessibleDescription("当前步骤" if button.isChecked() else "已就绪" if completed else "待核对")
+        self.step_pending_badge.setText(f"待补 {readiness.pending_count}")
+        self.step_pending_badge.setVisible(bool(readiness.pending_count))
+        self.draft_banner.setVisible(readiness.has_draft)
+        if readiness.has_draft:
+            self.draft_banner.setText(self._workbench_draft_label())
 
     def _open_workbench_primary_action(self):
-        return self._open_workbench_readiness_action()
+        if self.workflow_stack.currentWidget() is self.source_page:
+            return self._show_preparation_overview()
+        if self._navigate_workflow(2, prepare=False):
+            self._show_calculation_confirmation()
+            return True
+        return False
 
     def _show_workbench_results(self):
         self._results_preparing = False
@@ -487,28 +541,113 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         can_read_current_design = self._project_provider is not None
         self.import_button.setEnabled(can_read_current_design)
         primary = None
-        if readiness.action == "design":
+        if readiness.action == "design" and (not readiness.has_design or readiness.design_stale):
             primary = self.import_button if can_read_current_design else self.load_button
             guidance = ("读取最新的水面线成果，更新线路和设计断面。" if readiness.design_stale else
                         "读取当前工程的水面线成果，或打开已保存的项目文件。" if can_read_current_design else
-                        "打开已保存的水面线或土石方算量项目。")
+                        self.load_button.toolTip())
         elif readiness.action == readiness.terrain_action:
             primary = (self.terrain_retry_button
                        if readiness.terrain_action == "retry_terrain" and self._pending_terrain_path
                        else self.terrain_button)
             guidance = "导入地形图后，即可核对计量范围。"
         elif readiness.can_calculate:
-            guidance = "可从左侧选择建筑物查看施工断面，或直接确认算量范围。"
+            guidance = "资料已就绪，可检查施工断面或进入算前确认。"
         else:
-            guidance = "在「算量准备」中查看待办和计量范围。"
+            guidance = "在「2 断面与施工」中核对待办和计量范围。"
         self.source_guidance.setText(guidance)
+        self.design_badge.setText("待更新" if readiness.design_stale else "已读入" if readiness.has_design else "待读入")
+        set_role(self.design_badge, "success" if readiness.has_design and not readiness.design_stale else "warning")
+        self._refresh_source_summary(readiness)
         for button in (self.import_button, self.load_button, self.terrain_button, self.terrain_retry_button):
             active = button is primary
             if button.property("sourcePrimary") != active:
                 button.setProperty("sourcePrimary", active)
-                button.style().unpolish(button)
-                button.style().polish(button)
-                button.update()
+                set_role(button, "primary" if active else "secondary")
+
+    def _refresh_source_summary(self, readiness):
+        snapshot = readiness.snapshot
+        if getattr(self, "_source_card_snapshot", None) is not snapshot:
+            self._source_card_snapshot = snapshot
+            self._source_plans = source_routes(self._inputs, snapshot)
+            self._source_coverage_routes = coverage_route_key(self._source_plans)
+            route_names = list(dict.fromkeys(row.route_name for row in snapshot.rows if row.route_id))
+            name = self._source_channel_name or self._inputs.get("project_name") or (
+                route_names[0] if len(route_names) == 1 else "")
+            self.workbench_project_name.setText(name)
+            self.workbench_project_name.setToolTip(name)
+            self.workbench_project_name.setVisible(bool(name))
+            summary = design_summary(self._source_plans, snapshot.rows)
+            self.design_summary.setText(summary)
+            self.design_summary.setVisible(bool(summary))
+        failed = self._terrain_import_failed
+        built = self._tin is not None
+        self.terrain_badge.setText("读取失败" if failed else "已建网" if built else
+                                   "已保存" if readiness.terrain_ready else "待导入")
+        set_role(self.terrain_badge, "danger" if failed else "success" if built else "chip")
+        terrain_key = id(self._terrain_identity), id(self._tin)
+        if terrain_key != getattr(self, "_terrain_card_key", None):
+            self._terrain_card_key = terrain_key
+            stats = terrain_statistics(self._terrain_identity, self._tin)
+            self.terrain_statistics.setText(stats)
+            self.terrain_statistics.setVisible(bool(stats))
+        if self.workflow_stack.currentWidget() is not self.source_page or self._shutting_down:
+            if self._coverage_request_key is not None and self.coverage_runner.isRunning():
+                self._coverage_request_key = None
+                self._coverage_pending = None
+                self.coverage_runner.invalidate()
+            return
+        # A verified construction gap can extend beyond a fully covered centreline.
+        gap_report = (self._result or {}).get("terrain_unmeasured_ranges") if self._valid else None
+        gaps = (gap_report or {}).get("ranges", ())
+        self.terrain_gap_button.setVisible(bool(gaps))
+        key = id(self._tin), self._source_coverage_routes, len(gaps), failed
+        if self._coverage_request_key == key:
+            return
+        self._coverage_request_key = key
+        self._coverage_pending = None
+        if self.coverage_runner.isRunning():
+            self.coverage_runner.invalidate()
+        self.terrain_coverage.setVisible(bool(gaps or (built and self._source_plans)))
+        if gaps:
+            self.terrain_coverage.setText(f"施工断面地形缺测 {len(gaps)} 段")
+            set_role(self.terrain_coverage, "warning")
+        elif built and self._source_plans and not failed:
+            self.terrain_coverage.setText("正在核对轴线地形覆盖…")
+            set_role(self.terrain_coverage, "muted")
+            self._coverage_pending = (self._tin, self._source_plans, key)
+            self._coverage_busy_changed(self.coverage_runner.isRunning())
+        else:
+            self.terrain_coverage.hide()
+
+    def _show_terrain_gap(self):
+        if self._show_workbench_results():
+            for row, (kind, _) in enumerate(self._result_scope_targets):
+                if kind == "地形缺测":
+                    self._locate_result_issue(row)
+                    break
+
+    def _coverage_busy_changed(self, running):
+        if running or self._shutting_down or not self._coverage_pending:
+            return
+        tin, routes, key = self._coverage_pending
+        self._coverage_pending = None
+
+        def show(text, role):
+            if key == self._coverage_request_key:
+                self.terrain_coverage.setText(text)
+                set_role(self.terrain_coverage, role)
+
+        def show_coverage(missing):
+            if not missing:
+                show("轴线地形全线覆盖", "success")
+            else:
+                length = "不足 0.001" if missing < .001 else f"{missing:,.3f}".rstrip("0").rstrip(".")
+                show(f"轴线地形缺测 {length} m", "warning")
+
+        self.coverage_runner.submit(lambda token: terrain_coverage(tin, routes, token),
+            on_success=show_coverage,
+            on_error=lambda error: show(f"轴线覆盖待核对 · {error}", "warning"))
 
     def _refresh_terrain_source_label(self):
         path = self.terrain_path.text().strip()
@@ -583,7 +722,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
             target = self.gate_page.first_draft()
         if not target and (key := self._pending_trenchless_edit()) is not None:
             row = self._trenchless_draft_row(key)
-            return f"草稿待应用 · {row.name} · {row.span}"
+            return f"当前有未应用修改 · {row.name} · {row.span}"
         if not target:
             editor = self._section_workspace
             if editor is not None and editor.has_pending_draft():
@@ -597,46 +736,119 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
             if row.route_id != target[0]:
                 continue
             if row.asset_id == target[1]:
-                return f"草稿待应用 · {row.name} · {row.span}"
+                return f"当前有未应用修改 · {row.name} · {row.span}"
             for part in row.parts:
                 if part.asset_id == target[1]:
-                    return f"草稿待应用 · {row.name} · {part.span}"
-        return "草稿待应用"
+                    return f"当前有未应用修改 · {row.name} · {part.span}"
+        return "当前有未应用修改"
 
     def _require_applied_workspace(self):
-        if not self._workspace_has_draft():
+        if (getattr(self, "_resolving_draft", False) or getattr(self, "_restoring", False)
+                or not self._workspace_has_draft()):
             return True
+        decision = self._draft_leave_decision()
+        if decision == "stay":
+            self._sync_workbench_navigation()
+            return False
+        self._resolving_draft = True
+        try:
+            while self._workspace_has_draft():
+                target = self._draft_controls()
+                if target is None:
+                    return False
+                apply, discard, pending = target
+                if decision == "apply":
+                    apply()
+                else:
+                    discard()
+                if pending():
+                    return False
+            return True
+        finally:
+            self._resolving_draft = False
+            self._refresh_workflow()
+
+    def _draft_leave_decision(self):
+        return confirm_draft_leave(self, self._workbench_draft_label())
+
+    def _active_apply_button(self):
+        if (not hasattr(self, "gate_page") or self.workflow_stack.currentWidget() is not self.section_page
+                or self.runner.isRunning()):
+            return None
+        page = self.section_views.currentWidget()
+        if page is self.section_scroll:
+            return getattr(self._section_workspace, "apply_button", None)
+        if page is self.pipe_page:
+            return self.pipe_general.save_button
+        if page is self.pipe_special_page:
+            return self.pipe_segments.save_button
+        if page in (self.pipe_profile_page, self.route_profile_page):
+            return self.pipe_profile_editor.apply
+        if page is self.gate_page:
+            return self.gate_page.apply_button
+        if page is self.section_object_summary:
+            return self.section_bore_card.save_button
+        return None
+
+    def event(self, event):
+        if event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and event.matches(QKeySequence.Save):
+            button = self._active_apply_button()
+            if button is not None and button.isVisible() and self._workspace_has_draft():
+                event.accept()
+                if event.type() == QEvent.KeyPress and button.isEnabled() and not event.isAutoRepeat():
+                    button.click()
+                return True
+        return super().event(event)
+
+    def _draft_controls(self):
         general = self.pipe_general.first_unapplied_edit(include_scope=True)
         if general and self._pipe_entry(*general[0]):
             self._open_pipe_general_draft(*general)
-            return False
+            editor = self.pipe_general
+            return editor.save_button.click, editor.cancel_button.click, lambda: editor.first_unapplied_edit(include_scope=True) == general
         profile = self._pending_pipe_profile()
         if profile and self._pipe_source_entry(*profile):
-            self._show_pipe_source(*self._pending_profile_edit_target(profile),
-                                   exact=self.pipe_profile_editor.draft_is_exact(profile))
-            return False
-        if not self._require_applied_special_segment():
-            return False
+            editor = self.pipe_profile_editor
+            if not (self.section_views.currentWidget() is self.route_profile_page
+                    and editor.property("routeProfileSourceBar") and editor.selected_key == profile):
+                self._show_pipe_source(*self._pending_profile_edit_target(profile),
+                                       exact=editor.draft_is_exact(profile))
+            return editor.apply.click, editor.cancel.click, lambda: self._pending_pipe_profile() == profile
+        special = self.pipe_segments.first_unapplied_edit()
+        if special:
+            self._show_pipe_specials(*special)
+            editor = self.pipe_segments
+            return editor.save, editor.cancel, lambda: editor.first_unapplied_edit() == special
         if (key := self.gate_page.first_draft()) and (entry := self._gate_entry(*key)):
             self._show_gate_section(*entry)
-            return False
+            editor = self.gate_page
+            return editor.apply_button.click, editor.discard_button.click, lambda: editor.first_draft() == key
         if (key := self._pending_trenchless_edit()) is not None:
             self._show_section_object_summary(self._trenchless_draft_row(key))
             self.section_bore_card.select_edit(key)
-            return False
+            editor = self.section_bore_card
+            return editor.save_button.click, editor.cancel_button.click, lambda: self._pending_trenchless_edit() == key
         self._show_section_detail()
         if self._section_workspace is None:
             self._ensure_section_workspace()
         if self._section_workspace is not None:
+            saved_key = None
             if not self._section_workspace.has_pending_draft() and self._section_drafts:
-                route_id, asset_id = next(iter(self._section_drafts))
-                self._open_section_preparation_item(route_id, asset_id)
+                saved_key = next(iter(self._section_drafts))
+                self._open_section_preparation_item(*saved_key)
             self._section_workspace.set_inspection_mode(False)
             self._workbench_object = (self._section_workspace.selected_route_id(), self._section_workspace.selected_asset_id())
             self._sync_workbench_navigation()
-        message = "当前断面还有未应用修改。请先“应用到上述范围”或“放弃未应用修改”，再继续；输入已保留。"
-        self._set_workspace_status(message)
-        return False
+            editor = self._section_workspace
+            def still_pending():
+                return (editor.has_pending_draft() or saved_key in self._section_drafts
+                        or bool((self._pending_workspace_state or {}).get("editor", {}).get("pending_draft")))
+            def discard():
+                if saved_key:
+                    self._section_drafts.pop(saved_key, None)
+                editor.discard_draft_button.click()
+            return editor.apply_button.click, discard, still_pending
+        return None
 
     def _select_workspace_asset(self):
         if self._section_workspace is None:
@@ -786,10 +998,15 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         # scrolling in its middle area and keeps range/adoption controls fixed.
         editor.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self._section_workspace = editor
+        editor.quantity_result = lambda: self._result if self._valid else None
+        editor.navigate_with_draft = self._require_applied_workspace
         self._workspace_inputs = snapshot
         self._workspace_source = self._inputs, self._input_revision
         self._workspace_preview_basis = preview_basis
         editor.use_workbench_navigation()
+        support_hidden = editor.support_button.isHidden()
+        self.section_header.actions.insertWidget(0, editor.support_button)
+        editor.support_button.setVisible(not support_hidden)
         self.section_empty_label.hide()
         self.section_editor_layout.addWidget(editor)
         editor.inputs_applied.connect(self._section_workspace_applied)
@@ -819,7 +1036,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         editor.show()
         self._set_workspace_status("")
         if not restored:
-            self._set_workspace_status("工程资料已更新。原草稿可随工程恢复，或点击「放弃未应用修改」。")
+            self._set_workspace_status("工程资料已更新。原草稿可随工程恢复，或点击「放弃修改」。")
             editor.discard_draft_button.setEnabled(True)
         self._apply_section_open_request(editor)
         self._refresh_workspace_actions()
@@ -839,16 +1056,25 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
             except ValueError:pass
         if self.section_views.currentWidget() is self.section_scroll:
             title = span = ""
+            row = None
             if asset:
                 key = route_identity(owner), asset_root(asset)
                 row = next((candidate for candidate in self._section_preparation().rows
                             if (candidate.route_id, candidate.asset_id) == key), None)
                 title = row.name if row else building_display_name(asset)
-                span = " · ".join(filter(None, (row.flow_section, row.span))) if row else ""
+                span = " · ".join(filter(None, (row.route_name, row.flow_section, row.span))) if row else ""
+            status = next((entry.status for entry in self._workbench_readiness().rows
+                           if entry.row is row), None)
+            text, role = {"pending": ("待补", "warning"), "partial": ("部分可算", "warning"),
+                          "ready": ("可算", "success"), "excluded": ("本次不计", "chip")}.get(status, ("", "chip"))
+            self.section_header.set_status(text, role)
             self.section_title.setText(title)
             self.section_title.setVisible(bool(title))
             self.section_span.setText(span)
             self.section_span.setVisible(bool(span))
+            self.connection_settings_button.setProperty("candidateId", row.transition_id if row else "")
+            self.connection_settings_button.setVisible(bool(row and row.transition_id))
+            self.connection_settings_button.setEnabled(not busy)
         editable = bool(asset and not self._deferred_asset(asset))
         other_profile = bool(editable and owner is not None and not is_pressure_cover_asset(asset)
                              and asset.get("station_start") is not None and asset.get("station_end") is not None)
@@ -889,6 +1115,7 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
     def _dispose_section_workspace(self):
         editor = getattr(self, "_section_workspace", None)
         if editor is not None:
+            editor.support_button.setParent(editor)
             editor.dispose_workspace()
             self.section_editor_layout.removeWidget(editor)
             editor.hide()
@@ -899,9 +1126,14 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
         self._workspace_preview_basis = None
 
     def _set_workflow_busy(self, busy):
+        generating_axis = busy and bool(self.pipe_profile_editor._cover_keys)
         self.source_page.setEnabled(not busy)
-        self.section_page.setEnabled(not busy)
-        self.preparation_tree.setEnabled(not busy)
+        self.section_page.setEnabled(not busy or generating_axis)
+        self.workbench_rail.setEnabled(not busy or generating_axis)
+        for page in (self.pipe_general, self.pipe_segments, self.pipe_profile_editor,
+                     self.section_bore_card, self.section_scroll, self.section_scope, self.gate_page,
+                     self.preparation_overview):
+            page.setEnabled(not busy)
         for widget in (self.calculate_button, self.sampling_controls, self.query_button,
                        self.output_directory, self.output_directory_button, self.auto_delivery,
                        self.drawing_settings_button):
@@ -952,16 +1184,17 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
             return
         key = state.get("workbench_object") or state.get("pipe_construction_object")
         if view == "overview" or not isinstance(key, (tuple, list)) or len(key) != 2:
-            self.show_project_and_terrain()
+            self._show_preparation_overview()
             return
+        whole = bool(state.get("pipe_whole_object"))
         if view == "profile" and self._pipe_source_entry(*key):
-            self._show_pipe_source(*key, exact=bool(state.get("pipe_exact_profile")))
+            self._show_pipe_source(*key, exact=bool(state.get("pipe_exact_profile")), whole=whole)
         elif pipe_entry := self._pipe_entry(*key):
             if view == "pipe_specials" or (view in {None, "section"} and self._restored_pipe_special_draft(
                     state, pipe_entry[0])):
-                self._show_pipe_specials(*key)
+                self._show_pipe_specials(*key, whole=whole)
             elif view == "pipe_section":
-                self._show_pipe_segments(*key)
+                self._show_pipe_segments(*key, whole=whole)
             else:
                 self._open_section_preparation_item(*key)
         else:
@@ -987,4 +1220,6 @@ class WorkbenchWorkflowMixin(PipeConstructionFlowMixin, SectionPreparationMixin)
             return "object"
         if self.section_views.currentWidget() is self.gate_page:
             return "gate"
+        if self.section_views.currentWidget() is self.preparation_overview:
+            return "overview"
         return "scope" if self.section_views.currentWidget() is self.section_scope else "section"

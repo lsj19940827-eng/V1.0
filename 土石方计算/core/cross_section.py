@@ -13,6 +13,18 @@ from 土石方计算.models.section import (
 _TOL = 1e-9
 
 
+def daylight_error(error, points, vector, ground):
+    """Attach the designed slope up to the measured edge for section review."""
+    x, z = points[-1]
+    dx, dz = vector
+    edge = ground[0][0] if dx < 0 else ground[-1][0]
+    trace = list(points)
+    if dx and (edge-x)/dx >= 0:
+        trace.append((edge, z + (edge-x)*dz/dx))
+    error.slope_trace = trace
+    return error
+
+
 def _validated_line(points, name, *, allow_vertical=False):
     """要求有限、按偏距排序的折线，禁止缺地形时端值外推。"""
     try:
@@ -227,10 +239,10 @@ class CrossSectionCalculator:
                     points.append(hit[1])
                 return points
             if math.isinf(grade.height):
-                raise ValueError("边坡在有效地形范围内未与地面相交，请扩大地形范围或调整边坡")
+                raise daylight_error(ValueError("边坡在有效地形范围内未与地面相交"), points, vector, ground)
             current = (current[0]+vector[0]*grade.height,current[1]+grade.height)
             if not ground[0][0] <= current[0] <= ground[-1][0]:
-                raise ValueError("边坡超出有效地形范围，禁止接地形端点冒算")
+                raise daylight_error(ValueError("边坡超出有效地形范围"), points, vector, ground)
             points.append(current)
             if grade.berm_width > 0:
                 hit = CrossSectionCalculator._ray_ground_hit(current,(direction,0.0),ground,grade.berm_width)
@@ -239,7 +251,7 @@ class CrossSectionCalculator:
                     return points
                 current = (current[0]+direction*grade.berm_width,current[1])
                 if not ground[0][0] <= current[0] <= ground[-1][0]:
-                    raise ValueError("马道超出有效地形范围")
+                    raise daylight_error(ValueError("马道超出有效地形范围"), points, (direction, 0.), ground)
                 points.append(current)
         raise ValueError("分级边坡终点尚未到达地面，不能封闭开挖断面")
 

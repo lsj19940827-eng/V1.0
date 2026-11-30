@@ -5,13 +5,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import tempfile
 import time
 
 import numpy as np
-
 from filesystem_paths import filesystem_path, resolved_path
 
 DIRECTORY = Path(__file__).resolve().parent
@@ -58,17 +58,20 @@ def read_mesh(path, mesh_index=None, cancelled=None):
     Cancellation stops only this child process and does not terminate Rhino.
     """
     path = resolved_path(path)
-    source = filesystem_path(path)
     if mesh_index is not None and (int(mesh_index) != mesh_index or mesh_index < 0):
         raise ValueError("mesh_index must be a nonnegative integer")
-    if not source.is_file():
+    source_path = filesystem_path(path)
+    if not source_path.is_file():
         raise FileNotFoundError(path)
     if not HELPER.is_file():
         raise RuntimeError("Terrain Mesh reader is not built; run tools/terrain_mesh_reader/build.py")
     with tempfile.TemporaryDirectory(prefix="qx-tin-read-") as temporary:
         binary = Path(temporary) / "terrain.bin"
-        # The native 3dm reader rejects the Windows extended-path prefix.
-        command = [str(HELPER), str(HELPER.parent), str(path), str(binary)]
+        native_path = path
+        if os.name == "nt" and len(str(path)) >= 260:
+            native_path = Path(temporary) / "source.3dm"
+            shutil.copyfile(source_path, native_path)
+        command = [str(HELPER), str(HELPER.parent), str(native_path), str(binary)]
         if mesh_index is not None:
             command.append(str(int(mesh_index)))
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -92,7 +95,7 @@ def read_mesh(path, mesh_index=None, cancelled=None):
                 raise ValueError("Terrain mesh helper returned no metadata (helper exit code 0)")
             points, triangles = decode_mesh_binary(binary)
             metadata = json.loads(stdout)
-            metadata.update({"source_path": str(path), "source_sha256": _sha256(source),
+            metadata.update({"source_path": str(path), "source_sha256": _sha256(source_path),
                              "reader_sha256": _sha256(HELPER),
                              "coordinates": "float64 Point3dAt; original mesh topology",
                              "requires_rhino_installation": False,

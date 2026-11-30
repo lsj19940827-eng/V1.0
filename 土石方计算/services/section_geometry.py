@@ -130,7 +130,7 @@ def pipe_specs(section, *, require_material=False, recommended_material="concret
         if inner <= 0 or outer <= inner:
             raise ConstructionInputError(f"第{i+1}根管尺寸无效")
         if occupied_outer is not None and occupied_outer < outer - 1e-8:
-            raise ConstructionInputError(f"第{i+1}根管施工占用直径不能小于实际管外径 {outer:g} m")
+            raise ConstructionInputError(f"第{i+1}根管施工外径不能小于实际管外径 {outer:g} m")
         if occupied_outer is not None:
             p[MATERIAL_OUTER] = outer
         material = p.get("material") or section.get("material")
@@ -197,7 +197,9 @@ def _offset_polygon(inner, left, right, base):
         if abs(den) < 1e-12:
             raise ConstructionInputError("相邻结构边不能确定厚度交点")
         t = ((p[0]-q[0])*v[1]-(p[1]-q[1])*v[0])/den
-        points.append((q[0]+t*u[0], q[1]+t*u[1]))
+        x = p[0] if v[0] == 0 else q[0]+t*u[0]
+        z = p[1] if v[1] == 0 else q[1]+t*u[1]
+        points.append((x,z))
     return validated(Polygon(points), "结构外包")
 
 
@@ -780,7 +782,7 @@ def translate_structure(structure, elevation):
     result=dict(structure)
     if "replacement_excavation_floor" in structure:
         result["replacement_excavation_floor"] = [(x, z + elevation) for x, z in structure["replacement_excavation_floor"]]
-    for key in ("outer","net_void","measured","occupancy","pipe_concrete","tunnel_excavation_outline"):
+    for key in ("outer","net_void","measured","occupancy","pipe_concrete","tunnel_excavation_outline","aqueduct_body"):
         if key in result:result[key]=affinity.translate(result[key],yoff=elevation)
     result["materials"]={k:affinity.translate(g,yoff=elevation) for k,g in structure["materials"].items()}
     for key in ("component_regions", "component_surfaces"):
@@ -818,7 +820,7 @@ def slope_grades(construction, side, *, filling=False):
 
 
 def trace_to_ground(start, ground, grades, direction, *, filling=False):
-    from ..core.cross_section import CrossSectionCalculator
+    from ..core.cross_section import CrossSectionCalculator, daylight_error
     if not filling:
         return CrossSectionCalculator._trace_slope(*start,ground,grades,direction)
     point = tuple(start); points = [point]
@@ -830,16 +832,19 @@ def trace_to_ground(start, ground, grades, direction, *, filling=False):
                 points.append(hit[1])
             return points
         if math.isinf(grade.height):
-            raise ConstructionInputError("填筑边坡在有效地形内未接地")
+            raise daylight_error(ConstructionInputError("填筑边坡在有效地形内未接地"), points, vector, ground)
         point = (point[0]+vector[0]*grade.height,point[1]-grade.height)
         if not ground[0][0] <= point[0] <= ground[-1][0]:
-            raise ConstructionInputError("填筑边坡超出有效地形")
+            raise daylight_error(ConstructionInputError("填筑边坡超出有效地形"), points, vector, ground)
         points.append(point)
         if grade.berm_width:
             hit = CrossSectionCalculator._ray_ground_hit(point,(direction,0),ground,grade.berm_width)
             if hit:
                 points.append(hit[1]); return points
-            point = (point[0]+direction*grade.berm_width,point[1]); points.append(point)
+            point = (point[0]+direction*grade.berm_width,point[1])
+            if not ground[0][0] <= point[0] <= ground[-1][0]:
+                raise daylight_error(ConstructionInputError("马道超出有效地形范围"), points, (direction, 0.), ground)
+            points.append(point)
     raise ConstructionInputError("填筑分级边坡尚未接地")
 
 
@@ -852,6 +857,11 @@ def channel_crown_excavation_path(asset, structure):
     """
     c = effective_construction(asset)
     envelope = structure["occupancy"]
+    wall = structure.get("component_regions", {}).get("retaining_wall")
+    if wall:
+        # The wall has a separate foundation cut. Its footprint cannot form
+        # a reach of the channel's crown or a bridge between the two structures.
+        envelope = envelope.difference(wall["geometry"])
     clearance = number(c, "excavation_clearance", 0.)
     if clearance:
         expanded = envelope.buffer(clearance, join_style=2)
@@ -900,7 +910,7 @@ def construction_floor_steps(construction, structure):
     return points
 
 
-def construction_on_ground(asset, structure, ground, *, bottom, top):
+def construction_on_ground(asset, structure, ground, *, bottom, top, review_footprint=False, independent_sections=True):
     """Actual finite construction polygons with independently traced sides."""
     from .layered_excavation import validate_layer_asset, trace_layered_to_ground
     if structure.get("bedding_excavation_closure"):
@@ -912,7 +922,8 @@ def construction_on_ground(asset, structure, ground, *, bottom, top):
         if layers is not None:
             raise ConstructionInputError("专用结构施工断面暂不支持覆盖层/基岩分层放坡")
         from .dedicated_structure_geometry import dedicated_construction_on_ground
-        return dedicated_construction_on_ground(asset,structure,ground,bottom=bottom,top=top)
+        return dedicated_construction_on_ground(asset,structure,ground,bottom=bottom,top=top,
+                                                independent_sections=independent_sections)
     from ..adapters.independent_assets import _ground_at
     from shapely.geometry import LineString
     c = effective_construction(asset)
@@ -1000,6 +1011,16 @@ def construction_on_ground(asset, structure, ground, *, bottom, top):
         floor = min(z for _,z in floor_path)
     else:
         left,right = floor_path[0][0],floor_path[-1][0]
+    target_mode = c.get("target_mode", "restore_terrain")
+    cover_modes = {"cover_depth", "cover_above_terrain"}
+    def bank_crests():
+        # Channel cut and fill share the physical platform edges.
+        if crown_start and target_mode == "union_terrain" and not unburied:
+            return [floor_path[0], floor_path[-1]]
+        height = pt + (number(c,"final_cover_depth",c.get("cover_depth",0)) if target_mode in cover_modes else 0)
+        return [(pl-number(c,"bank_top_width_left",0),height),(pr+number(c,"bank_top_width_right",0),height)]
+    if review_footprint:
+        return {"floor_path":floor_path, "crowns":bank_crests() if target_mode in cover_modes | {"union_terrain"} else []}
     for x in (left,right,pl,pr):
         _ground_at(ground,x)
     excavation = Polygon()
@@ -1017,11 +1038,9 @@ def construction_on_ground(asset, structure, ground, *, bottom, top):
         points = [*floor_path,*traces[1][1:],(traces[1][-1][0],top),
                   (traces[0][-1][0],top),*list(reversed(traces[0]))]
         excavation = validated(Polygon(points),"施工开挖")
-    target_mode = c.get("target_mode","restore_terrain")
     target,removal,open_air = Polygon(),Polygon(),Polygon()
     finish_line = []
     is_open = asset["section_type"].endswith("channel") and asset["section_type"]!="circular_channel"
-    cover_modes = {"cover_depth", "cover_above_terrain"}
     cover_above_terrain = target_mode == "cover_above_terrain"
     # Restoring a round culvert's underground trench must not erase an
     # explicitly parameterised support embankment where the unchanged design
@@ -1035,13 +1054,8 @@ def construction_on_ground(asset, structure, ground, *, bottom, top):
             for side in ("left", "right")))
     retain_terrain = cover_above_terrain or retain_support_fill
     if target_mode in cover_modes or target_mode == "union_terrain" or retain_support_fill:
-        crest = pt+(number(c,"final_cover_depth",c.get("cover_depth",0)) if target_mode in cover_modes else 0)
-        crowns = [(pl-number(c,"bank_top_width_left",0),crest),(pr+number(c,"bank_top_width_right",0),crest)]
-        if crown_start and target_mode=="union_terrain" and not unburied:
-            # Both cut and final soil use the same actual platform edges,
-            # including outer mortar/membrane layers. Otherwise a fictitious
-            # wedge is excavated and refilled outside every material offset.
-            crowns=[floor_path[0],floor_path[-1]]
+        crowns=bank_crests()
+        crest=pt+(number(c,"final_cover_depth",c.get("cover_depth",0)) if target_mode in cover_modes else 0)
         traces=[]
         for i,(side,direction) in enumerate((("left",-1),("right",1))):
             g = _ground_at(ground,crowns[i][0])
@@ -1072,6 +1086,8 @@ def construction_on_ground(asset, structure, ground, *, bottom, top):
         if not profile or len(profile)<2 or any(a[0]>=b[0] for a,b in zip(profile,profile[1:])):
             raise ConstructionInputError("目标完成面须有从左至右递增的偏距")
         finish_line = [(finite_number(x,"偏距"),finite_number(z,"标高")) for x,z in profile]
+        bottom = min(bottom, min(z for _, z in finish_line)-1.)
+        top = max(top, max(z for _, z in finish_line)+1.)
         target = Polygon([(finish_line[0][0],bottom),(finish_line[-1][0],bottom),*reversed(finish_line)])
         removal = box(finish_line[0][0],bottom,finish_line[-1][0],top).difference(target)
         excavation=unary_union([excavation,removal])

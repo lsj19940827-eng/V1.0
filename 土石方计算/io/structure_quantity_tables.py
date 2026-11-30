@@ -12,6 +12,10 @@ BACKFILL_SPLIT_COLUMNS = (
     ("manual_backfill_volume", "土石回填"),
     ("mechanical_backfill_volume", "土石填筑"),
 )
+TOPSOIL_EXCAVATION_COLUMNS = (
+    ("topsoil_stripping_volume", "表土剥离"),
+    ("ordinary_excavation_volume", "普通开挖"),
+)
 CLASSIFICATION_NOTE = (
     "按原始结构形式归类；明渠按断面类型分别列项，圆形按圆管涵列项；"
     "暗渠、倒虹吸、有压管道、渡槽、隧洞及自动估算连接段分别汇总。附属基础土方随所属结构归类；"
@@ -47,7 +51,8 @@ def trenchless_summary_columns(payload):
 
 def trenchless_excavation_table(payload, *, channel_name=""):
     title = "非开挖洞挖明细"
-    diameter_label = trenchless_diameter_label(payload) + "m"
+    nominal = trenchless_diameter_label(payload) == "公称直径"
+    diameter_label = "公称直径mm" if nominal else "管径m"
     headers = ["线路", "对象编号", "名称", "施工方式", "起点m", "终点m", diameter_label, "洞径m", "洞面积m²",
                "计量长度m", "长度依据", "洞挖量m³", "计量状态", "说明"]
     length_basis = {"plan_chainage": "平面桩号差", "design_profile_spatial": "设计纵断面空间长度"}
@@ -56,7 +61,8 @@ def trenchless_excavation_table(payload, *, channel_name=""):
         basis = item.get("length_basis")
         measured = item.get("trenchless_excavation_volume") is not None
         rows.append([_route_name(payload, item, channel_name=channel_name), item.get("asset_id"), item.get("name"), item.get("construction_method"),
-                     item.get("station_start"), item.get("station_end"), item.get("pipe_diameter_m"),
+                     item.get("station_start"), item.get("station_end"),
+                     item["pipe_diameter_m"] * 1000 if nominal and item.get("pipe_diameter_m") is not None else item.get("pipe_diameter_m"),
                      item.get("bore_diameter_m"), item.get("bore_area_m2"), item.get("length_m"),
                      length_basis.get(basis, basis), item.get("trenchless_excavation_volume"),
                      "已计" if measured else "待补资料", item.get("issue")])
@@ -104,12 +110,20 @@ def _sum(values):
 def earthwork_columns(payload):
     rows = payload.get("rows", payload.get("assets", [])) or []
     has_split = any(row.get(key) is not None for row in rows for key, _ in BACKFILL_SPLIT_COLUMNS)
+    has_topsoil = any((row.get("topsoil_stripping_volume") or 0.) > 0. for row in rows)
     return [
-        ("excavation_volume", "天然开挖"),
+        ("excavation_volume", "天然开挖合计" if has_topsoil else "天然开挖"),
+        *(TOPSOIL_EXCAVATION_COLUMNS if has_topsoil else ()),
         ("backfill_volume", "周边回填合计" if has_split else "周边回填"),
         *(BACKFILL_SPLIT_COLUMNS if has_split else ()),
         ("embankment_volume", "新增填筑"),
     ]
+
+
+def earthwork_value(row, key):
+    if key == "ordinary_excavation_volume" and key not in row:
+        return row.get("excavation_volume")
+    return row.get(key)
 
 
 def _length(row):
@@ -167,8 +181,12 @@ def structure_tables(payload, layer_columns=(), *, include_details=True):
     """
     columns = [(key, name + "m³") for key, name in
                (*earthwork_columns(payload), ("total_fill_volume", "总填方"), *layer_columns)]
-    groups = classified_earthwork(payload, columns)
     keys = [key for key, _ in columns]
+    source_rows = payload.get("rows", payload.get("assets", []))
+    if "ordinary_excavation_volume" in keys:
+        source_rows = [{**row, "ordinary_excavation_volume": earthwork_value(row, "ordinary_excavation_volume")}
+                       for row in source_rows]
+    groups = classified_earthwork({**payload, "rows": source_rows}, columns)
     summary_rows = [[group["category"], group["asset_count"], group["length"],
                      *[group["totals"][key] for key in keys]] for group in groups]
     total="本次已计合计" if payload.get("calculation_deferred_assets") else "全线合计"
@@ -186,7 +204,6 @@ def structure_tables(payload, layer_columns=(), *, include_details=True):
                             *[group["totals"][key] for key in keys]])
             tables.append((group["category"], headers, records))
     # Every saved result row appears once, including unrecognised structures.
-    source_rows = payload.get("rows", payload.get("assets", []))
     if sum(group["asset_count"] for group in groups) != len(source_rows):
         raise ValueError("结构分类条目数与原分项工程量不一致")
     for key in keys:

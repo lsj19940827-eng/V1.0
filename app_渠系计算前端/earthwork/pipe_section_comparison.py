@@ -154,11 +154,7 @@ class PipeSectionComparison(QWidget):
         self.tabs = QTabBar()
         self.tabs.setAccessibleName("断面图类型")
         self.tabs.setExpanding(False)
-        self.tabs.setStyleSheet("""
-            QTabBar::tab {color:#4C5768;background:#F7F8FB;border:1px solid transparent;
-                padding:5px 10px;margin-right:4px;border-radius:5px;}
-            QTabBar::tab:selected {color:#3346A2;background:#E9EEFF;border-color:transparent;}
-        """)
+        self.tabs.setProperty("ewRole", "segmented")
         self.tabs.addTab("参数化断面")
         self.tabs.addTab(STANDARD_DRAWING_TITLE)
         header.addWidget(self.tabs)

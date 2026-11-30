@@ -10,6 +10,17 @@ import math
 from .batch_cover_profiles import DEFAULT_WORKBENCH_COVER_M
 
 
+_BODY_ONLY_NOTES = ("计量构件为槽身", "尚未输入渡槽拉杆、支承、墩台或基础离散构件；当前仅有槽身量，不能作为完整渡槽工程量")
+
+
+def refresh_aqueduct_component_note(asset):
+    notes = [note for note in asset.get("quantity_scope_notes", []) if note not in _BODY_ONLY_NOTES]
+    if not (asset.get("section") or {}).get("discrete_components"):
+        notes.append(_BODY_ONLY_NOTES[0])
+    if notes or "quantity_scope_notes" in asset:
+        asset["quantity_scope_notes"] = notes
+
+
 def _value(asset, path):
     if path in {"section.wall_thickness_left", "section.wall_thickness_right", "section.pipe_spacing"}:
         from .section_parameter_decisions import parameter_value
@@ -97,17 +108,22 @@ def apply_assumed_construction(inputs, *, cover_depth=DEFAULT_WORKBENCH_COVER_M)
         circular = asset.get("section_type", "").startswith("circular") and not tunnel
         section = asset.setdefault("section", {})
         if tunnel:
+            lining_pending = (asset.get("source_tunnel_lining_varies_by_rock")
+                              and asset.get("source_tunnel_lining_selection_required"))
+            fields = ["section.shotcrete_thickness", "construction.excavation_clearance"]
+            if not lining_pending:
+                fields += ["section.lining_thickness", "section.base_thickness"]
             default_paths = asset.setdefault("tunnel_construction_default_fields", [])
-            for path in ("section.lining_thickness", "section.base_thickness", "section.shotcrete_thickness",
-                         "construction.excavation_clearance"):
+            for path in fields:
                 if _value(asset, path) is None and path not in default_paths:
                     default_paths.append(path)
-            assign(asset, "section", "lining_thickness", .30, "用户确认隧洞默认衬砌0.30m")
-            if asset.get("section_type") in {"arch_tunnel", "flat_bottom_tunnel"}:
-                assign(asset, "section", "base_thickness", .30, "用户确认隧洞默认衬砌0.30m")
+            if not lining_pending:
+                assign(asset, "section", "lining_thickness", .30, "用户确认隧洞默认衬砌0.30m")
+                if asset.get("section_type") in {"arch_tunnel", "flat_bottom_tunnel"}:
+                    assign(asset, "section", "base_thickness", .30, "用户确认隧洞默认衬砌0.30m")
             assign(asset, "section", "shotcrete_thickness", 0., "用户确认默认不计喷护")
             assign(asset, "construction", "excavation_clearance", 0., "用户确认默认不计超挖")
-            if asset.get("source_tunnel_lining_selection_required"):
+            if asset.get("source_tunnel_lining_selection_required") and not lining_pending:
                 asset["source_tunnel_lining_selection_required"] = False
                 asset["tunnel_lining_selection_mode"] = "program_default"
                 asset["missing_fields"] = [field for field in asset.get("missing_fields", [])
@@ -192,8 +208,8 @@ def apply_assumed_construction(inputs, *, cover_depth=DEFAULT_WORKBENCH_COVER_M)
                    "保留专项实际轴线" if actual_axis else "无专项实际轴线时按地形和覆土生成")
         asset["missing_fields"] = [field for field in asset.get("missing_fields", [])
             if not (field.startswith(("construction.", "section.")) and _value(asset, field) is not None)]
-        if aqueduct and not section.get("discrete_components"):
-            asset.setdefault("quantity_scope_notes", []).append("尚未输入渡槽拉杆、支承、墩台或基础离散构件；当前仅有槽身量，不能作为完整渡槽工程量")
+        if aqueduct:
+            refresh_aqueduct_component_note(asset)
         if tunnel and not section.get("quantity_rules"):
             asset.setdefault("quantity_scope_notes", []).append("排水孔、锚杆及灌浆等尚未设置独立计量规则，当前不含这些项目")
     changes = normalize_construction_inputs(inputs)
@@ -207,7 +223,7 @@ def apply_assumed_construction(inputs, *, cover_depth=DEFAULT_WORKBENCH_COVER_M)
     existing.update({(v["asset_id"], v["field"]): v for v in assumptions})
     inputs["construction_assumptions"] = list(existing.values())
     diagnostic = {"code": "explicit_construction_assumptions", "severity": "info",
-        "message": "隧洞采用水面线净尺寸；未填衬砌及底板厚度默认0.30m，喷护及超挖默认0，保留已填设计参数。其余未给施工参数暂用：明渠衬砌0.15m、暗涵墙底顶及渡槽槽身0.30m；管道工作面和当前支承厚度按用户表7.2分档，各种支承分别采用、石渣换填按条件设置；槽底至管顶以上0.5m人工回填，其上机械回填。其余结构工作面0.50m、非U形非隧洞垫层0.10m、开挖1:1、填筑1:1.5；参数可编辑，U形明渠无底部垫层。DN管道按已给外包计算土方，管壁及内衬材料按实际设计参数计量。"}
+        "message": "隧洞采用水面线净尺寸和二衬预填值，随围岩类别变化的厚度在施工参数中选择。其余未填隧洞衬砌及底板沿用0.30m，喷护及超挖默认0。其余未给施工参数暂用：明渠衬砌0.15m、暗涵墙底顶及渡槽槽身0.30m；管道工作面和当前支承厚度按用户表7.2分档，各种支承分别采用、石渣换填按条件设置；槽底至管顶以上0.5m人工回填，其上机械回填。其余结构工作面0.50m、非U形非隧洞垫层0.10m、开挖1:1、填筑1:1.5；参数可编辑，U形明渠无底部垫层。DN管道按已给外包计算土方，管壁及内衬材料按实际设计参数计量。"}
     diagnostics = inputs.setdefault("diagnostics", [])
     if not any(d.get("code") == diagnostic["code"] for d in diagnostics):
         diagnostics.append(diagnostic)

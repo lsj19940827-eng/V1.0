@@ -6,7 +6,9 @@ import math
 import unicodedata
 
 from ..services.pipe_dimensions import DN_ENVELOPE_BASIS
-from .structure_quantity_tables import BACKFILL_SPLIT_COLUMNS, earthwork_columns
+from .structure_quantity_tables import (
+    BACKFILL_SPLIT_COLUMNS, TOPSOIL_EXCAVATION_COLUMNS, earthwork_columns, earthwork_value,
+)
 
 
 UNITS = {"m3": "m³", "m2": "m²", "m": "m", "kg": "kg", "t": "t", "count": "个"}
@@ -82,9 +84,14 @@ def section_quantity_labels(section, asset=None):
     """Show measured area/length only; construction parameters stay in the project."""
     asset = asset or {}
     labels = []
-    for role, name in (("excavation", "天然开挖"), ("backfill", "周边回填"),
-                       ("embankment", "新增填筑")):
-        value = _number((section.get("roles", {}).get(role) or {}).get("area"))
+    roles = section.get("roles", {})
+    topsoil = _number((roles.get("topsoil_stripping") or {}).get("area"))
+    excavation = (("excavation", "天然开挖"),)
+    if topsoil is not None and topsoil > 0.:
+        excavation = (("excavation", "天然开挖合计"), ("topsoil_stripping", "表土剥离"),
+                      ("ordinary_excavation", "普通开挖"))
+    for role, name in (*excavation, ("backfill", "周边回填"), ("embankment", "新增填筑")):
+        value = _number((roles.get(role) or {}).get("area"))
         if value is not None and value > 1e-9:
             labels.append(f"{name}{value:.2f}m2")
     components = section.get("quantity_components") or []
@@ -134,11 +141,12 @@ def quantity_records(payload):
         records.append([display,category,project,unit,_number(value)])
 
     earthwork = earthwork_columns(payload)
-    split_keys = {key for key, _ in BACKFILL_SPLIT_COLUMNS}
+    optional_keys = {key for key, _ in (*BACKFILL_SPLIT_COLUMNS, *TOPSOIL_EXCAVATION_COLUMNS)}
     for row in rows:
         for key, label in earthwork:
-            if key in row and (key not in split_keys or row[key] is not None):
-                append(row, label, "m³", row.get(key))
+            value = earthwork_value(row, key)
+            if value is not None or (key in row and key not in optional_keys):
+                append(row, label, "m³", value)
         for key, label in (("overburden_volume", "覆盖层开挖"), ("bedrock_volume", "基岩开挖"),
                            ("unclassified_excavation_volume", "未分层开挖")):
             if key in row:
@@ -199,8 +207,10 @@ def _adoption_tables(payload):
             status = "估算已计" if estimated else "已计"
             if omitted or any(not measured[aid] for aid in ids):
                 status = "估算部分已计" if estimated else "部分已计"
-        quantities = [math.fsum(row[key] for row in rows) if rows and all(row.get(key) is not None for row in rows)
-                      else None for key, _ in earthwork]
+        quantities = []
+        for key, _ in earthwork:
+            values = [earthwork_value(row, key) for row in rows]
+            quantities.append(math.fsum(values) if values and all(value is not None for value in values) else None)
         return status, reasons, quantities
 
     tables = []
@@ -271,16 +281,19 @@ def _adoption_tables(payload):
                 length = end - start
             rows.append([route_names.get(route) or row.get("route_name") or route, row.get("name"),
                          start, end, length, row.get("reason") or "施工资料待核"])
-        tables.append(("待计区段", ["线路", "建筑物", "起桩 m", "终桩 m", "长度 m", "处理说明"], rows))
+        from .unsupported_range_tables import HEADERS
+        lengths = [row[4] for row in rows if row[4] is not None]
+        rows.append(["合计", None, None, None, math.fsum(lengths) if lengths else None, None])
+        tables.append(("待计区段", [*HEADERS, "处理说明"], rows))
     return tables
 
 
 def _compact_trenchless_table(payload, channel_name):
-    from .structure_quantity_tables import trenchless_diameter_label, trenchless_excavation_table
+    from .structure_quantity_tables import trenchless_excavation_table
 
-    title, _, details = trenchless_excavation_table(payload, channel_name=channel_name)
+    title, detail_headers, details = trenchless_excavation_table(payload, channel_name=channel_name)
     headers = ["线路", "建筑物", "施工方式", "起桩m", "终桩m", "计量长度m", "洞挖量m³",
-               trenchless_diameter_label(payload) + "m", "洞径m", "洞面积m²", "长度依据"]
+               detail_headers[6], "洞径m", "洞面积m²", "长度依据"]
     rows = []
     notes = []
     for line, _asset_id, name, method, start, end, pipe, bore, area, length, basis, volume, status, issue in details:
@@ -295,6 +308,31 @@ def _compact_trenchless_table(payload, channel_name):
         for row, note in zip(rows, notes):
             row.append(note)
     return title, headers, rows
+
+
+def _topsoil_coordination_table(payload, channel_name):
+    ranges = payload.get("topsoil_stripping_ranges")
+    if not ranges:
+        return None
+
+    rows = []
+    for item in ranges:
+        start, end, length, volume = (_number(item.get(field)) for field in (
+            "start_station", "end_station", "length_m", "topsoil_stripping_volume"))
+        if (None in (start, end, length, volume) or end <= start or length <= 0. or volume <= 0.
+                or not math.isclose(end - start, length, rel_tol=1e-12, abs_tol=1e-6)):
+            raise ValueError("线工程量配合的表土剥离区段数据无效")
+        rows.append([item.get("line_name") or channel_name or "未命名线路",
+                     item.get("asset_name") or item.get("asset_id") or "未命名建筑物",
+                     start, end, length, volume])
+
+    length_total = math.fsum(row[4] for row in rows)
+    volume_total = math.fsum(row[5] for row in rows)
+    expected_volume = _number(payload.get("topsoil_stripping_volume"))
+    if expected_volume is not None and not math.isclose(volume_total, expected_volume, rel_tol=1e-12, abs_tol=1e-8):
+        raise ValueError("线工程量配合与表土剥离汇总工程量不一致")
+    rows.append(["合计", None, None, None, length_total, volume_total])
+    return ("线工程量配合", ["线路", "建筑物", "起桩m", "终桩m", "计量长度m", "表土剥离m³"], rows)
 
 
 def _write_quantity_block(sheet, headers, rows, *, header_row=1):
@@ -313,7 +351,7 @@ def _write_quantity_block(sheet, headers, rows, *, header_row=1):
         dimension = sheet.column_dimensions[cell.column_letter]
         dimension.width = width if header_row == 1 else max(width, dimension.width)
 
-    split_labels = {label for _, label in BACKFILL_SPLIT_COLUMNS}
+    split_labels = {label for _, label in (*BACKFILL_SPLIT_COLUMNS, *TOPSOIL_EXCAVATION_COLUMNS)}
     for row_number, values in enumerate(rows, header_row + 1):
         line_count = 1
         for index, (header, value) in enumerate(zip(headers, values), 1):
@@ -383,10 +421,13 @@ def save_concise_xlsx(payload, path, *, channel_name=""):
     if not classification_tables:
         detail_tables.insert(0, trenchless)
     adoption_tables = _adoption_tables(payload)
+    topsoil_table = _topsoil_coordination_table(payload, channel_name)
     tables = [("结构形式汇总", ["结构形式", "项目", "单位", "数量"], summary),
               ("分建筑物工程量", ["建筑物", "结构形式", "项目", "单位", "数量"], records),
               *classification_tables, *(table for table in detail_tables if table[2]),
               *adoption_tables]
+    if topsoil_table:
+        tables.append(topsoil_table)
     for title, headers, rows in tables:
         sheet = wb.create_sheet(title)
         _write_quantity_block(sheet, headers, rows)
@@ -400,6 +441,9 @@ def save_concise_xlsx(payload, path, *, channel_name=""):
         sheet.page_setup.fitToWidth = 1
         sheet.page_setup.fitToHeight = 0
     style_structure_tables(wb, classification_tables)
+    if topsoil_table:
+        sheet = wb[topsoil_table[0]]
+        sheet.auto_filter.ref = f"A1:F{sheet.max_row - 1}"
     expected = {title: rows for title, _, rows in tables}
     if classification_tables and trenchless[2]:
         title, _, summary_rows = classification_tables[0]

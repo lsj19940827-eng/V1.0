@@ -1,0 +1,28 @@
+# 工程资料和计算成果
+/工程资料/
+/横断面图+算量/
+/联动rhino8的测试文件/
+/项建-*/
+/data/autosave/
+/docs/规范资料/
+/output/
+/outputs/
+/logs/
+
+# 发版产物和验收记录
+/.release-manifests/
+/.release-snapshots/
+/.release-work-*/
+/dist/
+/integrations/rhino8/grasshopper/acceptance/
+/integrations/rhino8/test_output/
+
+# 本地环境和临时测试目录
+/.venv/
+/.worktrees/
+/.tmp/
+/.tmp_pytest/
+.pytest-*/
+.pytest_cache/
+.pytest_tmp*/
+__pycache__/

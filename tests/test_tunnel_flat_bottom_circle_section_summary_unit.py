@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication, QDialog
+from 推求水面线.models.data_models import ProjectSettings
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -163,6 +164,45 @@ def test_cad_section_summary_chain_draws_flat_bottom_tunnel_as_independent_table
     assert "平底圆形隧洞断面尺寸及水力要素表" in captured_titles
 
 
+def test_tunnel_lining_defaults_follow_mixed_flow_sections_in_dialog_and_dxf(monkeypatch):
+    _get_qapp()
+    flows = [4.99, 5.0, 6.0]
+    nodes = []
+    for index, flow in enumerate(flows, start=1):
+        node = _make_flat_bottom_tunnel_node()
+        node.flow_section = str(index)
+        node.flow = flow
+        nodes.append(node)
+    settings = ProjectSettings(channel_level="分干渠", design_flows=flows)
+    panel = SimpleNamespace()
+    dialog = cad_tools.SectionSummaryDialog(None, nodes, settings, panel=panel, config_only=True)
+    try:
+        assert dialog._lining_edits["IV类"][1].text() == ""
+        placeholder = dialog._lining_edits["IV类"][1].placeholderText()
+        assert "0.40" in placeholder and "0.45" in placeholder
+        dialog._on_generate()
+        assert dialog.result() == QDialog.Accepted
+        assert panel._custom_rock_lining == {}
+    finally:
+        dialog.deleteLater()
+
+    summary = importlib.import_module("calc_渠系计算算法内核.生成断面汇总表")
+    lining = []
+
+    def collect_lining(msp, x, y, title, headers, widths, rows, **kwargs):
+        if "平底圆形隧洞" in title:
+            column = headers.index(("衬砌厚t", "m"))
+            lining.extend(row[column] for row in rows)
+        return 100.0
+
+    monkeypatch.setattr(summary, "_dxf_draw_table", collect_lining)
+    cad_tools._draw_section_summary_on_msp(
+        panel, object(), nodes, settings, {"siphon": [], "pressure_pipe": []}, 0.0,
+        summary_layer="SUMMARY",
+    )
+    assert lining == [.40, .40, .40, .40, .45, .45, .40, .45, .45]
+
+
 def test_section_summary_dialog_confirms_lining_without_tunnel_mode_controls():
     """移除断面模式选择后，确认参数仍应保存衬砌厚度并清空旧模式缓存。"""
     _get_qapp()
@@ -183,5 +223,30 @@ def test_section_summary_dialog_confirms_lining_without_tunnel_mode_controls():
         assert panel._custom_rock_lining["III类"] == {"t0": 0.42, "t": 0.32}
         assert panel._custom_struct_thickness["rock_lining"] == panel._custom_rock_lining
         assert panel._custom_tunnel_unified == {}
+    finally:
+        dialog.deleteLater()
+
+
+def test_summary_reopens_channel_and_culvert_lining_and_notifies_project_on_change():
+    _get_qapp()
+    changes = []
+    panel = SimpleNamespace(
+        _custom_struct_thickness={"rect_channel": {"wall_t": .27}, "trap_channel": {"wall_t": .24},
+                                  "rect_culvert": {"t0": .36, "t1": .33, "t2": .29},
+                                  "rect_culvert_arch": {"t0": .39, "t": .34}},
+        data_changed=SimpleNamespace(emit=lambda: changes.append(True)),
+    )
+    dialog = cad_tools.SectionSummaryDialog(None, [], None, panel=panel, config_only=True)
+    try:
+        assert dialog._rect_ch_wall_t.text() == "0.27"
+        assert dialog._trap_ch_wall_t.text() == "0.24"
+        assert dialog._culvert_t0.text() == "0.36"
+        assert dialog._arch_culvert_t0.text() == "0.39"
+        assert dialog._arch_culvert_t.text() == "0.34"
+        dialog._rect_ch_wall_t.setText("0.29")
+        dialog._on_generate()
+        assert panel._custom_struct_thickness["rect_channel"]["wall_t"] == .29
+        assert panel._custom_struct_thickness["rect_culvert_arch"] == {"t0": .39, "t": .34}
+        assert changes == [True]
     finally:
         dialog.deleteLater()

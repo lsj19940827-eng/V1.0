@@ -17,7 +17,7 @@ _SCOPE = _RangeScopePolicy(
     "automatic_tunnel_exposure_v1", TUNNEL_EXPOSED_CODE, TUNNEL_EXPOSED_FIELD,
     TUNNEL_EXPOSURE_ORIGIN, "automatic_tunnel_exposure_inactive_drawings",
     "隧洞露顶待计区段", "buried", "daylight",
-    "暗挖隧洞开挖轮廓穿出原地面，待核明暗挖分界和明挖施工断面", terrain_gaps=True,
+    "暗挖隧洞开挖轮廓穿出原地面，待核明暗挖分界和明挖施工断面", terrain_gaps=True, classified_ranges=True,
 )
 
 

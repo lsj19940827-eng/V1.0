@@ -61,7 +61,9 @@ def _sample_design(read_profiles, token):
     cover_labels = {**label, "pipe_axis": "管轴"}
     styles = []
     for role, reference in roles:
-        labels = {"cover": "覆土" + cover_labels.get(reference, "生成线"), "trenchless": "非开挖管轴"}
+        pipe_reference = cover_labels.get(reference, "设计线")
+        labels = {"cover": "覆土" + pipe_reference, "trenchless": "非开挖" + pipe_reference,
+                  "pipe": pipe_reference, "channel": "渠底", "tunnel": "隧洞底", "aqueduct": "渡槽槽底", "culvert": "涵底"}
         styles.append((role, labels.get(role, reference_label)))
     return lines, reference_label, styles
 
@@ -219,7 +221,6 @@ class ProfilePreviewDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("pipeDesignPreview")
         self.setWindowTitle(title)
-        self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(780, 415)
         layout = QVBoxLayout(self)
         self._preview = ProfilePreviewPane(self)
@@ -244,6 +245,9 @@ def show_profile_preview(parent, title, read_profiles, *, terrain=None, alignmen
             opened.raise_()
             opened.activateWindow()
             return opened
+        # Keep the most recent closed modal owned by its parent. Deleting it while
+        # the parent itself is closing can race Qt's queued focus restoration.
+        opened.deleteLater()
     if (not hasattr(parent, "_profile_preview_cache") or parent._preview_terrain is not terrain):
         parent._profile_preview_cache = {}
         parent._preview_terrain = terrain

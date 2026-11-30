@@ -75,6 +75,20 @@ def test_unnamed_culverts_keep_their_actual_type():
     assert _summary_map(calc.calculate_comprehensive_type_summary(nodes))['暗涵-矩形']['total_length'] == 100
 
 
+@pytest.mark.parametrize(('kind', 'name', 'expected_name'), [
+    ('有压管道', '', ''),
+    ('有压管道', '-', ''),
+    ('有压管道', '试验段', '试验段'),
+    ('定向钻', '', '(未命名渠段)'),
+    ('顶管', '', '(未命名渠段)'),
+])
+def test_pipe_length_records_use_optional_names_by_structure_type(kind, name, expected_name):
+    calc = WaterProfileCalculator(ProjectSettings())
+    nodes = [_node(name, kind, 0), _node(name, kind, 100)]
+    record, = calc.calculate_building_lengths(nodes)
+    assert (record['name'], record['structure_type'], record['length']) == (expected_name, kind, 100)
+
+
 def test_adjacent_different_buildings_of_same_type_are_counted_separately():
     calc = WaterProfileCalculator(ProjectSettings())
     nodes = [

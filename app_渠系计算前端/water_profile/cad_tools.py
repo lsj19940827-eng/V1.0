@@ -27,7 +27,13 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QMimeData, QSettings, QSize, QEvent, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence, QDrag, QColor
 
-from 推求水面线.shared.section_lining import SECTION_SUMMARY_LINING_DEFAULTS, section_summary_lining
+from 推求水面线.shared.section_lining import (
+    SECTION_SUMMARY_LINING_DEFAULTS,
+    lining_number,
+    normalize_tunnel_lining_overrides,
+    section_summary_lining,
+    tunnel_lining_options,
+)
 
 from qfluentwidgets import (
     PushButton, PrimaryPushButton, LineEdit, SearchLineEdit,
@@ -12275,6 +12281,36 @@ def export_ip_plan_table(panel):
 # 6. 合并导出全部DXF（横向分区布局）
 # ================================================================
 
+_SUMMARY_TUNNEL_CURVED_INVERT = {
+    "tunnel_arch": False,
+    "tunnel_circular": True,
+    "tunnel_flat_bottom_circular": False,
+    "tunnel_horseshoe": True,
+}
+
+
+def _section_summary_channel_level(panel, proj_settings):
+    level = getattr(proj_settings, "channel_level", "")
+    if level:
+        return level
+    current_text = getattr(getattr(panel, "channel_level_combo", None), "currentText", None)
+    return current_text() if callable(current_text) else ""
+
+
+def _section_summary_design_flows(proj_settings):
+    raw_flows = getattr(proj_settings, "design_flows", None)
+    if not raw_flows:
+        raw_flows = [getattr(proj_settings, "design_flow", None)]
+    return [flow for raw in raw_flows if (flow := lining_number(raw)) is not None and flow > 0]
+
+
+def _section_summary_default_qs(proj_settings, flow_qs, segment_count):
+    configured = _section_summary_design_flows(proj_settings)
+    fallback = [2.0, 1.3, 0.8, 0.5, 0.4, 0.2, 0.5]
+    flows = configured or fallback
+    return [flow_qs.get(index) or flows[min(index, len(flows)) - 1] for index in range(1, segment_count + 1)]
+
+
 def _draw_section_summary_on_msp(
     panel,
     msp,
@@ -12326,10 +12362,9 @@ def _draw_section_summary_on_msp(
     node_defaults, flow_qs = _extract_segment_defaults_from_nodes(nodes)
 
     counts = []
-    if proj_settings and getattr(proj_settings, "design_flows", None):
-        flows = [q for q in proj_settings.design_flows if isinstance(q, (int, float)) and q > 0]
-        if flows:
-            counts.append(len(flows))
+    configured_flows = _section_summary_design_flows(proj_settings)
+    if configured_flows:
+        counts.append(len(configured_flows))
     if flow_qs:
         counts.append(max(flow_qs.keys()))
     if node_defaults:
@@ -12338,20 +12373,7 @@ def _draw_section_summary_on_msp(
                 counts.append(max(data.keys()))
     seg_count = max(1, max(counts)) if counts else 7
 
-    fallback_qs = [2.0, 1.3, 0.8, 0.5, 0.4, 0.2, 0.5]
-    if flow_qs:
-        qs = []
-        for i in range(1, seg_count + 1):
-            q = flow_qs.get(i, 0.0)
-            qs.append(q if q > 0 else (fallback_qs[i - 1] if i - 1 < len(fallback_qs) else fallback_qs[-1]))
-    elif proj_settings and getattr(proj_settings, "design_flows", None):
-        flows = [q for q in proj_settings.design_flows if isinstance(q, (int, float)) and q > 0]
-        if flows:
-            qs = [flows[i] if i < len(flows) else flows[-1] for i in range(seg_count)]
-        else:
-            qs = fallback_qs[:seg_count]
-    else:
-        qs = list(fallback_qs[:seg_count]) + [fallback_qs[-1]] * max(0, seg_count - len(fallback_qs))
+    qs = _section_summary_default_qs(proj_settings, flow_qs, seg_count)
 
     has_source = bool(nodes) and any(node_defaults.values())
 
@@ -12392,6 +12414,10 @@ def _draw_section_summary_on_msp(
     tc = _make_segs(_default_segments_tunnel_circular, node_defaults.get("tunnel_circular"))
     tf = _make_segs(_default_segments_tunnel_flat_bottom_circular, node_defaults.get("tunnel_flat_bottom_circular"))
     th = _make_segs(_default_segments_tunnel_horseshoe, node_defaults.get("tunnel_horseshoe"))
+    channel_level = _section_summary_channel_level(panel, proj_settings)
+    for tunnel_segments in (ta, tc, tf, th):
+        for segment in tunnel_segments:
+            segment["channel_level"] = channel_level
     au = _make_segs(_default_segments_aqueduct_u, node_defaults.get("aqueduct_u"))
     ar = _make_segs(_default_segments_aqueduct_rect, node_defaults.get("aqueduct_rect"))
     rv = _make_segs(_default_segments_rect_culvert, node_defaults.get("rect_culvert"))
@@ -13078,6 +13104,7 @@ class SectionSummaryDialog(QDialog):
 
         self._nodes = nodes
         self._proj_settings = proj_settings
+        self._channel_level = _section_summary_channel_level(panel, proj_settings)
         self._auto_name = auto_name
         self._panel = panel
         self._cached_pressurized = {}
@@ -13091,7 +13118,6 @@ class SectionSummaryDialog(QDialog):
             PRESSURE_PIPE_MATERIALS,
             SIPHON_MATERIALS,
             ROCK_CLASSES,
-            ROCK_LINING_DEFAULT,
             normalize_pressure_pipe_material_key,
             get_pressure_pipe_material_display_name,
             compute_pressure_pipe,
@@ -13110,7 +13136,6 @@ class SectionSummaryDialog(QDialog):
             _default_segments_circular_pipe,
         )
         self._ROCK_CLASSES = ROCK_CLASSES
-        self._ROCK_LINING_DEFAULT = ROCK_LINING_DEFAULT
         self._generate_excel = generate_excel
         self._generate_dxf = generate_dxf
         self._segment_name = _segment_name
@@ -13160,11 +13185,9 @@ class SectionSummaryDialog(QDialog):
     # ---- 流量段数计算 ----
     def _get_segment_count(self):
         counts = []
-        ps = self._proj_settings
-        if ps is not None and getattr(ps, "design_flows", None):
-            flows = [q for q in ps.design_flows if isinstance(q, (int, float)) and q > 0]
-            if flows:
-                counts.append(len(flows))
+        configured_flows = _section_summary_design_flows(self._proj_settings)
+        if configured_flows:
+            counts.append(len(configured_flows))
         if self._flow_qs:
             counts.append(max(self._flow_qs.keys()))
         if self._node_defaults:
@@ -13174,22 +13197,7 @@ class SectionSummaryDialog(QDialog):
         return max(1, max(counts)) if counts else 7
 
     def _build_default_qs(self):
-        fallback = [2.0, 1.3, 0.8, 0.5, 0.4, 0.2, 0.5]
-        sc = self._segment_count
-        ps = self._proj_settings
-        if self._flow_qs:
-            out = []
-            for i in range(1, sc + 1):
-                q = self._flow_qs.get(i, 0.0)
-                out.append(q if q > 0 else (fallback[i - 1] if i - 1 < len(fallback) else fallback[-1]))
-            return out
-        if ps is not None and getattr(ps, "design_flows", None):
-            flows = [q for q in ps.design_flows if isinstance(q, (int, float)) and q > 0]
-            if flows:
-                return [flows[i] if i < len(flows) else flows[-1] for i in range(sc)]
-        if sc <= len(fallback):
-            return list(fallback[:sc])
-        return list(fallback) + [fallback[-1]] * (sc - len(fallback))
+        return _section_summary_default_qs(self._proj_settings, self._flow_qs, self._segment_count)
 
     def _extract_siphon_groups(self):
         return _extract_pressurized_param_entities(self._nodes, "siphon")
@@ -13775,14 +13783,15 @@ class SectionSummaryDialog(QDialog):
         tt_lay = QVBoxLayout(tab_tunnel)
         tt_lay.setSpacing(6)
 
-        tt_desc = QLabel("4种隧洞类型共用此设置（圆拱直墙型/圆形/马蹄形Ⅰ型/Ⅱ型）")
+        tt_desc = QLabel("留空按各流量段和隧洞断面取默认厚度。填入的厚度应用于对应围岩类别。")
+        tt_desc.setWordWrap(True)
         tt_desc.setStyleSheet("font-size:11px; color:#666;")
         tt_lay.addWidget(tt_desc)
 
         tt_grid = QGridLayout()
         self._configure_struct_form_grid(tt_grid, 2)
         self._struct_tunnel_grid = tt_grid
-        for ci, txt in enumerate(['底板厚 t\u2080 (m)', '边墙/顶拱/衬砌厚 t (m)']):
+        for ci, txt in enumerate(['底部厚 t\u2080 (m)', '二衬厚 t (m)']):
             tt_grid.addWidget(
                 self._styled_form_header_label(txt),
                 0,
@@ -13791,17 +13800,26 @@ class SectionSummaryDialog(QDialog):
             )
 
         self._lining_edits = {}  # {rock_class: (t0_edit, t_edit)}
+        cached_lining = normalize_tunnel_lining_overrides(getattr(self._panel, "_custom_rock_lining", None))
         for ri, rc in enumerate(self._ROCK_CLASSES):
             name_lbl = QLabel(rc)
             name_lbl.setMinimumWidth(120)
             tt_grid.addWidget(name_lbl, ri + 1, 0, alignment=Qt.AlignLeft | Qt.AlignVCenter)
-            cached_lining = getattr(self._panel, "_custom_rock_lining", {}) or {}
-            defaults = {**self._ROCK_LINING_DEFAULT[rc], **(cached_lining.get(rc) or {})}
-            t0_edit = self._make_fixed_line_edit(self._ui_numeric_column_width, str(defaults['t0']), str(defaults['t0']))
-            tt_grid.addWidget(t0_edit, ri + 1, 1, alignment=Qt.AlignLeft | Qt.AlignVCenter)
-            t_edit = self._make_fixed_line_edit(self._ui_numeric_column_width, str(defaults['t']), str(defaults['t']))
-            tt_grid.addWidget(t_edit, ri + 1, 2, alignment=Qt.AlignLeft | Qt.AlignVCenter)
-            self._lining_edits[rc] = (t0_edit, t_edit)
+            saved = cached_lining.get(rc, {})
+            edits = []
+            for ci, key in enumerate(("t0", "t"), 1):
+                edit = self._make_fixed_line_edit(self._ui_numeric_column_width, str(saved.get(key, "")))
+                tt_grid.addWidget(edit, ri + 1, ci, alignment=Qt.AlignLeft | Qt.AlignVCenter)
+                edits.append(edit)
+            self._lining_edits[rc] = tuple(edits)
+
+        self._update_tunnel_lining_placeholders()
+        for edits in self._lining_edits.values():
+            for edit in edits:
+                edit.textChanged.connect(self._update_tunnel_lining_placeholders)
+        if not self._has_source_data:
+            for edit in self._q_edits:
+                edit.textChanged.connect(self._update_tunnel_lining_placeholders)
 
         tt_lay.addLayout(tt_grid)
 
@@ -14012,15 +14030,32 @@ class SectionSummaryDialog(QDialog):
 
     def _read_rock_lining(self):
         """从输入框读取用户自定义的围岩衬砌厚度。"""
-        rock_lining = {}
-        for rc in self._ROCK_CLASSES:
-            t0_edit, t_edit = self._lining_edits[rc]
-            defaults = self._ROCK_LINING_DEFAULT[rc]
-            rock_lining[rc] = {
-                't0': self._read_float(t0_edit, defaults['t0']),
-                't':  self._read_float(t_edit,  defaults['t']),
-            }
-        return rock_lining
+        return normalize_tunnel_lining_overrides({
+            rock_class: {"t0": t0_edit.text(), "t": t_edit.text()}
+            for rock_class, (t0_edit, t_edit) in self._lining_edits.items()
+        })
+
+    def _update_tunnel_lining_placeholders(self):
+        flows = [edit.text() for edit in self._q_edits]
+        contexts = {
+            (flows[index - 1], curved_invert)
+            for section, curved_invert in _SUMMARY_TUNNEL_CURVED_INVERT.items()
+            for index in self._node_defaults[section]
+            if 0 < index <= len(flows)
+        }
+        if not contexts:
+            contexts = {(flow, curved_invert) for flow in flows for curved_invert in (False, True)}
+        overrides = self._read_rock_lining()
+        options = [
+            tunnel_lining_options(self._channel_level, flow, overrides, curved_invert=curved_invert)
+            for flow, curved_invert in contexts
+        ]
+        for rock_class, edits in self._lining_edits.items():
+            for key, edit in zip(("t0", "t"), edits):
+                values = sorted({option[rock_class][key] for option in options})
+                display = " / ".join(f"{value:.2f}" for value in values)
+                edit.setPlaceholderText(display if len(values) <= 2 else "按段取值")
+                edit.setToolTip(f"各段取值 {display} m")
 
     def _read_tie_rod(self, w_edit, h_edit):
         """从拉杆宽/高输入框读取并组合为 'd1×d2' 字符串。"""
@@ -14194,6 +14229,9 @@ class SectionSummaryDialog(QDialog):
             node_defaults.get("tunnel_flat_bottom_circular"),
         )
         tn_horse_segs = _make_segs(_default_segments_tunnel_horseshoe, node_defaults.get("tunnel_horseshoe"))
+        for tunnel_segments in (tn_arch_segs, tn_circ_segs, tn_flat_segs, tn_horse_segs):
+            for segment in tunnel_segments:
+                segment["channel_level"] = self._channel_level
         aq_u_segs = _make_segs(_default_segments_aqueduct_u, node_defaults.get("aqueduct_u"))
         aq_rect_segs = _make_segs(_default_segments_aqueduct_rect, node_defaults.get("aqueduct_rect"))
         rv_segs = _make_segs(_default_segments_rect_culvert, node_defaults.get("rect_culvert"))

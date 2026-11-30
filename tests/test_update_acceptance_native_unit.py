@@ -25,6 +25,28 @@ def test_formal_saved_case_fixture_preserves_existing_fields_and_both_data_roots
     native.verify_data(tmp_path, before)
 
 
+def test_restore_previous_siphon_data_only_into_an_install_without_cases(tmp_path):
+    case = "_internal/data/siphon_cases/工况1.siphon.json"
+    autosave = "_internal/data/siphon_autosave.json"
+    file_data = {case: b'{"Q": 12.345}', autosave: b'{"data":{"Q": 12.345}}'}
+    previous = {"source": "1.4.6", "executable_sha256": "old-main", "files": file_data}
+
+    program = tmp_path / "CanalHydraulicCalc.exe"
+    program.write_bytes(b"official-release")
+    receipt = native.restore_previous_siphon_data(tmp_path, previous)
+
+    assert receipt == {
+        "source": "1.4.6", "executable_sha256": "old-main",
+        "file_hashes": {path: hashlib.sha256(data).hexdigest() for path, data in file_data.items()},
+    }
+    assert all((tmp_path / path).read_bytes() == data for path, data in file_data.items())
+    assert program.read_bytes() == b"official-release"
+
+    (tmp_path / case).write_bytes(b'{"Q": 2.0}')
+    assert native.restore_previous_siphon_data(tmp_path, previous) is None
+    assert (tmp_path / case).read_bytes() == b'{"Q": 2.0}'
+
+
 def test_online_acceptance_uses_actual_ui_phases_and_success_page_launch(monkeypatch, tmp_path):
     old = tmp_path / "old.zip"
     with zipfile.ZipFile(old, "w") as archive:

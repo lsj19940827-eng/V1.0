@@ -404,14 +404,16 @@ def calculate_checked_workbench(tin, inputs, *, terrain_request=None, allow_part
                                 cover_failures=(), terrain_unavailable_reason=None, **kwargs):
     """Calculate draft construction continuously, recording any local support assumption."""
     from .workbench_calculator import calculate_workbench
+    from .workbench_automatic_ranges import restore_workbench_automatic_ranges
     from .workbench_scope import (RECOVERABLE_CODES, clear_calculation_deferrals, defer_calculation_assets,
                                   preflight_calculation_assets, recorded_calculation_deferrals,
                                   supports_partial_calculation)
     allow_partial_scope = (allow_partial_scope and supports_partial_calculation(inputs)
                            and not kwargs.get("include_independent_pits"))
-    prepared=inputs;resolutions=[]
-    if allow_partial_scope or recorded_calculation_deferrals(inputs):
-        prepared=deepcopy(inputs)
+    prepared=restore_workbench_automatic_ranges(inputs);resolutions=[]
+    if allow_partial_scope or recorded_calculation_deferrals(prepared):
+        if prepared is inputs:
+            prepared=deepcopy(inputs)
         clear_calculation_deferrals(prepared)
     if cover_failures and (not allow_partial_scope or not defer_calculation_assets(prepared,cover_failures)):
         raise ConstructionInputError("覆土纵断面未完成，须核对各对象的生成条件")

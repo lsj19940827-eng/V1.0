@@ -3,37 +3,19 @@ import math
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QFormLayout, QGridLayout, QLabel, QLineEdit, QWidget
+from .theme import WORKBENCH_STYLE
 
 
-PARAMETER_STYLE = """
-QDialog#assetParameterEditor { background: #f4f7fa; color: #21394e; }
-#assetParameterEditor QLabel, #assetParameterEditor QCheckBox { color: #293f52; }
-#assetParameterEditor QLabel#structureTypeLabel { color: #193c5e; font-size: 20px; font-weight: 600; }
-#assetParameterEditor QLabel#parameterContext { color: #516a80; }
-#assetParameterEditor QLabel#schemeTitle { color: #193c5e; font-size: 19px; font-weight: 600; }
-#assetParameterEditor QLabel#structureTypeLabel[secondary="true"] { color: #516a80; font-size: 13px; font-weight: 400; }
-#parameterTabs::pane { border: 1px solid #cbd9e4; background: #fff; border-radius: 5px; }
-#parameterTabs QTabBar::tab { color: #4a6175; padding: 8px 12px; margin-right: 2px;
-    background: #eaf0f5; border: 0; border-bottom: 3px solid transparent; }
-#parameterTabs QTabBar::tab:selected { color: #174f81; font-weight: 600; background: white;
-    border-bottom: 3px solid #2b72aa; }
-#parameterTabs QTabBar::tab:hover:!selected { background: #e1eaf2; }
+PARAMETER_STYLE = WORKBENCH_STYLE + """
+QDialog#assetParameterEditor { background: #F5F7FA; }
+#assetParameterEditor QLabel#structureTypeLabel, #assetParameterEditor QLabel#schemeTitle {
+    font-size: 17px; font-weight: 600; }
+#assetParameterEditor QLabel#parameterContext { color: #5B6B7F; }
+#assetParameterEditor QLabel#structureTypeLabel[secondary="true"] { color: #5B6B7F; font-size: 13px; font-weight: 400; }
 QWidget#parameterPage { background: white; }
-#assetParameterEditor QGroupBox { background: white; border: 1px solid #d7e1e9;
-    border-radius: 6px; margin-top: 10px; font-weight: 600; color: #22527b; }
-#assetParameterEditor QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;
-    left: 11px; padding: 0 4px; background: white; }
-#assetParameterEditor QLineEdit, #assetParameterEditor QComboBox { background: white;
-    color: #233c50; border: 1px solid #b9c9d5; border-radius: 4px; min-height: 25px; padding: 0 6px; }
-#assetParameterEditor QLineEdit:focus, #assetParameterEditor QComboBox:focus { border-color: #2677b4; }
+#assetParameterEditor QLineEdit, #assetParameterEditor QComboBox { min-height: 25px; padding: 0 6px; }
 #assetParameterEditor QLineEdit:read-only, #assetParameterEditor QLineEdit:disabled,
-#assetParameterEditor QComboBox:disabled { background: #f1f5f8; color: #51697b; }
-#assetParameterEditor QPushButton { color: #24445f; background: #f7fafc; border: 1px solid #bccedc;
-    border-radius: 4px; min-height: 27px; padding: 0 12px; }
-#assetParameterEditor QPushButton:hover { background: #eaf3fa; }
-#assetParameterEditor QPushButton#saveParameters { color: white; background: #2066a2;
-    border-color: #2066a2; padding: 2px 22px; font-weight: 600; }
-#assetParameterEditor QPushButton#saveParameters:hover { background: #19578d; }
+#assetParameterEditor QComboBox:disabled { background: #F1F5F9; color: #5B6B7F; }
 """
 
 

@@ -9,12 +9,18 @@ from time import perf_counter
 import numpy as np
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDoubleSpinBox, QHBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QPushButton, QVBoxLayout, QWidget)
 from matplotlib.backend_bases import MouseButton
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.colors import LinearSegmentedColormap
 
 from app_渠系计算前端.task_runner import TaskRunner
+from .theme import set_role, style_axes, style_legend
+
+
+_ELEVATION_COLORS = LinearSegmentedColormap.from_list(
+    "earthwork_elevation", ("#537B81", "#89A99A", "#B9BD93", "#D6C49D", "#977B63"))
 
 
 class _TerrainPlanCanvas(FigureCanvasQTAgg):
@@ -108,7 +114,7 @@ class TerrainPlanMixin:
 
         toolbar = QHBoxLayout()
         title = QLabel("地形与线路平面")
-        title.setStyleSheet("font-weight:600;color:#17365D")
+        set_role(title, "objectTitle")
         toolbar.addWidget(title, 1)
         self.terrain_display_range = QLabel("已加载范围")
         toolbar.addWidget(self.terrain_display_range)
@@ -169,13 +175,56 @@ class TerrainPlanMixin:
         self.terrain_canvas.setToolTip("滚轮以鼠标位置为中心缩放，双击图面放大查看。")
         self.terrain_canvas.mpl_connect("scroll_event", self._zoom_terrain_plan)
         self.terrain_canvas.mpl_connect("button_press_event", self._terrain_plan_clicked)
+        self.terrain_canvas.mpl_connect("motion_notify_event", self._show_plan_coordinates)
+        self.terrain_canvas.mpl_connect("figure_leave_event", self._show_plan_coordinates)
         self.terrain_canvas.setMinimumSize(280, 240)
-        layout.addWidget(self.terrain_canvas, 1)
+        plot_layout = QGridLayout()
+        plot_layout.setContentsMargins(0, 0, 0, 0)
+        plot_layout.addWidget(self.terrain_canvas, 0, 0)
+        self.terrain_guide = QFrame()
+        self.terrain_guide.setObjectName("terrainPlanGuide")
+        self.terrain_guide.setStyleSheet("""
+            QFrame#terrainPlanGuide {background:#F8FAFC; border:1px solid #E2E8F0; border-radius:9px;}
+            QLabel[stepNumber="true"] {background:#EBF3FC; color:#1557A0; border-radius:11px; font-weight:600;}
+        """)
+        guide_layout = QGridLayout(self.terrain_guide)
+        guide_layout.setContentsMargins(18, 15, 18, 15)
+        guide_layout.setHorizontalSpacing(10)
+        guide_layout.setVerticalSpacing(12)
+        start = QPushButton("读取设计资料 →")
+        start.clicked.connect(self._open_plan_design_source)
+        for index, action in enumerate((start, QLabel("导入地形，核对线路叠加"), QLabel("核对施工断面，开始算量"))):
+            number = QLabel(str(index + 1))
+            number.setProperty("stepNumber", True)
+            number.setFixedSize(22, 22)
+            number.setAlignment(Qt.AlignCenter)
+            guide_layout.addWidget(number, index, 0)
+            guide_layout.addWidget(action, index, 1, Qt.AlignLeft)
+        plot_layout.addWidget(self.terrain_guide, 0, 0, Qt.AlignCenter)
+        layout.addLayout(plot_layout, 1)
+        footer = QHBoxLayout()
+        self.terrain_coordinates = QLabel()
+        self.terrain_coordinates.setAccessibleName("鼠标处平面坐标")
+        set_role(self.terrain_coordinates, "subtitle")
+        footer.addWidget(self.terrain_coordinates)
         self.terrain_display_status = QLabel()
         self.terrain_display_status.setWordWrap(True)
-        self.terrain_display_status.setStyleSheet("color:#53667C")
-        layout.addWidget(self.terrain_display_status)
+        set_role(self.terrain_display_status, "subtitle")
+        footer.addStretch()
+        footer.addWidget(self.terrain_display_status)
+        layout.addLayout(footer)
         self.workflow_stack.currentChanged.connect(self._terrain_plan_step_changed)
+
+    def _open_plan_design_source(self):
+        button = self.load_button if self.load_button.property("sourcePrimary") else self.import_button
+        button.click()
+
+    def _show_plan_coordinates(self, event):
+        if (event.name != "figure_leave_event" and event.inaxes and event.inaxes.has_data()
+                and event.xdata is not None and event.ydata is not None):
+            self.terrain_coordinates.setText(f"X {event.xdata:,.2f}   Y {event.ydata:,.2f} m")
+        else:
+            self.terrain_coordinates.clear()
 
     def _terrain_plan_step_changed(self, index):
         self._terrain_plan_state = None
@@ -278,6 +327,8 @@ class TerrainPlanMixin:
         self._terrain_plan_state = state
         self.terrain_figure.clear()
         axes = self.terrain_figure.add_subplot(111)
+        style_axes(axes)
+        self.terrain_coordinates.clear()
         self._draw_plan(axes, networks, excluded, batch_alignment)
         self._terrain_full_extent = (axes.get_xlim(), axes.get_ylim())
         self.terrain_expand_button.setVisible(self._terrain_enlarged_dialog is not None or axes.has_data())
@@ -404,6 +455,10 @@ class TerrainPlanMixin:
         self._set_terrain_display_context()
         key = self._request_terrain_display()
         display = self._terrain_display_cache.get(key)
+        empty_project = not (networks or excluded or routes or self._tin is not None or
+                             self.terrain_path.text() or self._pending_terrain_path or
+                             self._pending_terrain_note or self._terrain_map_note or self.runner.isRunning())
+        self.terrain_guide.setVisible(empty_project)
         self.terrain_display_status.setToolTip("")
         if display:
             extent = display.get("bounds")
@@ -419,7 +474,7 @@ class TerrainPlanMixin:
             if self.terrain_layers["points"].isChecked():
                 points = display["measured_points"]
                 if len(points):
-                    axes.scatter(points[:, 0], points[:, 1], s=3, c=points[:, 2], cmap="terrain",
+                    axes.scatter(points[:, 0], points[:, 1], s=3, c=points[:, 2], cmap=_ELEVATION_COLORS,
                                  alpha=.45, zorder=1, label=display["point_label"])
             if self.terrain_layers["source_contours"].isChecked():
                 lines = [contour[:, :2] for contour in display["source_contours"]]
@@ -469,9 +524,10 @@ class TerrainPlanMixin:
             self.terrain_display_status.setText(message)
             self._update_terrain_display_action()
             if not routes:
-                empty = "当前设计缺少平面线路" if networks or excluded else "读取设计资料后显示线路"
-                axes.text(.5, .5, empty, transform=axes.transAxes, ha="center", va="center",
-                          color="#62748B", fontfamily="Microsoft YaHei")
+                if not empty_project:
+                    empty = message or ("当前设计缺少平面线路" if networks or excluded else "等待读取资料")
+                    axes.text(.5, .5, empty, transform=axes.transAxes, ha="center", va="center",
+                              color="#62748B", fontfamily="Microsoft YaHei", wrap=True)
                 axes.set_axis_off()
         elif self.terrain_display_runner.isRunning() and self.terrain_layers["points"].isChecked():
             # Make the terrain visible while the worker builds its detailed display layers.
@@ -482,7 +538,7 @@ class TerrainPlanMixin:
                 axes.scatter(sample[:, 0], sample[:, 1], s=3, color="#799769", alpha=.55,
                              label="测点预览" if len(measured) else "网格预览")
         if axes.get_legend_handles_labels()[0]:
-            axes.legend(prop={"family": "Microsoft YaHei", "size": 8}, loc="upper right")
+            style_legend(axes, loc="best")
         axes.set_aspect("equal", adjustable="box")
         axes.ticklabel_format(style="plain", useOffset=False)
         axes.set_xlabel("X (m)")

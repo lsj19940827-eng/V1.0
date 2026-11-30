@@ -221,6 +221,56 @@ def test_merged_batch_blocks_conflicting_actions_and_checks_table3(panel, monkey
     assert value._btn_section_calc.text() == '开始批量计算'
 
 
+@pytest.mark.parametrize("edit_water_input", [False, True])
+def test_repeating_saved_batch_keeps_hydraulic_results_and_their_freshness(panel, tmp_path, edit_water_input):
+    from app_渠系计算前端.batch.schema import COL_D
+    from app_渠系计算前端.water_profile.panel import WaterProfileCalculator
+    from test_default_pipe_radius_earthwork import batch_workbook
+    from 土石方计算.services.batch_water_profile import calculate_batch_water_profile
+    from 推求水面线.models.data_models import ChannelNode
+
+    app, value = panel
+    workbook = batch_workbook(tmp_path / "有压管道.xlsx")
+    saved = calculate_batch_water_profile(workbook)["merged_panel"]
+    calculated = [ChannelNode.from_project_dict(node) for node in saved.pop("calculated_nodes")]
+    # Build the Qt result table through the real batch button before saving both pages.
+    saved["batch_panel_compat"].pop("batch_results")
+    value.from_project_dict(saved, skip_dirty_signal=True)
+    backend = value._batch_backend
+    value._btn_section_calc.click()
+    wait_until(app, lambda: not backend.is_calculation_running())
+    assert value._section_result_table.rowCount() == len(calculated)
+    assert value._section_sync_ready
+    settings = value._build_settings()
+    value._apply_calculation_result(calculated, settings, WaterProfileCalculator(settings))
+    value.from_project_dict(json.loads(json.dumps(value.to_project_dict())), skip_dirty_signal=True)
+    assert value.is_water_result_current()
+
+    if edit_water_input:
+        value.start_wl_edit.setText("105")
+    before = value.to_project_dict()
+    assert before["water_result_current"] is not edit_water_input
+    outcomes = []
+    backend.calculation_finished.connect(outcomes.append)
+    value._btn_section_calc.click()
+    wait_until(app, lambda: not backend.is_calculation_running())
+
+    after = value.to_project_dict()
+    assert outcomes == [None]
+    assert after["table_state"] == before["table_state"]
+    assert after["calculated_nodes"] == before["calculated_nodes"]
+    assert after["water_result_current"] == before["water_result_current"]
+    assert after["merged_section"]["sync_ready"]
+    assert value.btn_earthwork.isEnabled() is not edit_water_input
+
+    backend.input_table.item(0, COL_D).setText("1.4")
+    assert not value._section_sync_ready and not value.btn_earthwork.isEnabled()
+    value._btn_section_calc.click()
+    wait_until(app, lambda: not backend.is_calculation_running())
+    assert len(outcomes) == 2 and outcomes[-1] is not None
+    assert value._section_sync_ready and not value.calculated_nodes
+
+
 def test_bad_new_table_state_does_not_mutate_current_panel(panel):
     _app, value = panel
     before = value.to_project_dict()
@@ -230,6 +280,73 @@ def test_bad_new_table_state_does_not_mutate_current_panel(panel):
     with pytest.raises(ValueError):
         value.from_project_dict(bad, skip_dirty_signal=True)
     assert value.to_project_dict() == before
+
+
+@pytest.mark.parametrize("saved_format", ["radius_defaults", "channel_name_alias"])
+@pytest.mark.parametrize("signed", [False, True])
+def test_restored_legacy_water_result_keeps_earthwork_binding(panel, saved_format, signed):
+    from app_渠系计算前端.water_profile.saved_results import restored_legacy_earthwork_source_hash
+    from 土石方计算.services.workbench_identity import source_project_hash
+
+    _, value = panel
+    value.channel_name_edit.setText("测试支管")
+    value.calculated_nodes = value._build_nodes_from_table()
+    saved = value.to_project_dict()
+    for field in ("water_result_current", "water_result_settings", "water_result_input_signature"):
+        saved.pop(field)
+    if saved_format == "radius_defaults":
+        saved["project_settings"].pop("管道默认转弯半径倍数n")
+        for node in saved["calculated_nodes"]:
+            for field in tuple(node):
+                if field.startswith("turn_radius_"):
+                    del node[field]
+    else:
+        saved["project_settings"].update({"渠道名称": "旧模板工程", "channel_name": "测试支管"})
+    if signed:
+        saved["water_result_settings"] = copy.deepcopy(saved["project_settings"])
+        saved["water_result_input_signature"] = value._water_input_signature(saved["water_result_settings"])
+        saved["water_result_current"] = True
+
+    snapshot = {"merged_panel": saved}
+    snapshot["earthwork_panel"] = {"source_project_hash": source_project_hash(snapshot)}
+    value.from_project_dict(saved, skip_dirty_signal=True)
+    assert value.is_water_result_current()
+    restored = value.to_project_dict()
+    assert restored_legacy_earthwork_source_hash(snapshot, restored) == source_project_hash({"merged_panel": restored})
+
+    changed = copy.deepcopy(restored)
+    changed["calculated_nodes"][0]["turn_radius"] += 1
+    assert restored_legacy_earthwork_source_hash(snapshot, changed) is None
+    mismatched_binding = {**snapshot, "earthwork_panel": {"source_project_hash": "另一份设计文件"}}
+    assert restored_legacy_earthwork_source_hash(mismatched_binding, restored) is None
+
+    if signed:
+        stale = copy.deepcopy(saved)
+        stale["table_state"]["rows"][0]["cells"][5] = "10"
+        value.from_project_dict(stale, skip_dirty_signal=True)
+        assert not value.is_water_result_current()
+        value.from_project_dict(saved, skip_dirty_signal=True)
+
+    value.start_wl_edit.setText("110")
+    assert not value.is_water_result_current()
+    assert restored_legacy_earthwork_source_hash(snapshot, value.to_project_dict()) is None
+
+
+@pytest.mark.parametrize("saved_stale", [False, True])
+def test_restore_keeps_stale_water_result_when_saved_inputs_differ(panel, saved_stale):
+    _, value = panel
+    value.calculated_nodes = value._build_nodes_from_table()
+    saved = value.to_project_dict()
+    if saved_stale:
+        saved["water_result_current"] = False
+    else:
+        saved.pop("water_result_current")
+        saved["ui_settings"]["start_water_level"] = "110"
+
+    value.from_project_dict(saved, skip_dirty_signal=True)
+
+    assert value.calculated_nodes
+    assert not value.is_water_result_current()
 
 
 def test_embedded_batch_collection_failure_protects_saved_project(panel, tmp_path, monkeypatch):

@@ -255,16 +255,25 @@ def _scheme_fields(scheme):
     return common, variants, all_paths, sorted(set(ignored))
 
 
+def missing_scheme_parameters(asset, scheme):
+    from .section_parameter_decisions import parameter_value, parameter_missing
+    constraints = scheme.get("constraints") or {}
+    if not isinstance(constraints, dict):
+        raise ValueError("方案适用条件须为字典")
+    required = set(scheme.get("required_fields") or []) | set(constraints.get("required_fields") or [])
+    return [path for path in sorted(required) if not path.endswith("_confirmed")
+            and parameter_missing(path, parameter_value(asset, path, scheme)[0])]
+
+
 def _check_constraints(asset, scheme):
+    from .section_parameter_decisions import parameter_value
     constraints = scheme.get("constraints") or {}
     if not isinstance(constraints, dict):
         raise ValueError("方案适用条件须为字典")
     required = set(scheme.get("required_fields") or []) | set(constraints.get("required_fields") or [])
     if scheme.get("calculation_status") == "requires_parameters" and not required:
         raise ValueError("本方案尚未具备可执行参数，请先补齐对应断面的构造资料")
-    from .section_parameter_decisions import parameter_value, parameter_missing
-    missing = [path for path in sorted(required) if not path.endswith("_confirmed")
-               and parameter_missing(path, parameter_value(asset, path, scheme)[0])]
+    missing = missing_scheme_parameters(asset, scheme)
     if missing:
         if "section.outer_diameter" in missing and (asset.get("section") or {}).get("pipes"):
             from .section_geometry import pipe_specs
@@ -294,7 +303,7 @@ def _check_constraints(asset, scheme):
             raise ValueError(f"{field} 超过方案适用上限")
 
 
-def _targets(inputs, route_id, asset_id, start, end, *, special_pipe_scheme=False):
+def _targets(inputs, route_id, asset_id, start, end, *, special_pipe_scheme=False, include_disabled=False):
     networks = [network for network in inputs.get("networks", [])
                 if str(route_id) in {_route(network), str(network.get("network_id") or "")}]
     if len(networks) != 1:
@@ -323,7 +332,7 @@ def _targets(inputs, route_id, asset_id, start, end, *, special_pipe_scheme=Fals
             raise ValueError("所选范围跨越不连续区段，请分别设置")
         if left < cursor - _EPS:
             raise ValueError("所选工程对象已有重叠区段，须先核对")
-        if not asset.get("enabled", True):
+        if not include_disabled and not asset.get("enabled", True):
             raise ValueError("所选范围包含已停用区段")
         if trenchless_method(asset):
             raise ValueError("所选范围包含顶管或定向钻等非开挖段，不能套用普通开挖断面")
@@ -452,12 +461,23 @@ def _preserve_previews(inputs, scheme):
                 "source_preview": name, "path": str(source), "sha256": _file_digest(source), "portable": True})
 
 
+def _culvert_single_pipe_overrides(asset, overrides):
+    """The simplified culvert form edits the actual single barrel as well as its summary."""
+    if (asset.get("section_type") != "circular_culvert" or "section.pipes" in overrides
+            or len((asset.get("section") or {}).get("pipes") or ()) != 1):
+        return overrides
+    indexed = {"section.pipes[1]." + key: overrides["section." + key]
+               for key in ("nominal_diameter_m", "wall_thickness") if "section." + key in overrides}
+    return {**indexed, **overrides}
+
+
 def _resolve_part_fields(current, scheme, common, paths, explicit, inherited):
     """Resolve one part before checking completeness, shared by drafting and adoption."""
     from .pipe_dimensions import CONSTRUCTION_WALL, MATERIAL_OUTER, normalize_pipe_dimensions
     prior = current.get("section_scheme_binding") or {}
     original_support = {key: deepcopy(value) for key, value in (current.get("construction") or {}).items()
                         if key in {"pipe_seat", "pipe_support", "encasement", "pipe_encasement"}}
+    explicit = _culvert_single_pipe_overrides(current, explicit)
     retained = _overrides(current)
     geometry_paths = replacement_geometry_paths(scheme)
     explicit = replacement_overrides(current, scheme, explicit, retained)
@@ -554,11 +574,14 @@ def draft_section_scheme_fields(asset, scheme, overrides):
     return current, resolved
 
 
-def _apply(inputs, *, route_id, asset_id, scheme, station_start, station_end, overrides=None, inherited_fields=None,
-           saved_binding=None, replay_part=None):
-    from .pipe_dimensions import CONSTRUCTION_DIAMETER_SOURCE
+def _apply(inputs, **options):
+    return _apply_to_working_copy(deepcopy(inputs), **options)
 
-    result = deepcopy(inputs)
+
+def _apply_to_working_copy(result, *, route_id, asset_id, scheme, station_start, station_end, overrides=None,
+                           inherited_fields=None, saved_binding=None, replay_part=None):
+    from .pipe_dimensions import CONSTRUCTION_DIAMETER_SOURCE, FORMULA_DIAMETER_SOURCES
+
     if not isinstance(scheme, dict) or not scheme.get("scheme_id"):
         raise ValueError("未选择有效的断面方案")
     if scheme.get("calculation_status") == "not_in_scope":
@@ -649,7 +672,7 @@ def _apply(inputs, *, route_id, asset_id, scheme, station_start, station_end, ov
         for path, value in adopted.items():
             is_user = path in retained
             is_inherited = path in inherited and not is_user
-            formula_outer = not is_user and sources.get(path) == CONSTRUCTION_DIAMETER_SOURCE
+            formula_outer = not is_user and sources.get(path) in FORMULA_DIAMETER_SOURCES
             if not formula_outer:
                 sources[path] = ("用户覆盖：" if is_user else "沿用当前工程参数：" if is_inherited else "图纸断面方案：") + scheme.get("title", scheme["scheme_id"])
             provenance[path] = {"scheme_id": scheme["scheme_id"], "drawing_id": scheme.get("drawing_id"),
@@ -670,7 +693,7 @@ def _apply(inputs, *, route_id, asset_id, scheme, station_start, station_end, ov
                     "before": previous_values.get(path), "after": deepcopy(value), "user_override": is_user})
         for path, value in part_explicit.items():
             if (value is None and path not in adopted
-                    and sources.get(path) != CONSTRUCTION_DIAMETER_SOURCE):
+                    and sources.get(path) not in FORMULA_DIAMETER_SOURCES):
                 sources[path] = "当前水面线/设计来源：已恢复"
         current["section_scheme_parameter_sources"] = provenance
         current.setdefault("drawing_user_overrides", {}).update(deepcopy(retained))
@@ -732,6 +755,7 @@ def apply_section_scheme(inputs, *, route_id, asset_id, scheme, station_start, s
 def _edit_unbound_section_parameters(asset, overrides):
     from .construction_rules import normalize_asset_construction
 
+    overrides = _culvert_single_pipe_overrides(asset, overrides)
     sources = asset.setdefault("parameter_sources", {})
     user = asset.setdefault("drawing_user_overrides", {})
     _capture(asset, (path for path, value in overrides.items() if value is not None))
@@ -760,6 +784,20 @@ def draft_current_section_parameters(asset, overrides):
 def edit_current_section_parameters(inputs, *, route_id, asset_id, station_start, station_end, overrides):
     """Apply overrides to each covered part's currently adopted construction."""
     result = deepcopy(inputs)
+    report = _edit_current_sections(result, route_id=route_id, asset_id=asset_id, station_start=station_start,
+                                    station_end=station_end, overrides=overrides)
+    return result, report
+
+
+def batch_edit_current_section_parameters(inputs, selected_ranges, overrides):
+    """Apply changes to all selected ranges on a single isolated project copy."""
+    result = deepcopy(inputs)
+    for selection in selected_ranges:
+        _edit_current_sections(result, **selection, overrides=overrides)
+    return result
+
+
+def _edit_current_sections(result, *, route_id, asset_id, station_start, station_end, overrides):
     network, targets, start, end = _targets(result, route_id, asset_id, station_start, station_end)
     explicit = _field_paths(overrides)[0]
     report = {"valid": True, "field_changes": [], "warnings": [], "affected_parts": [],
@@ -772,9 +810,8 @@ def edit_current_section_parameters(inputs, *, route_id, asset_id, station_start
         prior = original.get("section_scheme_binding") or {}
         scheme = prior.get("scheme_snapshot")
         if scheme:
-            result, adopted = _apply(result, route_id=route_id, asset_id=asset_id, scheme=scheme,
+            _, adopted = _apply_to_working_copy(result, route_id=route_id, asset_id=asset_id, scheme=scheme,
                 station_start=left, station_end=right, overrides=explicit, saved_binding=prior)
-            network = next(row for row in result["networks"] if _route(row) == _route(network))
             for key in ("field_changes", "warnings", "affected_parts", "pending_terrain_requirements"):
                 report[key].extend(adopted[key])
             continue
@@ -791,7 +828,7 @@ def edit_current_section_parameters(inputs, *, route_id, asset_id, station_start
             if not _same(value, after):
                 report["field_changes"].append({"station_start": left, "station_end": right,
                     "field": path, "before": value, "after": deepcopy(after)})
-    return result, report
+    return report
 
 
 def validate_section_scheme_bindings(inputs, raise_on_error=False):
@@ -822,7 +859,7 @@ def validate_section_scheme_bindings(inputs, raise_on_error=False):
             if not re.fullmatch(r"[0-9a-fA-F]{64}", str(record.get("source_sha256", ""))):
                 raise ValueError("方案原图来源摘要无效")
             _, targets, start, end = _targets(inputs, record["route_id"], record["asset_id"],
-                                             record["station_start"], record["station_end"])
+                                             record["station_start"], record["station_end"], include_disabled=True)
             for asset in targets:
                 actual = asset.get("section_scheme_binding") or {}
                 if actual.get("binding_sha256") != _record_hash(actual):
@@ -833,13 +870,19 @@ def validate_section_scheme_bindings(inputs, raise_on_error=False):
                     raise ValueError("实际计算区段未按已采用方案的边界拆分")
                 if record.get("source_identity") != asset.get("source_identity"):
                     raise ValueError("工程对象来源变化，须先重放并核对断面方案")
-                _check_constraints(asset, scheme)
+                deferred = asset.get("calculation_deferred") or {}
+                missing = (missing_scheme_parameters(asset, scheme)
+                           if deferred.get("code") == "missing_construction" else [])
+                if not missing:
+                    _check_constraints(asset, scheme)
                 if asset.get("section_scheme_terrain_variants", {}) != scheme.get("terrain_variants", {}):
                     raise ValueError("实际区段自动地形构造与已采用方案不一致")
                 if asset.get("section_scheme_selectors", []) != scheme.get("selectors", []):
                     raise ValueError("实际区段地形适用条件与已采用方案不一致")
                 expected = {**record.get("resolved_fields", scheme.get("fields", {})), **record.get("overrides", {})}
                 for path, target in expected.items():
+                    if path in missing:
+                        continue
                     current = _get(asset, path)
                     if _same(current, target):
                         continue

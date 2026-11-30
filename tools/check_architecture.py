@@ -24,6 +24,8 @@ PURE_FRONTEND_MODULES = frozenset({
     "app_渠系计算前端.batch.calculation_service",
     "app_渠系计算前端.batch.schema",
     "app_渠系计算前端.batch.engines",
+    "app_渠系计算前端.earthwork.project_state",
+    "app_渠系计算前端.earthwork.project_resources",
     "app_渠系计算前端.increase_input_helper",
     "app_渠系计算前端.project_codec",
     "app_渠系计算前端.project_session",

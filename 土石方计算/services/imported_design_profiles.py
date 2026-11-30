@@ -208,13 +208,11 @@ def apply_asset_profile(target, clipped, provenance, *, axis_source="user_input_
 
 def apply_trenchless_route_profile(target, profile, provenance):
     target["trenchless_route_profile"] = profile
-    original = target.setdefault("original_asset_snapshot", {})
-    original.update(design_profile=profile, axis_source="user_input_real_elevation",
-                    profile_import_mapping=deepcopy(provenance))
-    original.setdefault("construction", {}).update(burial_mode="actual_axis", axis_confirmed=True)
+    target["profile_import_mapping"] = deepcopy(provenance)
     if provenance.get("path"):
         target["profile_source_file"] = deepcopy(provenance)
-        original["profile_source_file"] = deepcopy(provenance)
+    else:
+        target.pop("profile_source_file", None)
 
 
 def bind_imported_route_profile(inputs, selected_network, selected_asset, profile, *,

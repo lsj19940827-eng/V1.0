@@ -19,7 +19,7 @@ _SCOPE = _RangeScopePolicy(
     AUTOMATIC_TERRAIN_GAP_POLICY, AUTOMATIC_TERRAIN_GAP_CODE,
     AUTOMATIC_TERRAIN_GAP_FIELD, "automatic_terrain_gap_origin",
     "automatic_terrain_gap_inactive_drawings", "地形缺测区段", "surveyed",
-    "unmeasured", "地形缺测", terrain_gaps=True,
+    "unmeasured", "地形缺测", terrain_gaps=True, classified_ranges=True,
 )
 _ASSET_ALIASES = (
     "asset_id", "source_asset_id", "parent_asset_id", "source_original_asset_id",
@@ -99,10 +99,13 @@ def terrain_gap_section_record(row, asset_id, station, side="right"):
     from ..io.concise_quantities import station_label
     start = station_label(row["station_start"])
     end = station_label(row["station_end"])
+    review = row.get("review_section") or {}
     return {
         "section_id": f"skipped-{asset_id}-{float(station).hex()}-{side}",
         "asset_id": asset_id, "station": float(station), "side": side, "view_only": True,
         "skipped": True, "skip_code": AUTOMATIC_TERRAIN_GAP_CODE,
         "excluded_range": deepcopy(row), "roles": {},
-        "message": f"地形缺测区段 {start}～{end}，长度 {row['length_m']:.3f} m，已跳过。",
+        "review_section": deepcopy(review) if review and station == review["station"]
+                          and side == review.get("side", "right") else None,
+        "message": f"地形缺测区段 {start}～{end}，长度 {row['length_m']:.3f} m · {row.get('reason') or '原地形缺测'}",
     }

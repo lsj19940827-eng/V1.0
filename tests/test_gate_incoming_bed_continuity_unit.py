@@ -79,6 +79,32 @@ def test_zero_gate_loss_still_has_nonzero_channel_approach_loss():
     assert gate.gate_downstream_water_level == pytest.approx(99.9)
 
 
+def test_diversion_gate_listed_in_downstream_flow_uses_the_incoming_section():
+    gate = _gate("分水闸", 100, section="2")
+    gate.structure_type = StructureType.DIVERSION_GATE
+    gate.flow = 1.0
+    _, calculated, _ = _calculate([
+        _channel("闸前暗涵", 0, section="1", flow=2.0), gate,
+        _channel("闸后渠道", 200, section="2", flow=1.0),
+    ])
+
+    assert calculated.flow_section == "2"
+    assert calculated.flow == 1.0
+    assert calculated.head_loss_friction == pytest.approx(0.1)
+    assert calculated.friction_calc_details["reference_flow_section"] == "1"
+
+
+def test_diversion_gate_with_inconsistent_flow_still_requires_approach_geometry():
+    gate = _gate("流量不明的分水闸", 100, section="2")
+    gate.structure_type = StructureType.DIVERSION_GATE
+    gate.flow = 0.5
+    with pytest.raises(ValueError, match="闸前流量段缺少"):
+        _calculate([
+            _channel("闸前渠道", 0, section="1", flow=2.0), gate,
+            _channel("闸后渠道", 200, section="2", flow=1.0),
+        ])
+
+
 def test_multiple_gates_inherit_hydraulic_approach_from_same_flow_channel():
     nodes = _calculate([
         _channel("参考渠", 0), _gate("闸一", 100), _gate("闸二", 150, loss=0.025),

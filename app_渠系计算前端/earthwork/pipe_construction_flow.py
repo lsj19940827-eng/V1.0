@@ -2,18 +2,57 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtWidgets import QPushButton, QTabBar, QVBoxLayout, QWidget
 
 from 土石方计算.services.section_scheme_bindings import format_station
 from 土石方计算.services.workbench_automatic_ranges import restore_workbench_automatic_ranges
 
 from .section_preparation import _display_routes, asset_root, building_display_name, flow_section_label, route_identity
+from .object_workspace_header import ObjectWorkspaceHeader
 from .pipe_construction_objects import construction_objects, profile_source_groups, source_scope_asset, source_scope_key
 from .pipe_profile_mapping import profile_key, profile_objects
 
 
 class PipeConstructionFlowMixin:
+    def _build_pipe_overview(self):
+        from .pipe_overview import PipeOverview
+        self.pipe_overview = PipeOverview()
+        self.pipe_overview.object_requested.connect(lambda key: self._guard(lambda: self._show_pipe_segments(*key)))
+        self.pipe_overview.batch_requested.connect(lambda keys: self._guard(
+            lambda: self._run_workspace_action(lambda: self._open_pipe_batch(keys))))
+        return self.pipe_overview
+
+    def _refresh_pipe_overview(self, readiness):
+        draft_members = set()
+        if readiness.has_draft:
+            drawing_members = set(self._section_drafts)
+            drawing = self._section_workspace
+            if drawing is not None and drawing.has_pending_draft():
+                drawing_members.add((drawing.selected_route_id(), drawing.selected_asset_id()))
+            saved = (self._pending_workspace_state or {}).get("editor", {})
+            if saved.get("pending_draft"):
+                drawing_members.add((saved.get("route_id"), saved.get("group_id")))
+            for key in drawing_members:
+                if entry := self._pipe_entry(*key):
+                    _, owner, asset = entry
+                    draft_members.add((route_identity(owner), asset_root(asset)))
+            draft_members.update(self.pipe_general.unapplied_member_keys())
+            draft_members.update(self.pipe_segments.unapplied_member_keys())
+            for draft in self.pipe_profile_editor.export_drafts():
+                entry = self._pipe_source_entry(*draft.get("member", draft["key"]))
+                if entry:
+                    scope, owner, asset = entry
+                    targets = [(owner, asset)] if draft.get("exact") else self._pipe_rows[scope]
+                    draft_members.update((route_identity(owner), asset_root(asset)) for owner, asset in targets)
+        self.pipe_overview.set_context(self._pipe_inputs, self._pipe_construction_groups, readiness, draft_members)
+
+    def _open_pipe_batch(self, keys):
+        from .pipe_batch_parameters import PipeBatchParametersDialog
+        dialog = PipeBatchParametersDialog(self._pipe_inputs, self, selected_keys=keys)
+        if dialog.exec() and dialog.updated_inputs is not None:
+            self._apply_pipe_changes(dialog.updated_inputs)
+
     def _build_pipe_construction(self):
         from .pipe_general_section import PipeGeneralSectionWidget
         from .pipe_profile_sources import PipeProfileSourcesWidget
@@ -33,58 +72,34 @@ class PipeConstructionFlowMixin:
         self._pipe_general_context = None
         self._pipe_special_key = None
         self._pipe_special_context = None
+        self._pipe_tab_target = None
+        self._pipe_whole_object = False
         self.pipe_page = QWidget()
         self.pipe_page.setObjectName("pipeConstructionPage")
         workspace = QVBoxLayout(self.pipe_page)
         workspace.setContentsMargins(12, 9, 9, 6)
         workspace.setSpacing(6)
-        self.pipe_title = QLabel()
-        self.pipe_title.setTextFormat(Qt.PlainText)
-        self.pipe_title.setStyleSheet("font-size:20px;font-weight:600;color:#18212E")
-        workspace.addWidget(self.pipe_title)
-        self.pipe_span = QLabel()
-        self.pipe_span.setTextFormat(Qt.PlainText)
-        self.pipe_span.setStyleSheet("color:#596578")
-        workspace.addWidget(self.pipe_span)
         self.pipe_segments = PipeSpecialSegmentsWidget(before_commit=self._pipe_special_edit_ready)
         self.pipe_general = PipeGeneralSectionWidget()
         self.pipe_general.inputs_applied.connect(self._apply_pipe_changes)
         self.pipe_general.draft_changed.connect(self._workspace_draft_changed)
         self.pipe_general.conflicting_draft_requested.connect(
             lambda scope: self._guard(lambda: self._open_pipe_general_draft(*scope)))
-        self.pipe_general_scroll = QScrollArea()
-        self.pipe_general_scroll.setFrameShape(QScrollArea.NoFrame)
-        self.pipe_general_scroll.setWidgetResizable(True)
-        self.pipe_general_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.pipe_general_scroll.setWidget(self.pipe_general)
-        workspace.addWidget(self.pipe_general_scroll, 1)
+        workspace.addWidget(self.pipe_general, 1)
 
         self.pipe_special_page = QWidget()
         self.pipe_special_page.setObjectName("pipeSpecialWorkspace")
         special_workspace = QVBoxLayout(self.pipe_special_page)
         special_workspace.setContentsMargins(12, 9, 9, 6)
         special_workspace.setSpacing(6)
-        self.pipe_special_title = QLabel()
-        self.pipe_special_title.setTextFormat(Qt.PlainText)
-        self.pipe_special_title.setStyleSheet("font-size:20px;font-weight:600;color:#18212E")
-        special_workspace.addWidget(self.pipe_special_title)
-        self.pipe_special_span = QLabel()
-        self.pipe_special_span.setTextFormat(Qt.PlainText)
-        self.pipe_special_span.setStyleSheet("color:#596578")
-        special_workspace.addWidget(self.pipe_special_span)
         self.pipe_segments.inputs_applied.connect(self._apply_pipe_changes)
         self.pipe_segments.draft_changed.connect(self._workspace_draft_changed)
-        self.pipe_segments.source_requested.connect(lambda r, a: self._guard(lambda: self._show_pipe_source(r, a, exact=False)))
         special_workspace.addWidget(self.pipe_segments, 1)
         self.pipe_profile_page = QWidget()
         self.pipe_profile_page.setObjectName("pipeProfileWorkspace")
         profile_workspace = QVBoxLayout(self.pipe_profile_page)
         profile_workspace.setContentsMargins(12, 9, 9, 6)
         profile_workspace.setSpacing(6)
-        self.pipe_profile_title = QLabel()
-        self.pipe_profile_title.setTextFormat(Qt.PlainText)
-        self.pipe_profile_title.setStyleSheet("font-size:20px;font-weight:600;color:#18212E")
-        profile_workspace.addWidget(self.pipe_profile_title)
         self.pipe_profile_editor = PipeProfileSourcesWidget()
         self.pipe_profile_editor.inputs_applied.connect(lambda inputs, key: self._guard(
             lambda: self._on_pipe_profile_applied(inputs, key), notice="设计纵断面"))
@@ -96,8 +111,83 @@ class PipeConstructionFlowMixin:
         self.section_views.addWidget(self.pipe_page)
         self.section_views.addWidget(self.pipe_special_page)
         self.section_views.addWidget(self.pipe_profile_page)
+        self.pipe_tabs = QTabBar()
+        self.pipe_tabs.setAccessibleName("管道断面与施工")
+        self.pipe_tabs.setExpanding(False)
+        for label in ("纵断面来源", "一般施工段", "特殊施工段"):
+            self.pipe_tabs.addTab(label)
+        self.pipe_tabs.hide()
+        self.pipe_header = ObjectWorkspaceHeader()
+        self.pipe_title = self.pipe_header.title
+        self.pipe_span = self.pipe_header.meta
+        self.pipe_special_span = self.pipe_span
+        self.pipe_batch_button = QPushButton("批量设参")
+        self.pipe_batch_button.clicked.connect(self._edit_visible_pipe_batch)
+        self.pipe_header.actions.addWidget(self.pipe_batch_button)
+        self.pipe_header.hide()
+        self.section_page.layout().insertWidget(0, self.pipe_header)
+        self.section_page.layout().insertWidget(1, self.pipe_tabs)
+        self.pipe_tabs.currentChanged.connect(self._switch_pipe_tab)
+        self.section_views.currentChanged.connect(self._sync_pipe_tabs)
         self.route_profile_page = RouteDesignProfilePage()
         self.section_views.addWidget(self.route_profile_page)
+        self.route_profile_page.source_selected.connect(self._change_route_source_member)
+
+    def _sync_pipe_tabs(self, *_):
+        pages = (self.pipe_profile_page, self.pipe_page, self.pipe_special_page)
+        page = self.section_views.currentWidget()
+        self.pipe_header.setVisible(page in pages)
+        self.pipe_tabs.setVisible(page in pages)
+        if page in pages:
+            target = self._pipe_tab_target or self._workbench_object
+            with QSignalBlocker(self.pipe_tabs):
+                self.pipe_tabs.setTabEnabled(0, bool(target and self._pipe_source_entry(*target)))
+                for index in (1, 2):
+                    self.pipe_tabs.setTabEnabled(index, bool(target and self._pipe_entry(*target)))
+                self.pipe_tabs.setCurrentIndex(pages.index(page))
+
+    def _edit_visible_pipe_batch(self):
+        target = self._pipe_tab_target
+        entry = self._pipe_entry(*target) if target else None
+        if entry:
+            scope, owner, part = entry
+            keys = self._pipe_member_ids(scope) if self._pipe_whole_object else [(route_identity(owner), asset_root(part))]
+            self._guard(lambda: self._run_workspace_action(lambda: self._open_pipe_batch(keys)))
+
+    def _set_pipe_header(self, members, *, exact=False):
+        from .pipe_profile_sources import profile_source_badge
+        owner, asset = members[0]
+        route = _display_routes(self._pipe_inputs, self._source_channel_name).get(route_identity(owner), ("", ""))[1]
+        flows = list(dict.fromkeys(flow_section_label(item.get("flow_section")) for _, item in members))
+        sources = {profile_source_badge(item) for _, item in members}
+        name, span, length = self._pipe_scope_labels(members, exact=exact)
+        self.pipe_title.setText(name)
+        self.pipe_span.setText(" · ".join(filter(None, (route, "、".join(filter(None, flows)), span, length))))
+        source_label = sources.pop() if len(sources) == 1 else "分段纵断面"
+        self.pipe_header.set_status(source_label, "warning" if "待补" in source_label else "chip")
+        self.pipe_batch_button.setVisible(bool(self._pipe_entry(*profile_key(owner, asset))))
+
+    def _switch_pipe_tab(self, index):
+        target = self._pipe_tab_target
+        if target:
+            action = (self._show_pipe_source, self._show_pipe_segments, self._show_pipe_specials)[index]
+            self._guard(lambda: action(*target, whole=self._pipe_whole_object))
+        self._sync_pipe_tabs()
+
+    def _profile_target_for_bore(self, row):
+        candidates, matching = [], []
+        displayed_routes = _display_routes(self._pipe_inputs, self._source_channel_name)
+        for key, members in self._pipe_rows.items():
+            if not any(route_identity(owner) == row.route_id or
+                       displayed_routes.get(route_identity(owner), (None,))[0] == row.route_group for owner, _ in members):
+                continue
+            extent = source_scope_asset(members, self._pipe_inputs)
+            left, right = extent["station_start"], extent["station_end"]
+            if left is not None and right is not None and row.start is not None and left <= row.start <= right:
+                matching.append(key)
+            candidates.append(key)
+        choices = matching or candidates
+        return choices[0] if len(choices) == 1 else None
 
     def _refresh_pipe_objects(self):
         from .route_design_profile import channel_profile_groups
@@ -141,7 +231,7 @@ class PipeConstructionFlowMixin:
             self._pipe_profile_member = None
         elif page is self.route_profile_page:
             if scope := self._channel_profile_groups.get(self._channel_profile_key):
-                self.route_profile_page.set_context(scope, terrain=self._tin)
+                self._bind_route_profile(scope)
                 return
             self._channel_profile_key = None
         elif page is self.pipe_page:
@@ -172,9 +262,12 @@ class PipeConstructionFlowMixin:
         _, _, asset = entry
         return selection[1] == asset["asset_id"] and bool(asset.get("parent_asset_id"))
 
-    def _show_pipe_segments(self, route_id, identifier, *, add=False):
+    def _show_pipe_object(self, scope):
+        return self._show_pipe_segments(*scope, whole=True)
+
+    def _show_pipe_segments(self, route_id, identifier, *, add=False, whole=False):
         if add:
-            return self._show_pipe_specials(route_id, identifier, add=True)
+            return self._show_pipe_specials(route_id, identifier, add=True, whole=whole)
         selection = route_id, identifier
         entry = self._pipe_entry(*selection)
         if not entry:
@@ -182,28 +275,28 @@ class PipeConstructionFlowMixin:
         if not self._finish_pipe_navigation():
             return False
         self._navigate_workflow(1, prepare=False)
+        self._pipe_whole_object = whole
         self._bind_pipe_section(self._pipe_inputs, selection, entry)
+        self._pipe_tab_target = selection
         self.section_views.setCurrentWidget(self.pipe_page)
+        self._sync_pipe_tabs()
         self._sync_workbench_navigation()
         return True
 
     def _pipe_special_labels(self, key):
-        return self._pipe_scope_labels(self._pipe_construction_groups[key])
+        return self._pipe_scope_labels(self._pipe_construction_groups[key])[:2]
 
-    def _pipe_profile_labels(self, key):
-        return self._pipe_scope_labels(self._pipe_rows[key])
-
-    @staticmethod
-    def _pipe_scope_labels(members):
+    def _pipe_scope_labels(self, members, *, exact=False):
         owner = members[0][0]
-        asset = source_scope_asset(members)
+        asset = source_scope_asset(members, None if exact else self._pipe_inputs)
         start, end = asset["station_start"], asset["station_end"]
         prefix = owner.get("station_prefix") or "K"
         span = (f"{format_station(start, prefix)} ～ {format_station(end, prefix)}"
                 if start is not None and end is not None else "")
-        return building_display_name(asset), span
+        length = f"区间长 {end-start:g} m" if start is not None and end is not None else ""
+        return building_display_name(asset), span, length
 
-    def _show_pipe_specials(self, route_id, identifier, *, add=False):
+    def _show_pipe_specials(self, route_id, identifier, *, add=False, whole=False):
         entry = self._pipe_entry(route_id, identifier)
         if not entry:
             raise ValueError("请从工程对象列表选择管线的特殊施工段。")
@@ -211,9 +304,12 @@ class PipeConstructionFlowMixin:
         if not self._finish_pipe_navigation():
             return False
         self._navigate_workflow(1, prepare=False)
+        self._pipe_whole_object = whole
         self._bind_pipe_specials(self._pipe_inputs, key)
+        self._pipe_tab_target = route_id, identifier
         self._select_pipe_table_row(profile_key(owner, asset))
         self.section_views.setCurrentWidget(self.pipe_special_page)
+        self._sync_pipe_tabs()
         self._sync_workbench_navigation()
         if add:
             self.pipe_segments.open_add()
@@ -221,10 +317,7 @@ class PipeConstructionFlowMixin:
 
     def _bind_pipe_specials(self, inputs, key):
         self._pipe_special_key = self._workbench_object = key
-        name, span = self._pipe_special_labels(key)
-        self.pipe_special_title.setText(name)
-        self.pipe_special_span.setText(span)
-        self.pipe_special_span.setVisible(bool(span))
+        self._set_pipe_header(self._pipe_construction_groups[key])
         if self._pipe_special_context != key and self.pipe_segments.set_context(
                 inputs, *key, member_identities=self._pipe_member_ids(key), route_level=True):
             self._pipe_special_context = key
@@ -233,24 +326,27 @@ class PipeConstructionFlowMixin:
         self._pipe_key, owner, asset = entry
         member = route_identity(owner), asset_root(asset)
         preferred = selection[1] if selection[1] != member[1] else None
+        if self._pipe_whole_object:
+            self._workbench_object = self._pipe_key
+            self._set_pipe_header(self._pipe_construction_groups[self._pipe_key])
+            self._select_pipe_table_row(profile_key(owner, asset))
+            self._set_pipe_general_context(inputs, self._pipe_member_ids(self._pipe_key))
+            return
         self._workbench_object = (member[0], asset["asset_id"]) if preferred else member
         self._select_pipe_table_row(profile_key(owner, asset))
-        self.pipe_title.setText(building_display_name(asset))
-        start, end = asset.get("station_start"), asset.get("station_end")
-        prefix = owner.get("station_prefix") or "K"
-        span = (" ～ ".join(format_station(value, prefix) for value in (start, end))
-                if start is not None and end is not None else "")
-        flow = flow_section_label(asset.get("flow_section")) if asset.get("kind") == "siphon" else ""
-        self.pipe_span.setText(" · ".join(filter(None, (flow, span))))
-        self.pipe_span.setVisible(bool(self.pipe_span.text()))
+        self._set_pipe_header([(owner, asset)], exact=True)
         self._set_pipe_general_context(inputs, (member,), preferred)
 
     def _bind_pipe_profile(self, inputs, source, *, exact):
+        if self.pipe_profile_editor.property("routeProfileSourceBar"):
+            self.pipe_profile_editor.setProperty("routeProfileSourceBar", False)
+            self.pipe_profile_page.layout().addWidget(self.pipe_profile_editor, 1)
+            self.pipe_profile_editor.show()
         scope, owner, asset = source
         self._pipe_profile_member = self._workbench_object = profile_key(owner, asset) if exact else scope
         self._pipe_exact_profile = exact
-        name, _ = self._pipe_profile_labels(scope)
-        self.pipe_profile_title.setText(f"{name} · 设计纵断面")
+        members = [(owner, asset)] if exact else self._pipe_rows[scope]
+        self._set_pipe_header(members, exact=exact)
         self.pipe_profile_editor.set_context(
             inputs, selected=self._pipe_profile_member, terrain=self._tin, exact=exact)
 
@@ -262,7 +358,33 @@ class PipeConstructionFlowMixin:
                 and (source := self._pipe_source_entry(*self._pipe_profile_member))):
             self._bind_pipe_profile(self._pipe_inputs, source, exact=self._pipe_exact_profile)
         elif page is self.route_profile_page and (scope := self._channel_profile_groups.get(self._channel_profile_key)):
-            self.route_profile_page.set_context(scope, terrain=self._tin)
+            self._bind_route_profile(scope)
+
+    def _bind_route_profile(self, group, selected=None):
+        self.route_profile_page.set_context(group, terrain=self._tin)
+        choices = {}
+        for owner, part in group.members:
+            key = profile_key(owner, part)
+            if not self._pipe_source_entry(*key):
+                continue
+            start, end = part["station_start"], part["station_end"]
+            prefix = group.station_prefix
+            choices[key] = f"{building_display_name(part)}　{format_station(start, prefix)} ～ {format_station(end, prefix)}"
+        selected = selected or self._pipe_profile_member
+        selected = selected if selected in choices else next(iter(choices), None)
+        self.route_profile_page.mount_source_editor(self.pipe_profile_editor, choices.items(), selected)
+        if selected:
+            self._pipe_exact_profile = True
+            self._pipe_profile_member = selected
+            self.pipe_profile_editor.set_context(self._pipe_inputs, selected=selected, terrain=self._tin, exact=True)
+
+    def _change_route_source_member(self, selected):
+        if not selected or selected == self._pipe_profile_member:
+            return
+        proceed = self._require_applied_workspace()
+        group = self._channel_profile_groups.get(self._channel_profile_key)
+        if group:
+            self._bind_route_profile(group, selected=tuple(selected) if proceed else self._pipe_profile_member)
 
     def _pipe_member_ids(self, key):
         return tuple(dict.fromkeys((route_identity(owner), asset_root(asset))
@@ -279,9 +401,11 @@ class PipeConstructionFlowMixin:
         if not self._show_pipe_segments(*member):
             return False
         self._set_pipe_general_context(self._pipe_inputs, scopes)
-        self.pipe_general.error.setText("请保存或取消当前一般段参数后继续。")
-        self.pipe_general.error.show()
-        self.pipe_general_scroll.ensureWidgetVisible(self.pipe_general.error)
+        self.pipe_general.select_unapplied_group(member, scopes)
+        if self.pipe_general.error.isHidden():
+            self.pipe_general.error.setText("请应用或放弃一般施工段的修改后继续。")
+            self.pipe_general.error.show()
+        self.pipe_general.parameter_scroll.ensureWidgetVisible(self.pipe_general.error)
         return True
 
     def _pipe_special_edit_ready(self):
@@ -300,24 +424,27 @@ class PipeConstructionFlowMixin:
         pending = self.pipe_segments.first_unapplied_edit()
         if pending and self._pipe_entry(*pending):
             self._show_pipe_specials(*pending)
-            self.pipe_segments.error.setText("请保存本段，或取消这次编辑后继续算量。")
+            self.pipe_segments.error.setText("请应用或放弃本段修改后继续算量。")
             self.pipe_segments.error.show()
             self.pipe_segments.scroll.ensureWidgetVisible(self.pipe_segments.error)
             return False
         return True
 
-    def _show_pipe_source(self, route_id, identifier, *, exact=None):
+    def _show_pipe_source(self, route_id, identifier, *, exact=None, whole=False):
         source = self._pipe_source_entry(route_id, identifier)
         if not source:
             raise ValueError("当前管线的来源区段已变化，请重新选择对象。")
         if exact is None:
-            exact = self._is_exact_pipe_source_member((route_id, identifier))
+            exact = not whole and self._is_exact_pipe_source_member((route_id, identifier))
         if not self._finish_pipe_navigation():
             return False
         self._navigate_workflow(1, prepare=False)
+        self._pipe_whole_object = whole
         self._bind_pipe_profile(self._pipe_inputs, source, exact=exact)
+        self._pipe_tab_target = route_id, identifier
         self._select_pipe_table_row(self._pipe_profile_member)
         self.section_views.setCurrentWidget(self.pipe_profile_page)
+        self._sync_pipe_tabs()
         self._sync_workbench_navigation()
         if not self._restoring and not self.runner.isRunning():
             self._restore_map_tin()
@@ -333,7 +460,7 @@ class PipeConstructionFlowMixin:
         self._navigate_workflow(1, prepare=False)
         self._channel_profile_key = key
         self._workbench_object = None
-        self.route_profile_page.set_context(scope, terrain=self._tin)
+        self._bind_route_profile(scope)
         self.section_views.setCurrentWidget(self.route_profile_page)
         self._sync_workbench_navigation()
         if not self._restoring and not self.runner.isRunning():
@@ -406,7 +533,12 @@ class PipeConstructionFlowMixin:
                 cancelled=lambda:token.is_cancelled)
             return tin, result, report
 
+        def finish_progress():
+            self.pipe_profile_editor.set_cover_progress(())
+            self.pipe_segments.set_cover_generation(())
+
         def accept(outcome):
+            finish_progress()
             if project != self.project_id or revision != self._input_revision:
                 return
             tin, prepared, report = outcome
@@ -414,15 +546,26 @@ class PipeConstructionFlowMixin:
             completed = {(row["route_id"], row["asset_id"]) for row in report["completed"]}
             if completed:
                 self._accept_tin(tin)
-                for key, (owner, part) in profile_objects(source).items():
-                    if key in parts_by_key and (route_identity(owner), key[1]) in completed:
-                        part.clear()
-                        part.update(parts_by_key[key][1])
-                self._apply_pipe_changes(source)
+                refreshed = []
+                for owner in source["networks"]:
+                    assets = []
+                    for part in owner.get("assets", ()):
+                        key = profile_key(owner, part)
+                        if key in parts_by_key and (route_identity(owner), key[1]) in completed:
+                            part = parts_by_key[key][1]
+                        assets.append(part)
+                    refreshed.append({**owner, "assets": assets})
+                self._apply_pipe_changes({**source, "networks": refreshed})
             if report["failures"]:
                 message = "；".join(row["message"] for row in report["failures"])
                 self.feedback.fail(message)
                 self._log(message)
 
+        self.pipe_profile_editor.set_cover_progress(profile_key(owner, part) for owner, part in entry)
+        self.pipe_segments.set_cover_generation((route_identity(owner), asset_root(part)) for owner, part in entry)
+        def failed(error):
+            finish_progress()
+            self._log(str(error))
         self._submit_task(work, title="管顶覆土纵断面", message="正在按当前地形生成管轴并计算实际长度。",
-                          on_success=accept, success_message="已生成管顶覆土纵断面。")
+                          on_success=accept, on_error=failed, on_cancelled=finish_progress,
+                          success_message="已生成管顶覆土纵断面。")

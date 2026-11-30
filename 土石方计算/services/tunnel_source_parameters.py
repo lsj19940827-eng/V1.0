@@ -1,8 +1,35 @@
 """Carry explicit water-profile tunnel construction data into the workbench."""
 from copy import deepcopy
+from unicodedata import normalize
+
+from 推求水面线.core.connection_channel import flow_section_key
+from 推求水面线.models.data_models import ProjectSettings
+from 推求水面线.shared.section_lining import (
+    lining_number, tunnel_lining_options, tunnel_lining_overrides_from_cache,
+    tunnel_secondary_lining_defaults,
+)
 
 
 TUNNEL_LINING_GEOMETRY_POLICY = "tunnel_source_t0_t_v1"
+LINING_FIELDS = {"base_thickness": "t0", "lining_thickness": "t"}
+CURVED_INVERT_TYPES = {"circular_tunnel", "horseshoe_tunnel"}
+
+
+def tunnel_lining_source_context(source_node, source_panel):
+    settings_data = source_panel.get("project_settings") or {}
+    settings = ProjectSettings.from_dict(settings_data)
+    level = settings.channel_level
+    if not settings_data.keys() & {"渠道级别", "channel_level"}:
+        level = (source_panel.get("ui_settings") or {}).get("channel_level") or level
+    flow = lining_number(source_node.get("flow"))
+    if not flow:
+        section = flow_section_key(source_node.get("flow_section"))
+        flows = settings.design_flows or [settings.design_flow]
+        if section.isdecimal() and 0 < int(section) <= len(flows):
+            flow = lining_number(flows[int(section) - 1])
+        elif len(flows) == 1:
+            flow = lining_number(flows[0])
+    return level, flow
 
 
 def uses_explicit_tunnel_base(inputs):
@@ -37,7 +64,7 @@ def apply_tunnel_lining_option(asset, rock_class):
     section = asset.setdefault("section", {})
     section["rock_class"] = rock_class
     paths = asset.setdefault("source_tunnel_parameter_paths", [])
-    for key, alias in (("base_thickness", "t0"), ("lining_thickness", "t")):
+    for key, alias in LINING_FIELDS.items():
         section[key] = deepcopy(options[rock_class][alias])
         path = "section." + key
         if path not in paths:
@@ -62,6 +89,15 @@ def refresh_tunnel_source_parameters(asset, previous_asset):
             if path in default_fields and path not in asset.get("source_tunnel_parameter_paths", []):
                 section.pop(key, None)
                 default_fields.remove(path)
+        prefilled = asset.pop("source_tunnel_lining_prefill_fields", [])
+        source_paths = asset.get("source_tunnel_parameter_paths", [])
+        for key in LINING_FIELDS:
+            path = "section." + key
+            if path in prefilled:
+                section.pop(key, None)
+                if path in source_paths:
+                    source_paths.remove(path)
+                asset.get("parameter_sources", {}).pop(path, None)
     if section.get("lining_thickness") is not None and section.get("base_thickness") is not None:
         return
     previous_section=previous_asset.get("section") or {}
@@ -95,7 +131,7 @@ def refresh_tunnel_source_parameters(asset, previous_asset):
 
 
 def inherit_tunnel_parameters(asset, source_node, source_panel):
-    """An unselected rock-class library supplies choices, never an adopted layer."""
+    """Copy source fields and expose the lining options for this design flow."""
     section = asset.setdefault("section", {})
     params = source_node.get("section_params") or {}
     raw_section = source_node.get("section") or {}
@@ -119,21 +155,63 @@ def inherit_tunnel_parameters(asset, source_node, source_panel):
                 paths.append(path)
                 sources[path] = "当前水面线隧洞已填参数 " + key
                 break
-    library = (source_panel.get("extra_caches") or {}).get("custom_rock_lining") or {}
-    options = {str(key): deepcopy(value) for key, value in library.items()
-               if isinstance(value, dict) and value.get("t0") is not None and value.get("t") is not None}
+    level, flow = tunnel_lining_source_context(source_node, source_panel)
+    defaults = tunnel_secondary_lining_defaults(level, flow)
+    curved_invert = asset.get("section_type") in CURVED_INVERT_TYPES
+    caches = source_panel.get("extra_caches") or {}
+    library = caches.get("custom_rock_lining") or {}
+    if defaults or caches.get("tunnel_lining_overrides_version") is not None:
+        overrides = tunnel_lining_overrides_from_cache(caches)
+        options = tunnel_lining_options(level, flow, overrides, curved_invert=curved_invert)
+        if not defaults:
+            options = {rock: options[rock] for rock in overrides}
+    else:
+        options = {str(key): deepcopy(value) for key, value in library.items()
+                   if isinstance(value, dict) and value.get("t0") is not None and value.get("t") is not None}
     asset["source_tunnel_parameters"] = True
     asset["source_tunnel_lining_options"] = options
-    selected = options.get(str(section.get("rock_class") or ""))
+    varies_by_rock = len(set(defaults.values())) > 1
+    if defaults:
+        asset["source_tunnel_lining_varies_by_rock"] = varies_by_rock
+    rock_class = str(section.get("rock_class") or "").strip()
+    if defaults:
+        rock_class = normalize("NFKC", rock_class).upper()
+    if defaults and curved_invert:
+        for key, other in (("base_thickness", "lining_thickness"), ("lining_thickness", "base_thickness")):
+            if section.get(key) is None and section.get(other) is not None:
+                section[key] = section[other]
+                path = "section." + key
+                paths.append(path)
+                sources[path] = "当前水面线隧洞等厚衬砌"
+    selected = options.get(rock_class)
     if selected:
-        for key, alias in (("base_thickness", "t0"), ("lining_thickness", "t")):
+        section["rock_class"] = rock_class
+        for key, alias in LINING_FIELDS.items():
             if section.get(key) is None:
                 section[key] = deepcopy(selected[alias])
                 path = "section." + key
                 paths.append(path)
-                sources[path] = "当前水面线围岩衬砌参数库 " + section["rock_class"] + "." + alias
-    asset["source_tunnel_lining_selection_required"] = bool(options and not selected
-        and (section.get("lining_thickness") is None or section.get("base_thickness") is None))
-    asset["source_tunnel_parameter_paths"] = paths
-    if selected:
+                sources[path] = "当前水面线围岩衬砌参数库 " + rock_class + "." + alias
         asset["tunnel_lining_selection_mode"] = "source_library"
+    elif defaults and not varies_by_rock:
+        shared = {alias: {values[alias] for values in options.values()} for alias in LINING_FIELDS.values()}
+        thickness = next(iter(shared["t"])) if len(shared["t"]) == 1 else next(iter(defaults.values()))
+        base = next(iter(shared["t0"])) if len(shared["t0"]) == 1 else thickness
+        prefill = {"t0": base, "t": thickness}
+        prefill.update({alias: section[key] for key, alias in LINING_FIELDS.items()
+                        if section.get(key) is not None})
+        asset["source_tunnel_lining_prefill"] = prefill
+        for key, alias in LINING_FIELDS.items():
+            if section.get(key) is None:
+                section[key] = prefill[alias]
+                path = "section." + key
+                paths.append(path)
+                sources[path] = "当前水面线无压隧洞衬砌默认值"
+                asset.setdefault("source_tunnel_lining_prefill_fields", []).append(path)
+        if asset.get("source_tunnel_lining_prefill_fields"):
+            asset["tunnel_lining_selection_mode"] = "source_default"
+    missing_lining = section.get("lining_thickness") is None
+    missing_base = section.get("base_thickness") is None
+    asset["source_tunnel_lining_selection_required"] = bool(
+        options and not selected and (missing_lining or (not defaults and missing_base)))
+    asset["source_tunnel_parameter_paths"] = paths

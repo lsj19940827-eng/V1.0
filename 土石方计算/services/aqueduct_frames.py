@@ -486,12 +486,31 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
         snapshot["foundations"] = foundation_records
     section["aqueduct_frame_layout"] = {**config, "generated_snapshot": snapshot}
     section["discrete_components"] = [*retained, *generated]
+    from .construction_defaults import refresh_aqueduct_component_note
+    refresh_aqueduct_component_note(result)
     # Remove stale generated specs; normal registration will recreate current ones.
     removed_ids = {member["component_id"] for member in asset.get("section", {}).get("discrete_components", [])
                    if _is_generated(member) and member.get("aqueduct_frame_layout_id") in {old_id, config["layout_id"]}}
     if "component_specs" in section:
         section["component_specs"] = [spec for spec in section["component_specs"] if spec.get("component_id") not in removed_ids]
     return result
+
+
+def frame_sources_changed(asset, *, alignment, terrain_basis=None):
+    """Compare the adopted layout's source identities without regenerating geometry."""
+    config = asset.get("section", {}).get("aqueduct_frame_layout")
+    if not config:
+        return False
+    basis = (config.get("generated_snapshot") or {}).get("source_basis") or {}
+    try:
+        current_layout, _ = _canonical_layout(asset, config)
+        return (basis.get("asset_range") != [asset.get("station_start"), asset.get("station_end")]
+                or basis.get("layout_sha256") != content_hash(current_layout)
+                or basis.get("profile_sha256") != content_hash(normalize_design_profile(asset))
+                or basis.get("alignment_sha256") != content_hash(_alignment(asset, alignment).to_dict())
+                or terrain_basis is not None and basis.get("terrain") != terrain_basis)
+    except (TypeError, ValueError, KeyError):
+        return True
 
 
 def validate_aqueduct_frame_generation(asset, tin, *, alignment=None):

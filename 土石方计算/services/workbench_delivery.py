@@ -12,6 +12,9 @@ import uuid
 from filesystem_paths import filesystem_path, resolved_path
 from .network_section_calculator import BACKFILL_VOLUME_KEYS
 
+TOPSOIL_QUANTITY_KEYS = ("topsoil_stripping_volume", "ordinary_excavation_volume",
+                         "topsoil_backfill_deduction_volume", "backfill_before_topsoil_volume")
+
 
 def delivery_directory(root, inputs, *, project_name=""):
     """Use a fresh directory so a repeated run preserves previous deliverables."""
@@ -192,6 +195,9 @@ def save_workbench_delivery(payload, directory, *, workbench_state=None,
             raise ValueError("工程保存后非开挖洞挖工程量回读不一致")
         if any(reopened_result.get(key) != payload.get(key) for key in BACKFILL_VOLUME_KEYS):
             raise ValueError("工程保存后周边回填分项工程量回读不一致")
+        if any(reopened_result.get(key) != payload.get(key)
+               for key in (*TOPSOIL_QUANTITY_KEYS, "topsoil_stripping_ranges")):
+            raise ValueError("工程保存后表土剥离区段或工程量回读不一致")
         if reopened_result.get(AUTOMATIC_TERRAIN_GAP_FIELD) != payload.get(AUTOMATIC_TERRAIN_GAP_FIELD):
             raise ValueError("工程保存后地形缺测区段回读不一致")
         if reopened_result.get(TUNNEL_EXPOSED_FIELD) != payload.get(TUNNEL_EXPOSED_FIELD):
@@ -230,7 +236,9 @@ def save_workbench_delivery(payload, directory, *, workbench_state=None,
                     "drawing_binding_validation":deepcopy(payload.get("drawing_binding_validation",{})),
                     "quantities": {key: payload.get(key) for key in ("excavation_volume", "backfill_volume", "embankment_volume", "total_fill_volume", "concrete_volume", "bedding_volume")},
                     "files": files}
-        manifest["quantities"].update({key:payload[key] for key in BACKFILL_VOLUME_KEYS if key in payload})
+        manifest["quantities"].update({key:payload[key] for key in (*BACKFILL_VOLUME_KEYS, *TOPSOIL_QUANTITY_KEYS) if key in payload})
+        if payload.get("topsoil_stripping_ranges"):
+            manifest["topsoil_stripping_ranges"] = deepcopy(payload["topsoil_stripping_ranges"])
         if drawing_failures:
             manifest["drawing_failures"] = drawing_failures
         if bore_columns:

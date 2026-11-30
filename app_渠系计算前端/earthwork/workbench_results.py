@@ -2,15 +2,17 @@
 from filesystem_paths import filesystem_path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout,
+    QAbstractItemView, QAbstractScrollArea, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
     QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton,
     QVBoxLayout, QWidget,
 )
 
 from .choice_display import ChoiceDisplay
+from .readiness_widgets import PreparationActions, ScopeSummary, STATUS_BADGE_ROLE, STATUS_ROLE, StatusPillDelegate
+from .theme import set_role
 from .section_preparation import (
     _display_routes, building_display_name, flow_section_label, pending_connection_entries, route_identity,
 )
@@ -72,7 +74,7 @@ class _QuantityTable(QTableWidget):
         if not self._minimum_widths:
             return
         spare = max(0, self.viewport().width() - sum(self._minimum_widths))
-        weights = (3, 3, 3, 2, 2, 2)
+        weights = (3, 3, 3) + (2,) * (len(self._minimum_widths) - 3)
         used = 0
         for column, (width, weight) in enumerate(zip(self._minimum_widths, weights)):
             extra = spare - used if column == len(weights) - 1 else spare * weight // sum(weights)
@@ -111,10 +113,13 @@ def _fill(table, rows, numeric_columns=()):
 def _confirmation_rows(readiness):
     rows = []
     ready_label = "资料齐备" if readiness.has_draft else "本次计量"
+    whole_pipes = {key for scope in readiness.snapshot.schedules
+                   if scope.field == "special_pipe_materials" and scope.whole_object for key in scope.members}
     for entry in readiness.rows:
         row = entry.row
         terrain = set(entry.terrain_spans)
         bores = set(entry.bore_spans)
+        whole_pipe_spans = {part.span for part in row.parts if (row.route_id, part.asset_id) in whole_pipes}
         for spans, status, label in (
             (entry.ready_spans, "ready", ready_label),
             (entry.pending_spans, "pending", "待更新设计" if readiness.design_stale else "待补"),
@@ -126,7 +131,12 @@ def _confirmation_rows(readiness):
                     detail = "待补地形"
                 elif status == "ready" and span in bores:
                     detail = f"{ready_label} · 非开挖"
+                elif status == "ready" and span in whole_pipe_spans:
+                    detail += " · 整管折算，悬空或地形缺测时该管暂缓"
+                if status == "pending" and span in dict(entry.schedule_reasons):
+                    detail += " · " + dict(entry.schedule_reasons)[span]
                 rows.append((row.route_name, row.name, span, detail, status))
+    rows.extend(("工程", "未归属的坡面支护", "—", reason, "pending") for reason in readiness.pending_support)
     return tuple(rows)
 
 
@@ -162,13 +172,6 @@ class WorkbenchResultsMixin:
 
         self.results_page = QWidget()
         self.results_page.setObjectName("workbenchResults")
-        self.results_page.setStyleSheet("""
-            QWidget#workbenchResults QPushButton[confirmationPrimary="true"] {
-                background:#3346A2;color:#FFFFFF;border-color:#3346A2;font-weight:600;}
-            QWidget#workbenchResults QPushButton[confirmationPrimary="true"]:hover {background:#27377E;}
-            QWidget#workbenchResults QPushButton[confirmationPrimary="true"]:disabled {
-                color:#79879A;background:#F7F8FB;border-color:#DDE3EB;}
-        """)
         page = QVBoxLayout(self.results_page)
         page.setContentsMargins(0, 0, 0, 0)
         title_row = QHBoxLayout()
@@ -189,7 +192,8 @@ class WorkbenchResultsMixin:
         preflight.setContentsMargins(0, 0, 0, 0)
         self.result_states.addWidget(self.result_preflight)
         confirmation_header = QHBoxLayout()
-        self.preflight_count = _label("", wrap=True)
+        self.preflight_count = ScopeSummary(confirmation=True)
+        self.preflight_count.filter_changed.connect(self._filter_confirmation)
         confirmation_header.addWidget(self.preflight_count, 1)
         self.results_source_button = QPushButton()
         self.results_source_button.setProperty("workspaceAction", True)
@@ -200,22 +204,29 @@ class WorkbenchResultsMixin:
         self.result_scope_button.clicked.connect(lambda: self._guard(self._open_section_scope, notice="计量范围"))
         confirmation_header.addWidget(self.result_scope_button)
         preflight.addLayout(confirmation_header)
+        self.partial_scope_note = _label("", wrap=True)
+        set_role(self.partial_scope_note, "warning")
+        preflight.addWidget(self.partial_scope_note)
         self.result_preflight_table = _table(("线路", "建筑物", "计量区段", "本次范围"), (1,))
         self.result_preflight_table.setAccessibleName("本次计量范围")
         self.result_preflight_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.result_preflight_table.setColumnWidth(0, 138)
-        preflight.addWidget(self.result_preflight_table, 3)
-        self.results_task_table = _table(("待补事项", "区段", "处理"), (0,))
-        self.results_task_table.setAccessibleName("待补事项")
-        self.results_task_table.setMinimumHeight(100)
-        preflight.addWidget(self.results_task_table, 2)
+        self.result_preflight_table.setItemDelegateForColumn(3, StatusPillDelegate(self.result_preflight_table))
+        preflight.addWidget(self.result_preflight_table, 1)
+        self.results_task_table = PreparationActions()
+        self.results_task_table.action_requested.connect(lambda task: self._guard(
+            lambda: self._open_section_task(task), notice="施工待补"))
+        preflight.addWidget(self.results_task_table)
         self.results_draft_button = QPushButton("处理未应用修改")
         self.results_draft_button.setProperty("workspaceAction", True)
         self.results_draft_button.clicked.connect(lambda: self._guard(
             lambda: self._open_workbench_readiness_action("draft")))
         preflight.addWidget(self.results_draft_button)
-        self.result_preflight_empty = QWidget()
+        self.result_preflight_empty = _label("读取设计资料后，即可核对线路、建筑物和本次计量范围。", wrap=True)
+        set_role(self.result_preflight_empty, "muted")
+        self.result_preflight_empty.setAlignment(Qt.AlignCenter)
         preflight.addWidget(self.result_preflight_empty, 1)
+        preflight.addStretch()
         self.results_progress_page = QWidget()
         running = QVBoxLayout(self.results_progress_page)
         running.addWidget(_label("正在计算本次计量范围。", wrap=True))
@@ -227,30 +238,42 @@ class WorkbenchResultsMixin:
         quantities_page = QWidget()
         quantities = QVBoxLayout(quantities_page)
         quantities.setContentsMargins(6, 7, 6, 6)
-        self.result_metrics = _label("", wrap=True)
-        self.result_metrics.setStyleSheet("font-weight:600;padding:8px;background:#EDF3F8;color:#17365D")
-        quantities.addWidget(self.result_metrics)
         self.result_metric_strip = QWidget()
         metric_strip = QHBoxLayout(self.result_metric_strip)
         metric_strip.setContentsMargins(0, 0, 0, 0)
         self.result_metric_values = {}
-        for key, label in (("excavation_volume", "开挖"), ("backfill_volume", "回填"), ("embankment_volume", "填筑")):
+        for key, label in (("total_excavation_volume", "总挖方（含洞挖）"), ("open_excavation_volume", "明挖土石方"),
+                           ("backfill_volume", "回填"), ("embankment_volume", "填筑")):
             tile = QFrame()
-            tile.setStyleSheet("QFrame {background:#EDF3F8;border-radius:5px;} QLabel {color:#17365D;}")
+            tile.setObjectName("quantityMetric")
+            tile.setStyleSheet("QFrame#quantityMetric {background:#F5F8FC;border:1px solid #DFE6ED;border-radius:6px;}")
             metric = QVBoxLayout(tile)
             metric.setContentsMargins(11, 6, 11, 6)
             metric.setSpacing(1)
-            metric.addWidget(_label(label))
+            metric.addWidget(_label(label + " (m³)"))
             value = self.result_metric_values[key] = _label()
-            value.setStyleSheet("font-size:20px;font-weight:600")
+            value.setStyleSheet("font-size:22px;font-weight:700;color:#203449;")
             metric.addWidget(value)
             metric_strip.addWidget(tile, 1)
         quantities.addWidget(self.result_metric_strip)
+        detail_row = QHBoxLayout()
+        self.result_metric_chips = {}
+        for key in ("topsoil_stripping_volume", "trenchless_excavation_volume", "all_concrete_volume"):
+            chip = self.result_metric_chips[key] = _label()
+            set_role(chip, "chip")
+            detail_row.addWidget(chip)
+        detail_row.addStretch(1)
+        self.result_basis = _label("", wrap=True)
+        set_role(self.result_basis, "subtitle")
+        self.result_basis.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        detail_row.addWidget(self.result_basis, 1)
+        quantities.addLayout(detail_row)
+        self.result_metrics = _label("", wrap=True)
+        set_role(self.result_metrics, "subtitle")
+        quantities.addWidget(self.result_metrics)
         self.summary = _label("尚无计算成果", wrap=True)
         self.summary.hide()  # The full status remains available to the workbench and process records.
         quantities.addWidget(self.summary)
-        self.result_basis = _label("", wrap=True)
-        quantities.addWidget(self.result_basis)
         self.result_quantity_heading = _label("分建筑物工程量", heading=True)
         quantities.addWidget(self.result_quantity_heading)
         self.result_quantity_table = _table(
@@ -264,15 +287,19 @@ class WorkbenchResultsMixin:
         self.result_issue_heading = _label("本次未计范围", heading=True)
         issue_header.addWidget(self.result_issue_heading, 1)
         self.result_locate_button = QPushButton("查看选中区段")
-        self.result_locate_button.clicked.connect(lambda: self._locate_result_issue(self.result_issue_table.currentRow()))
+        self.result_locate_button.clicked.connect(lambda: self._locate_result_issue(self._result_issue_index()))
         issue_header.addWidget(self.result_locate_button)
         quantities.addLayout(issue_header)
         self.result_issue_table = _table(("事项", "线路 / 建筑物", "范围（m）", "长度（m）"), (1,))
         self.result_issue_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.result_issue_table.setColumnWidth(0, 180)
+        self.result_issue_table.setItemDelegateForColumn(0, StatusPillDelegate(self.result_issue_table))
         self.result_issue_table.cellDoubleClicked.connect(lambda row, _column: self._locate_result_issue(row))
         self.result_issue_table.itemSelectionChanged.connect(self._refresh_issue_action)
         quantities.addWidget(self.result_issue_table, 2)
+        for table in (self.result_quantity_table, self.result_issue_table):
+            table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+            table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         detail_actions = QHBoxLayout()
         self.component_button = QPushButton("材料构件明细")
         self.component_button.clicked.connect(lambda: self._guard(self.show_component_quantities, notice="材料构件明细"))
@@ -282,9 +309,14 @@ class WorkbenchResultsMixin:
         detail_actions.addWidget(self.trenchless_button)
         detail_actions.addStretch()
         quantities.addLayout(detail_actions)
+        quantities.addStretch(0)
         self.result_tabs.addTab(quantities_page, "工程量")
 
         review_page = QWidget()
+        for key, offset in ((Qt.Key_Left, -1), (Qt.Key_Right, 1)):
+            shortcut = QShortcut(QKeySequence(key), review_page)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda delta=offset: self._step_review(delta))
         self.result_review_layout = QVBoxLayout(review_page)
         self.result_review_layout.setContentsMargins(6, 7, 6, 6)
         review_header = QHBoxLayout()
@@ -302,6 +334,13 @@ class WorkbenchResultsMixin:
         self.result_restore_review_button.hide()
         review_header.addWidget(self.result_restore_review_button)
         self.result_review_layout.addLayout(review_header)
+        self.review_excluded_picker = QComboBox()
+        self.review_excluded_picker.setPlaceholderText("定位缺测、悬空或隧洞露顶区段")
+        self.review_excluded_picker.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.review_excluded_picker.activated.connect(
+            lambda index: self._locate_result_issue(self.review_excluded_picker.itemData(index)))
+        self.review_excluded_picker.hide()
+        self.result_review_layout.addWidget(self.review_excluded_picker)
         self.result_tabs.addTab(review_page, "断面复核")
 
         self.result_files_page = QWidget()
@@ -310,13 +349,8 @@ class WorkbenchResultsMixin:
         self.result_file_status = _label("", wrap=True)
         files.addWidget(self.result_file_status)
         self.result_files_table = _table(("文件", "内容"), (0, 1))
-        files.addWidget(self.result_files_table, 1)
+        files.addWidget(self.result_files_table)
         file_actions = QHBoxLayout()
-        self.file_delivery_button = QPushButton()
-        self.export_button = self.file_delivery_button  # Handle used by desktop diagnostics.
-        self.file_delivery_button.clicked.connect(self._activate_delivery_action)
-        self._style_step_button(self.file_delivery_button, "#246BCE", "#1859B1")
-        file_actions.addWidget(self.file_delivery_button)
         self.retry_delivery_button = QPushButton("重新生成完整成果")
         self.retry_delivery_button.setToolTip("重新生成工程量表和图纸，保存到新目录。")
         self.retry_delivery_button.clicked.connect(lambda: self._guard(self.choose_export_all, notice="保存成果"))
@@ -324,6 +358,7 @@ class WorkbenchResultsMixin:
         file_actions.addWidget(self.retry_delivery_button)
         file_actions.addStretch()
         files.addLayout(file_actions)
+        files.addStretch(1)
         self.result_tabs.addTab(self.result_files_page, "成果文件")
 
         # Calculation settings and delivery settings have separate purposes.
@@ -361,31 +396,38 @@ class WorkbenchResultsMixin:
         self.drawing_settings_button = QPushButton("出图设置")
         self.drawing_settings_button.clicked.connect(lambda: self._guard(self.drawing_settings))
         saving.addWidget(self.drawing_settings_button)
+        self.save_copy_button = QPushButton("按当前设置另存")
+        self.save_copy_button.clicked.connect(lambda: self._guard(self.choose_export_all, notice="另存成果"))
+        saving.addWidget(self.save_copy_button)
         page.addWidget(self.result_save_controls)
 
         line = QFrame()
-        line.setFrameShape(QFrame.HLine)
+        line.setFixedHeight(1)
+        line.setStyleSheet("background:#E2E8F0;")
         page.addWidget(line)
         footer = QHBoxLayout()
         self.results_settings_note = _label("", wrap=True)
-        footer.addWidget(self.results_settings_note, 1)
+        set_role(self.results_settings_note, "chip")
+        footer.addWidget(self.results_settings_note)
         self.results_interval_button = QPushButton("计算设置")
         self.results_interval_button.clicked.connect(lambda: self._toggle_results_settings("calculation"))
         footer.addWidget(self.results_interval_button)
         self.results_delivery_settings_button = QPushButton("成果设置")
         self.results_delivery_settings_button.clicked.connect(lambda: self._toggle_results_settings("delivery"))
         footer.addWidget(self.results_delivery_settings_button)
-        self.calculate_button = QPushButton("开始算量")
-        self.calculate_button.clicked.connect(lambda: self._guard(self._start_from_confirmation, notice="算量准备"))
-        self._style_step_button(self.calculate_button, "#168267", "#106B54")
-        footer.addWidget(self.calculate_button)
-        self.open_delivery_button = QPushButton()
-        self.open_delivery_button.clicked.connect(self._activate_delivery_action)
-        footer.addWidget(self.open_delivery_button)
         self.records_toggle = QToolButton()
         self.records_toggle.setText("过程记录")
         self.records_toggle.setCheckable(True)
         footer.addWidget(self.records_toggle)
+        footer.addStretch(1)
+        self.calculate_button = QPushButton("开始算量")
+        self.calculate_button.clicked.connect(lambda: self._guard(self._start_from_confirmation, notice="算量准备"))
+        set_role(self.calculate_button, "success")
+        footer.addWidget(self.calculate_button)
+        self.open_delivery_button = self.file_delivery_button = self.export_button = QPushButton()
+        set_role(self.open_delivery_button, "primary")
+        self.open_delivery_button.clicked.connect(self._activate_delivery_action)
+        footer.addWidget(self.open_delivery_button)
         page.addLayout(footer)
         self.result_details = QWidget()
         records = QVBoxLayout(self.result_details)
@@ -429,6 +471,23 @@ class WorkbenchResultsMixin:
             return self._guard(self.open_delivery_directory)
         return self._guard(self.choose_export_all, notice="保存成果")
 
+    def _step_review(self, delta):
+        button = self.next if delta > 0 else self.previous
+        if button.isVisible() and button.isEnabled():
+            button.click()
+
+    def _sync_review_area_chips(self):
+        section = self._records[min(self.slider.value(), len(self._records) - 1)] if self._records else {}
+        areas = section.get("roles") or {}
+        visible = bool(areas) and self.view_combo.currentData() == "section"
+        for role, name in (("excavation", "开挖面积"), ("topsoil_stripping", "表土剥离"),
+                           ("backfill", "净回填"), ("embankment", "填筑")):
+            chip = self.review_area_chips[role]
+            chip.setVisible(visible)
+            if visible:
+                area = (areas.get(role) or {}).get("area", 0)
+                chip.setText(f"{name} {area:,.3f} m²")
+
     def _refresh_results_stage(self, *_, readiness=None):
         if not hasattr(self, "results_settings_note"):
             return
@@ -453,34 +512,34 @@ class WorkbenchResultsMixin:
         self.result_restore_review_button.setEnabled(not busy)
         if hasattr(self, "station_spin"):
             self.station_spin.setReadOnly(busy or self._viewing_historical_result())
-        files_tab = self.result_tabs.currentWidget() is self.result_files_page
         self.results_interval_button.setVisible(before)
-        self.results_delivery_settings_button.setVisible(before or (complete and files_tab))
+        self.results_delivery_settings_button.setVisible(before or complete)
         if not before:
             self.calculate_button.hide()
+            self.calculate_button.setEnabled(complete and not busy and readiness.can_calculate)
         self.sampling_controls.setVisible(before and self._result_setting_mode == "calculation")
         self.result_save_controls.setVisible(self.results_delivery_settings_button.isVisibleTo(self.results_page)
                                              and self._result_setting_mode == "delivery")
         saved = bool(complete and self.last_delivery_path and filesystem_path(self.last_delivery_path).is_dir())
         self._delivery_action_opens_directory = saved
+        self.save_copy_button.setVisible(saved and self._valid)
+        self.save_copy_button.setEnabled(not busy)
         can_manage_delivery = complete and (saved or self._valid)
         action_text = "保存全部成果"
         if saved:
             action_text = "打开成果目录" if self._valid else "打开上次成果目录"
-        for button in (self.file_delivery_button, self.open_delivery_button):
-            button.setText(action_text)
-            button.setEnabled(can_manage_delivery and not busy)
-        self.file_delivery_button.setVisible(can_manage_delivery)
-        self.open_delivery_button.setVisible(can_manage_delivery and not files_tab)
+        self.open_delivery_button.setText(action_text)
+        self.open_delivery_button.setEnabled(can_manage_delivery and not busy)
+        self.open_delivery_button.setVisible(complete)
         self.retry_delivery_button.setEnabled(saved and self._valid and not busy)
-        self.results_settings_note.setVisible(complete or before)
         note = ""
-        if before and readiness.has_design:
+        if before:
             saving = "计算后自动保存" if self.auto_delivery.isChecked() else "计算后手动保存"
             note = f"最大间距 {self.step.value():g} m · 弯道自动加密 · {saving}"
         elif saved:
             note = "已有整套成果目录" if self._valid else "上次成果已保存"
         self.results_settings_note.setText(note)
+        self.results_settings_note.setVisible(bool(note))
         self.results_recalculate_button.setVisible(complete)
         if complete:
             self.results_recalculate_button.setText(self._workbench_action_text(readiness))
@@ -492,10 +551,16 @@ class WorkbenchResultsMixin:
     def _refresh_calculation_confirmation(self, busy, readiness):
         tasks = readiness.snapshot.tasks
         rows = _confirmation_rows(readiness)
-        ready_label = "资料齐备" if readiness.has_draft else "本次可算"
-        self.preflight_count.setText(
-            f"{ready_label} {readiness.ready_count} 个对象　　待补 {readiness.pending_count} 个　　不计 {readiness.excluded_count} 个"
-            if rows else "尚未读取设计资料")
+        self.preflight_count.set_readiness(readiness)
+        partial = readiness.can_calculate and readiness.pending_count > 0
+        self.partial_scope_note.setVisible(partial)
+        if partial:
+            pending = sum(entry.pending_parts for entry in readiness.rows)
+            ready = sum(entry.ready_parts for entry in readiness.rows)
+            note = f"本次将自动跳过 {pending} 处待补区段，计量 {ready} 处已就绪区段。"
+            if readiness.pending_support:
+                note += f" 另有 {len(readiness.pending_support)} 项坡面支护待补。"
+            self.partial_scope_note.setText(note)
         self.result_preflight_table.setVisible(bool(rows))
         self.result_preflight_empty.setVisible(not rows)
         key = (rows, tasks)
@@ -503,14 +568,9 @@ class WorkbenchResultsMixin:
             _fill(self.result_preflight_table, [row[:4] for row in rows])
             for index, row in enumerate(rows):
                 item = self.result_preflight_table.item(index, 3)
-                item.setForeground(QColor({"ready": "#16664C", "pending": "#895514", "excluded": "#526177"}[row[4]]))
-            self.results_task_table.setRowCount(0)
-            _fill(self.results_task_table, [(f"{task.route_name} · {task.name} · {task.message}", task.span, "")
-                                           for task in tasks])
-            for index, task in enumerate(tasks):
-                button = QPushButton(task.action_label)
-                button.clicked.connect(lambda _, item=task: self._guard(lambda: self._open_section_task(item), notice="施工待补"))
-                self.results_task_table.setCellWidget(index, 2, button)
+                item.setData(STATUS_ROLE, row[4])
+            self._filter_confirmation(self.preflight_count.active_filter)
+            self.results_task_table.set_tasks(tasks)
             self._results_preparation_key = key
         self.results_task_table.setVisible(bool(tasks))
         self.results_task_table.setEnabled(not busy)
@@ -534,16 +594,24 @@ class WorkbenchResultsMixin:
             (self.result_scope_button, action == "scope"),
             (self.results_draft_button, action == "draft"),
         ):
-            if button.property("confirmationPrimary") != primary:
-                button.setProperty("confirmationPrimary", primary)
-                button.style().unpolish(button)
-                button.style().polish(button)
-                button.update()
+            set_role(button, "primary" if primary else "secondary")
+
+    def _filter_confirmation(self, state):
+        table = self.result_preflight_table
+        height = table.horizontalHeader().sizeHint().height() + 4
+        for row in range(table.rowCount()):
+            visible = not state or table.item(row, 3).data(STATUS_ROLE) == state
+            table.setRowHidden(row, not visible)
+            if visible:
+                height += table.rowHeight(row)
+        table.setMaximumHeight(min(420, height + 2))
 
     def _refresh_review_picker(self):
         historical = self._viewing_historical_result()
         detached = bool(self._skipped_section_message and self.result_review_picker.currentIndex() < 0)
         if historical:
+            if self._query_view and self._records and self._records[0] is self._query_view["section"]:
+                self._historical_review_id = self._records[0]["asset_id"]
             source = self._result.get("assets") or self._result.get("rows") or []
             inputs = (self._result.get("inputs") or {}).get("workbench") or {}
             buildings = _saved_buildings(inputs)
@@ -561,6 +629,8 @@ class WorkbenchResultsMixin:
                          for index, (network, asset) in enumerate(self._all_assets()))
             selection = self.table.currentRow()
         picker = self.result_review_picker
+        if not detached:
+            picker.setPlaceholderText("未计区段")
         picker.blockSignals(True)
         if rows != self._result_review_rows:
             picker.clear()
@@ -573,7 +643,8 @@ class WorkbenchResultsMixin:
         picker.blockSignals(False)
         self.result_review_display.refresh()
         if detached:
-            self.query_button.setEnabled(False)
+            active = getattr(self, "_skipped_range_record", None) or {}
+            self.query_button.setEnabled(self._valid and active.get("code") in {"survey_terrain_unmeasured", "tunnel_exposed"})
         elif historical and picker.currentData() != self._historical_review_id:
             self._restore_review_records()
 
@@ -616,7 +687,8 @@ class WorkbenchResultsMixin:
         saved_path = self.last_delivery_path if saved else ""
         failures = self._refresh_result_files(bool(section_count), saved_path)
         self.retry_delivery_button.setVisible(self._valid and bool(failures))
-        status = saved_path or ("成果待保存" if self._valid else "按当前输入完成算量后可保存成果。")
+        status = f"输出目录：{saved_path}" if saved_path else (
+            "成果待保存" if self._valid else "按当前输入完成算量后可保存成果。")
         if failures:
             status += "\n待补导图纸 " + "、".join(failures)
             self.results_settings_note.setText("工程量表已保存，部分图纸待补导")
@@ -630,33 +702,43 @@ class WorkbenchResultsMixin:
         self._populate_quantity_result(payload)
 
     def _populate_quantity_result(self, payload):
-        from 土石方计算.io.structure_quantity_tables import trenchless_summary_columns
+        from 土石方计算.services.dedicated_structure_geometry import TUNNEL_TYPES
 
         validation = payload.get("validation") or {}
-        bore_only = validation.get("trenchless_only")
-        gate_only = validation.get("sluice_gate_only")
         no_sections = any(validation.get(key) for key in ("automatic_terrain_unmeasured_only",
                           "automatic_unsupported_only", "automatic_tunnel_exposed_only"))
         bore_rows = payload.get("trenchless_excavation_rows") or []
+        pending_bores = sum(item.get("trenchless_excavation_volume") is None for item in bore_rows)
         notes = ["本次无已计施工断面"] if no_sections else []
         if (payload.get("special_pipe_materials") or {}).get("length_mode_active"):
             notes.append("特殊材料按录入长度计量，土方保留原断面依据。")
-            if payload.get("all_concrete_volume") is not None:
-                notes.append(f"混凝土合计（含管座、包封） {payload['all_concrete_volume']:,.3f} m³")
-        if bore_rows:
-            notes.extend(f"{name}  {payload[key]:,.3f} m³" for key, name in trenchless_summary_columns(payload)
-                         if payload.get(key) is not None)
-            pending_bores = sum(item.get("trenchless_excavation_volume") is None for item in bore_rows)
-            if pending_bores:
-                notes.append(f"{pending_bores} 段洞挖待补资料")
-        if gate_only:
-            notes.append(f"闸室混凝土 {payload['all_concrete_volume']:,.3f} m³")
+        if pending_bores:
+            notes.append(f"{pending_bores} 段洞挖待补资料")
+        has_topsoil = bool(payload.get("topsoil_stripping_ranges"))
+        for key, name, applicable in (
+                ("topsoil_stripping_volume", "表土剥离", has_topsoil),
+                ("trenchless_excavation_volume", "已计非开挖洞挖" if pending_bores else "非开挖洞挖", bool(bore_rows)),
+                ("all_concrete_volume", "混凝土合计", bool(payload.get("all_concrete_volume")) or validation.get("sluice_gate_only"))):
+            value = payload.get(key)
+            chip = self.result_metric_chips[key]
+            chip.setVisible(bool(applicable and value is not None))
+            if applicable and value is not None:
+                chip.setText(f"{name}  {value:,.3f} m³")
         self.result_metrics.setText("　 · 　".join(notes))
         self.result_metrics.setVisible(bool(notes))
-        self.result_metric_strip.setVisible(not (no_sections or bore_only or gate_only))
-        for key, label in self.result_metric_values.items():
-            label.setText(f"{payload[key]:,.3f} m³" if payload.get(key) is not None else "—")
         rows = payload.get("assets") or payload.get("rows") or []
+        section_excavation = payload.get("excavation_volume")
+        mined = sum(row.get("excavation_volume") or 0.0 for row in rows
+                    if row.get("section_type") in TUNNEL_TYPES or row.get("kind") == "tunnel")
+        metrics = {
+            "open_excavation_volume": max(0.0, section_excavation - mined) if section_excavation is not None else None,
+            "total_excavation_volume": payload.get("total_excavation_volume") if bore_rows else section_excavation,
+            "backfill_volume": payload.get("backfill_volume"), "embankment_volume": payload.get("embankment_volume"),
+        }
+        self.result_metric_strip.setVisible(any(v is not None for v in metrics.values()) and not (
+            no_sections and not bore_rows or validation.get("sluice_gate_only")))
+        for key, label in self.result_metric_values.items():
+            label.setText(f"{metrics[key]:,.3f}" if metrics[key] is not None else "—")
         self._result_quantity_rows = rows
         source = (payload.get("inputs") or {}).get("workbench") or {}
         buildings = _saved_buildings(source)
@@ -682,19 +764,28 @@ class WorkbenchResultsMixin:
             self.result_quantity_heading.setText("分建筑物工程量")
             mixed_positions = any(row.get("coordinate_kind") == "pit_local_slice"
                                   or row.get("route_id") == "independent_pits" for row in rows)
+            quantities = (("excavation_volume", "开挖合计（m³）" if has_topsoil else "开挖（m³）"),
+                          ("backfill_volume", "净回填（m³）" if has_topsoil else "回填（m³）"),
+                          ("embankment_volume", "填筑（m³）"))
+            if has_topsoil:
+                quantities += (("topsoil_stripping_volume", "表土剥离（m³）"),)
             headers = ("线路", "建筑物", "桩号 / 局部位置" if mixed_positions else "起止桩号",
-                       "开挖（m³）", "回填（m³）", "填筑（m³）")
-            numeric_columns = (3, 4, 5)
+                       *(label for _, label in quantities))
+            numeric_columns = tuple(range(3, len(headers)))
             table_rows = [(route_names.get(str(row.get("route_id")), row.get("network_name", "")),
                            _result_building_name(row, buildings), _result_span(row, prefixes),
-                           amount(row, "excavation_volume"), amount(row, "backfill_volume"), amount(row, "embankment_volume"))
+                           *(amount(row, key) for key, _ in quantities))
                           for row in rows]
+        self.result_quantity_table.setColumnCount(len(headers))
         self.result_quantity_table.setHorizontalHeaderLabels(headers)
         _fill(self.result_quantity_table, table_rows, numeric_columns)
         self.result_quantity_table.fit_result(table_rows, numeric_columns)
         self.result_quantity_heading.setVisible(bool(table_rows))
         self.result_quantity_table.setVisible(bool(table_rows))
-        self.component_button.setVisible(bool(payload.get("quantity_items")))
+        components = payload.get("quantity_items") or ()
+        self.component_button.setVisible(bool(components))
+        self.component_button.setText(f"材料构件明细（{len(components)} 项）")
+        self.trenchless_button.setText(f"非开挖洞挖明细（{len(bore_rows)} 段）")
         self._populate_result_issues(payload, route_names)
 
     def _refresh_result_files(self, has_sections, saved_path):
@@ -721,6 +812,9 @@ class WorkbenchResultsMixin:
             (name, f"待补导 · {failures[name]}" if name in failures else description)
             for name, description in files
         ])
+        table = self.result_files_table
+        table.setFixedHeight(table.horizontalHeader().sizeHint().height() +
+                             sum(table.rowHeight(i) for i in range(table.rowCount())) + 4)
         self._result_files_key = key
         self._result_drawing_failures = failures
         return failures
@@ -735,6 +829,10 @@ class WorkbenchResultsMixin:
         targets = []
         seen = set()
         inputs = payload.get("inputs") or {}
+        schedule_reasons = {}
+        for issue in payload.get("quantity_scope_issues") or ():
+            if issue.get("source_asset_ref") and issue.get("message"):
+                schedule_reasons.setdefault(issue["source_asset_ref"], []).append(issue["message"])
         for item in payload.get("excluded_assets") or []:
             code = item.get("code")
             start, end = item.get("station_start"), item.get("station_end")
@@ -747,7 +845,9 @@ class WorkbenchResultsMixin:
             source = item.get("source_asset_id") or item.get("parent_asset_id") or item.get("asset_id") or name
             if code in (AUTOMATIC_TERRAIN_GAP_CODE, AUTOMATIC_UNSUPPORTED_PIPE_CODE):
                 kind = "地形缺测" if code == AUTOMATIC_TERRAIN_GAP_CODE else "悬空"
-                label = kind
+                label = (item.get("reason") or kind) if code == AUTOMATIC_TERRAIN_GAP_CODE else kind
+                if reasons := schedule_reasons.get(item.get("source_asset_ref")):
+                    label += " · " + "；".join(dict.fromkeys(reasons))
             elif code == "tunnel_exposed" and item.get("scope_status") == "automatic_excluded_interval":
                 kind = "隧洞露顶待计"
                 label = "待计 · " + (item.get("reason") or "隧洞开挖轮廓出露原地面")
@@ -771,25 +871,44 @@ class WorkbenchResultsMixin:
         source = (payload.get("inputs") or {}).get("workbench") or {}
         displayed_routes = _display_routes(source, self._source_channel_name)
         for candidate, row in pending_connection_entries(source, displayed_routes, self._source_channel_name):
+            if not row.issues:
+                continue
             start, end = candidate.get("station_start"), candidate.get("station_end")
             length = f"{end-start:,.3f}" if start is not None and end is not None else "—"
             output.append((f"待补 · {row.detail}", f"{row.route_name} / {row.name}", _range_text(start, end), length))
             targets.append(("transition", candidate))
         self._result_scope_targets = targets
+        self.review_excluded_picker.clear()
+        for index, (kind, _) in enumerate(targets):
+            if kind in {"地形缺测", "悬空", "隧洞露顶待计"}:
+                label, place, interval, _ = output[index]
+                self.review_excluded_picker.addItem(f"{place} · {interval} m · {label}", index)
+        self.review_excluded_picker.setCurrentIndex(-1)
+        self.review_excluded_picker.setVisible(self.review_excluded_picker.count() > 0)
         _fill(self.result_issue_table, output)
+        for index, (kind, _) in enumerate(targets):
+            cell = self.result_issue_table.item(index, 0)
+            cell.setData(STATUS_ROLE, "pending" if kind else "excluded")
+            cell.setData(STATUS_BADGE_ROLE, {"transition": "待补", "pending": "待补",
+                                              "隧洞露顶待计": "隧洞露顶"}.get(kind, kind or "本次不计"))
         self.result_issue_table.setVisible(bool(output))
         self.result_issue_heading.setVisible(bool(output))
         self.result_locate_button.setVisible(any(kind for kind, _ in targets))
-        if output:
-            self.result_issue_table.selectRow(0)
+        self.result_issue_table.setCurrentCell(-1, -1)
         self._refresh_issue_action()
 
     def _refresh_issue_action(self):
-        row = self.result_issue_table.currentRow()
+        row = self._result_issue_index()
         kind = self._result_scope_targets[row][0] if 0 <= row < len(self._result_scope_targets) else ""
         pending = kind in {"pending", "transition"}
         self.result_locate_button.setEnabled(bool(kind) and not (pending and self._viewing_historical_result()))
         self.result_locate_button.setText("处理所选待补事项" if pending else "查看选中区段")
+
+    def _result_issue_index(self):
+        row = self.result_issue_table.currentRow()
+        if row < 0 and len(self._result_scope_targets) == 1:
+            return 0
+        return row
 
     def _select_result_asset(self, asset_id, route_id=None, source_id=None):
         fallback = None
@@ -844,7 +963,8 @@ class WorkbenchResultsMixin:
                                            "请导入覆盖该区段的地形后重新算量。")
                 self.workflow_hint.show()
             else:
-                self._guard(lambda: self._open_section_preparation_item(route, item.get("asset_id")), notice="施工待补")
+                owner = item.get("source_asset_id") or item.get("asset_id")
+                self._guard(lambda: self._open_section_preparation_item(route, owner), notice="施工待补")
         elif kind:
             self.result_tabs.setCurrentIndex(1)
             source = item.get("source_asset_id") or item.get("parent_asset_id") or item.get("asset_id")
@@ -861,11 +981,12 @@ class WorkbenchResultsMixin:
                 self.result_review_display.refresh()
             self.view_combo.setCurrentIndex(self.view_combo.findData("section"))
             start, end = item["station_start"], item["station_end"]
-            self.station_spin.setValue(start)
+            review = item.get("review_section") or {}
+            self.station_spin.setValue(review.get("station", start))
             place = self.result_issue_table.item(row, 1).text()
             has_records = selected and bool(self._records)
-            self._show_skipped_section({"message": f"{place} · {kind} · "
+            self._show_skipped_section({"review_section": review, "excluded_range": item, "message": f"{place} · {item.get('reason') or kind} · "
                                                    f"{_range_text(start, end)} m（{end-start:.3f} m）"})
             self.result_restore_review_button.setVisible(has_records)
             if not selected:
-                self.query_button.setEnabled(False)
+                self.query_button.setEnabled(self._valid and kind in {"地形缺测", "隧洞露顶待计"})

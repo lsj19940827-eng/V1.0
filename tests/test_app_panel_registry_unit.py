@@ -53,7 +53,7 @@ class _DummySiphonPanel(_DummyPanel):
         return None
 
 
-def test_main_window_builds_stack_from_panel_registry(monkeypatch):
+def test_main_window_builds_stack_from_panel_registry(monkeypatch, tmp_path):
     _get_qapp()
 
     compat_module = importlib.import_module(BASE_PACKAGE + ".qfluentwidgets_compat")
@@ -91,6 +91,18 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch):
         "_create_spillway_steep_chute_panel",
         lambda: _DummyPanel("spillway_steep_chute"),
     )
+    earthwork_factory_calls = []
+    earthwork_source_visits = []
+
+    def _create_dummy_earthwork_panel(*, project_provider, session_provider, project_file_opener=None):
+        # 保留工厂的真实关键字契约，同时记录延迟创建和运行时提供者连线。
+        earthwork_factory_calls.append((project_provider, session_provider, project_file_opener))
+        panel = _DummyPanel("earthwork")
+        panel._all_assets = lambda: []
+        panel.show_project_and_terrain = lambda: earthwork_source_visits.append(True)
+        return panel
+
+    monkeypatch.setattr(app_module, "_create_earthwork_panel", _create_dummy_earthwork_panel)
 
     startup_context = startup_context_module.StartupContext(
         webengine_mode="standard",
@@ -112,6 +124,19 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch):
         "有压管道设计",
         "推求水面线",
         "泄水渠与陡坡",
+        "挖填工程量",
+    ]
+    expected_keys = [
+        "open_channel", "aqueduct", "tunnel", "culvert", "siphon",
+        "pressure_pipe", "water_profile", "spillway_steep_chute", "earthwork",
+    ]
+    assert [descriptor.key for descriptor in window._panel_registry.descriptors] == expected_keys
+    assert [descriptor.nav_order for descriptor in window._panel_registry.descriptors] == list(range(9))
+    assert [descriptor.attr_name for descriptor in window._panel_registry.descriptors] == [
+        key + "_panel" for key in expected_keys
+    ]
+    assert [descriptor.project_slot for descriptor in window._panel_registry.descriptors] == [
+        key + "_panel" for key in expected_keys
     ]
     assert [button.text() for button in window._nav_buttons] == titles
     assert window.stack.count() == len(titles)
@@ -120,10 +145,13 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch):
         for descriptor in window._panel_registry.descriptors
         if window._panel_registry.get_existing(descriptor.key) is not None
     ] == ["open_channel"]
+    assert earthwork_factory_calls == []
 
     window._switch_to(1)
     assert window._panel_registry.get_existing("aqueduct") is window.aqueduct_panel
     assert window._panel_registry.get_existing("tunnel") is None
+    assert window._panel_registry.get_existing("earthwork") is None
+    assert earthwork_factory_calls == []
 
     assert window.open_channel_panel is window._panel_registry.get("open_channel")
     assert window.aqueduct_panel is window._panel_registry.get("aqueduct")
@@ -133,7 +161,40 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch):
     assert window.pressure_pipe_panel is window._panel_registry.get("pressure_pipe")
     assert window.water_profile_panel is window._panel_registry.get("water_profile")
     assert window.spillway_steep_chute_panel is window._panel_registry.get("spillway_steep_chute")
+    assert window.earthwork_panel is window._panel_registry.get("earthwork")
+    assert window.earthwork_panel.name == "earthwork"
+    assert len(earthwork_factory_calls) == 1
+    project_provider, session_provider, project_file_opener = earthwork_factory_calls[0]
+    project_snapshot = {"source": "registry-test"}
+    monkeypatch.setattr(window.project_manager, "collect_earthwork_source", lambda: project_snapshot)
+    assert project_provider() is project_snapshot
+    assert session_provider() is window.project_manager.session
+    assert project_file_opener == window.project_manager.open_loaded_project
+    window._switch_to(8)
+    assert window.stack.currentWidget() is window.earthwork_panel
+    assert len(earthwork_factory_calls) == 1
+    assert earthwork_source_visits == [True]
     assert window.btn_project.toolTip() == "项目文件：新建/打开/保存整个工程"
+
+    opened = []
+    cancelled = []
+    monkeypatch.setattr(window.project_manager, "open_project_async", lambda path=None: opened.append(path))
+    recent = str(tmp_path / "近期工程.qxproj")
+    window.project_manager._recent_projects = [recent]
+    window._update_recent_menu()
+    window.act_open.trigger()
+    window.recent_menu.actions()[0].trigger()
+    assert opened == [None, recent]
+    monkeypatch.setattr(window.project_manager._project_open_runner, "isRunning", lambda: True)
+    monkeypatch.setattr(window.project_manager._project_open_runner, "cancel", lambda: cancelled.append(True))
+    window.project_manager.project_open_progress.emit("正在读取项目 近期工程.qxproj", True)
+    assert window._project_open_label.text() == "正在读取项目 近期工程.qxproj"
+    assert not window._project_open_feedback.isHidden()
+    window._project_open_cancel.click()
+    assert cancelled == [True]
+    assert not window._project_open_cancel.isEnabled()
+    window.project_manager.project_open_progress.emit("", False)
+    assert window._project_open_feedback.isHidden()
 
     window.project_manager._is_dirty = False
     window.deleteLater()

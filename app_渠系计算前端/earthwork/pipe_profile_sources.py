@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton, QRadioButton,
+    QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton, QRadioButton,
     QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -18,15 +18,16 @@ from .pipe_profile_mapping import (
 )
 from .profile_file import DXF_PROFILE_FILTER, read_dxf_candidates
 from .pipe_design_preview import ProfilePreviewPane, ProfilePreviewSeries, show_profile_preview
+from .theme import set_state
 from .choice_display import ChoiceDisplay
 from .pipe_construction_objects import profile_source_groups, source_scope_asset, source_scope_key
 from 土石方计算.services.batch_cover_profiles import DEFAULT_WORKBENCH_COVER_M
-from 土石方计算.services.earthwork_scope import trenchless_exclusions, trenchless_intersections, trenchless_method
+from 土石方计算.services.earthwork_scope import trenchless_design_profile, trenchless_exclusions, trenchless_intersections, trenchless_method
 from 土石方计算.services.imported_design_profiles import _same_source_route, apply_asset_profile
 from 土石方计算.services.siphon_axis_choices import configure_siphon_axis, is_siphon_axis_asset
 from 土石方计算.services.pipe_profile_partitions import awaiting_water_profile_parts, resolve_profile_gap
 from 土石方计算.services.pipe_profile_sources import pipe_profile_choice
-from 土石方计算.services.design_profiles import sync_bound_axis_controls
+from 土石方计算.services.design_profiles import clip_design_profile, sync_bound_axis_controls
 from 土石方计算.services.section_scheme_bindings import format_station
 
 
@@ -200,6 +201,17 @@ def profile_scope_source_label(members, *, detail=False):
         return "纵断面采用多种来源"
     return "\n".join(f"{_span(asset.get('station_start'), asset.get('station_end'))}　{label}"
                      for (_, asset), label in zip(members, labels, strict=True))
+
+
+def profile_source_badge(asset):
+    mode = _profile_mode(asset)
+    if mode == "cover":
+        construction = asset.get("construction") or {}
+        if construction.get("cover_segments"):
+            return "覆土推算（分段）"
+        depth = construction.get("cover_depth")
+        return f"覆土推算（{float(DEFAULT_WORKBENCH_COVER_M if depth is None else depth):g} m）"
+    return {"current": "真实纵断面", "water": "水面线纵断面"}.get(mode, "缺口待补")
 
 
 def _cover_candidate(asset, depth, *, keep_segments=False):
@@ -564,13 +576,14 @@ class DxfProfileMappingDialog(QDialog):
 
 
 class _ProfileSourceForm:
-    def _build_source_form(self, *, embedded):
+    def _build_source_form(self, layout, *, embedded):
         self._embedded = embedded
         self.inputs = {}
         self.targets = {}
         self.scopes = {}
-        layout=QVBoxLayout(self)
         form=QFormLayout()
+        if embedded:
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.object_choice=PipeObjectChoice()
         self.object_choice.setObjectName("pipeProfileObject")
         self._object_display = ChoiceDisplay(self.object_choice, wrap=True)
@@ -629,11 +642,10 @@ class _ProfileSourceForm:
         self.siphon_alignment.setObjectName("siphonAlignmentChoices")
         self.siphon_alignment.clicked.connect(self._alignment_choices)
         layout.addWidget(self.siphon_alignment,0,Qt.AlignLeft)
-        layout.addStretch()
         if embedded:
-            self.cancel = QPushButton("取消修改")
+            self.cancel = QPushButton("放弃修改")
             self.cancel.clicked.connect(self._cancel_changes)
-            self.apply = QPushButton("采用此来源")
+            self.apply = QPushButton("应用修改")
             self.apply.setObjectName("pipeProfileApply")
             self.apply.clicked.connect(self._adopt)
             actions = QHBoxLayout()
@@ -644,7 +656,7 @@ class _ProfileSourceForm:
         else:
             buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
             self.apply = buttons.button(QDialogButtonBox.Ok)
-            self.apply.setText("采用此来源")
+            self.apply.setText("应用修改")
             buttons.button(QDialogButtonBox.Cancel).setText("关闭")
             buttons.accepted.connect(self._adopt)
             buttons.rejected.connect(self.reject)
@@ -652,7 +664,6 @@ class _ProfileSourceForm:
         self.object_choice.currentIndexChanged.connect(self._object_changed)
         self.source.changed.connect(self._source_changed)
         self.uniform_cover.toggled.connect(self._show_depth)
-        return layout
 
     def _load_source_context(self, inputs, selected, terrain, initial_action, *, exact=False):
         self.inputs = inputs
@@ -682,7 +693,7 @@ class _ProfileSourceForm:
             self.object_choice.clear()
             for key, members in self.scopes.items():
                 owner = members[0][0]
-                bounds = source_scope_asset(members)
+                bounds = source_scope_asset(members, self.inputs)
                 if self._embedded:
                     start, end = bounds["station_start"], bounds["station_end"]
                     prefix = owner.get("station_prefix") or "K"
@@ -753,7 +764,7 @@ class _ProfileSourceForm:
         self.dxf_row.setVisible(mode=="dxf")
         self.preview_design.setVisible(not self._embedded and mode in {"water","water_parts","current"})
         self.apply.setVisible(mode in {"water","water_parts","cover"})
-        self.apply.setText("采用水面线分段" if mode=="water_parts" else "采用此来源")
+        self.apply.setText("应用修改")
         self.confirm_water_parts.setVisible(mode=="water_parts")
         with QSignalBlocker(self.confirm_water_parts):self.confirm_water_parts.setChecked(False)
         self._allow_water_parts()
@@ -831,19 +842,26 @@ class _ProfileSourceForm:
         selected_assets = {id(member) for _, member in members}
         alignments = {id(owner["alignment"]): owner["alignment"] for owner, _ in preview_members
                       if owner.get("alignment")}
-        bounds = source_scope_asset(preview_members)
+        bounds = source_scope_asset(preview_members, self.inputs)
         station_bounds = bounds.get("station_start"), bounds.get("station_end")
         bore_profiles = []
         start, end = station_bounds
-        if len(preview_members) > 1 and start is not None and end is not None:
+        if start is not None and end is not None and (len(preview_members) > 1 or
+                (start, end) != (asset.get("station_start"), asset.get("station_end"))):
             for bore in trenchless_exclusions(self.inputs):
-                if not trenchless_intersections([bore], network, start, end):
+                intervals = trenchless_intersections([bore], network, start, end)
+                if not intervals:
                     continue
                 if elements := bore.get("plan_elements"):
                     alignments[id(elements)] = {"elements": elements, "ip_points": [],
                                                  "start_station": elements[0]["station_start"]}
-                if (mode == "current" or len(preview_members) > len(members)) and bore.get("trenchless_route_profile"):
-                    bore_profiles.append(bore["trenchless_route_profile"])
+                if mode in {"current", "water"} or len(preview_members) > len(members):
+                    profile = trenchless_design_profile(bore)
+                    if profile is not None:
+                        for left, right in intervals:
+                            left, right = max(left, profile["station_start"]), min(right, profile["station_end"])
+                            if left < right:
+                                bore_profiles.append(clip_design_profile(profile, left, right))
 
         def read_profiles():
             profiles = []
@@ -989,7 +1007,7 @@ class PipeProfileSourcesDialog(QDialog, _ProfileSourceForm):
         super().__init__(parent)
         self.setWindowTitle("管线纵断面来源")
         self.resize(690, 330)
-        self._build_source_form(embedded=False)
+        self._build_source_form(QVBoxLayout(self), embedded=False)
         self._load_source_context(inputs, selected, terrain, initial_action)
 
     def _finish_selection(self):
@@ -1013,26 +1031,31 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         self._requested_key = None
         self._requested_exact = False
         self._baseline = {}
-        layout = self._build_source_form(embedded=True)
+        self._cover_keys = set()
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignTop)
+        controls = QWidget()
+        controls.setMaximumWidth(560)
+        form = QVBoxLayout(controls)
+        form.setContentsMargins(0, 0, 0, 0)
+        self._build_source_form(form, embedded=True)
+        row = QHBoxLayout()
+        row.addWidget(controls, 1, Qt.AlignTop)
+        row.addStretch()
+        layout.addLayout(row)
+        self.cover_progress = QProgressBar()
+        self.cover_progress.setAccessibleName("正在生成覆土管轴")
+        self.cover_progress.setRange(0, 0)
+        self.cover_progress.setFormat("正在生成覆土管轴")
+        self.cover_progress.hide()
+        form.insertWidget(form.count() - 1, self.cover_progress)
+        self.axis_length = QLabel()
+        form.insertWidget(form.count() - 1, self.axis_length)
         self._preview = ProfilePreviewPane(self)
         self._preview.setObjectName("inlinePipeProfilePreview")
-        layout.insertWidget(layout.count() - 2, self._preview, 1)
+        layout.addWidget(self._preview, 1)
         self._preview.hide()
-        self.setStyleSheet("""
-            QWidget#pipeProfileSources { background:#FFFFFF; }
-            QPushButton[profileControl="true"] {
-                background:#FFFFFF;color:#18212E;border:1px solid #D5DEE8;
-                border-radius:5px;padding:4px 8px;min-height:20px;
-            }
-            QPushButton[profileControl="true"]:hover {background:#F0F3F8;}
-            QPushButton#pipeProfileApply {background:#3346A2;color:#FFFFFF;border-color:#3346A2;}
-            QPushButton#pipeProfileApply:hover {background:#293A8E;}
-            QPushButton#pipeProfileApply:disabled {background:#E9EDF4;color:#536478;border-color:#E9EDF4;}
-            QPushButton[profileControl="true"]:focus {border-color:#3346A2;}
-        """)
-        for control in (self.files, self.apply, self.cancel, self.siphon_alignment, self.preview_cover):
-            control.setProperty("profileControl", True)
-        self.source.setMaximumWidth(480)
+        self.apply.setProperty("ewRole", "primary")
         self.source.setMinimumHeight(27)
         self.setFocusProxy(self.source)
         self.source.changed.connect(self._record_draft)
@@ -1045,6 +1068,32 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         self._requested_key = selected
         self._requested_exact = bool(exact)
         self._refresh_context(inputs, selected, terrain, initial_action)
+        self._refresh_axis_length()
+        self.set_cover_progress(self._cover_keys)
+
+    def _refresh_axis_length(self):
+        from 土石方计算.services.special_pipe_materials import _axis_length, _continuous_pipe_axis_length
+        members = self._preview_scope_members or self.scopes.get(self.object_choice.currentData(), ())
+        if not members:
+            self.axis_length.clear()
+            return
+        total, basis = None, None
+        if all(_adopted_design_profile(part) for _, part in members):
+            try:
+                lengths = {id(part): _axis_length(part) for _, part in members}
+                total, basis = _continuous_pipe_axis_length(trenchless_exclusions(self.inputs), members, lengths,
+                                                           self.inputs.get("networks", [self.inputs]))
+            except (ValueError, KeyError, TypeError):
+                pass
+        self.axis_length.setText(f"管轴全长 {total:.3f} m" + ("（非开挖段按平面桩长）"
+            if basis == "plan_chainage_in_trenchless" else "") if total is not None else "管轴全长待生成")
+
+    def set_cover_progress(self, keys):
+        self._cover_keys = set(keys)
+        members = self._preview_scope_members or self.scopes.get(self.object_choice.currentData(), ())
+        busy = any(profile_key(owner, part) in self._cover_keys for owner, part in members)
+        self.cover_progress.setVisible(busy)
+        self.axis_length.setVisible(not busy and bool(members))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1055,7 +1104,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         super().hideEvent(event)
 
     def _show_source_preview(self):
-        if not self.isVisible() or not self.scopes:
+        if not self.isVisible() or not self.scopes or self.property("routeProfileSourceBar"):
             return
         mode = self.source.currentData()
         if mode not in {"water", "water_parts", "current"}:
@@ -1084,6 +1133,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
             elif initial_action in {"dxf", "cover"} and self.scopes:
                 self.source.select(initial_action)
             self.cancel.setVisible(draft is not None)
+            self._mark_source_changes()
         finally:
             self._loading = False
         self._show_source_preview()
@@ -1094,6 +1144,11 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         if mode == "cover":
             values.update(depth=self.depth.value(), uniform=self.uniform_cover.isChecked())
         return values
+
+    def _mark_source_changes(self):
+        values = self._source_values()
+        set_state(self.source, "ewDirty", values["mode"] != self._baseline.get("mode"))
+        set_state(self.depth, "ewDirty", values.get("depth") != self._baseline.get("depth"))
 
     def _record_draft(self, *_):
         key = self.object_choice.currentData()
@@ -1109,6 +1164,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         else:
             self._drafts.pop(identity, None)
         current = self._drafts.get(identity)
+        self._mark_source_changes()
         self.cancel.setVisible(current is not None)
         if current != previous:
             self.draft_changed.emit()
@@ -1149,6 +1205,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
 
     def restore_drafts(self, state):
         self._drafts = {}
+        self.set_cover_progress(())
         for record in state if isinstance(state, (tuple, list)) else ():
             if not isinstance(record, dict):
                 continue

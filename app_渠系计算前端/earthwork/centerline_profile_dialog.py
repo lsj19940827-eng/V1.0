@@ -12,12 +12,16 @@ import uuid
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
-    QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QTableView, QTabWidget,
+    QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableView, QTabWidget,
     QVBoxLayout, QWidget)
 
+from qfluentwidgets import InfoBar, InfoBarPosition
+
+from app_渠系计算前端.styles import file_action_prompt
 from app_渠系计算前端.task_feedback import TaskFeedbackWidget
 from app_渠系计算前端.task_runner import TaskRunner
 from .choice_display import ChoiceDisplay
+from .theme import set_role
 from .workbench_workflow import terrain_source_name
 
 
@@ -170,7 +174,7 @@ class CenterlineProfileDialog(QDialog):
         row.addWidget(self.step)
         self.generate_button = QPushButton("开始剖切")
         self.generate_button.setAutoDefault(False)
-        self.generate_button.setStyleSheet("padding:7px 18px;background:#246BCE;color:white;font-weight:600")
+        set_role(self.generate_button, "primary")
         self.generate_button.clicked.connect(self.generate)
         row.addWidget(self.generate_button)
         row.addStretch()
@@ -598,23 +602,16 @@ class CenterlineProfileDialog(QDialog):
             on_cancelled=lambda: self.feedback.cancelled("保存已取消；请重新保存为完整成果。"))
 
     def _prompt_open_saved_folder(self, directory):
-        prompt = QMessageBox(self)
-        prompt.setAttribute(Qt.WA_DeleteOnClose)
-        prompt.setIcon(QMessageBox.Question)
-        prompt.setWindowTitle("纵断面成果已保存")
-        prompt.setTextFormat(Qt.PlainText)
-        prompt.setText(f"要打开成果所在的文件夹吗？\n\n{directory}")
-        prompt.setStandardButtons(QMessageBox.Open | QMessageBox.Close)
-        prompt.button(QMessageBox.Open).setText("打开文件夹")
-        prompt.button(QMessageBox.Close).setText("关闭")
-        prompt.setDefaultButton(QMessageBox.Close)
-        prompt.setEscapeButton(QMessageBox.Close)
+        prompt = file_action_prompt(
+            self, "纵断面成果已保存", f"要打开成果所在的文件夹吗？\n\n{directory}", "打开文件夹", "关闭"
+        )
 
-        def open_folder(result):
-            if result == QMessageBox.Open and not QDesktopServices.openUrl(QUrl.fromLocalFile(directory)):
-                QMessageBox.warning(self, "打开文件夹失败", f"无法打开成果文件夹。\n{directory}")
+        def open_folder():
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(directory)):
+                InfoBar.warning("打开文件夹失败", f"无法打开成果文件夹。\n{directory}", parent=self,
+                                orient=Qt.Vertical, position=InfoBarPosition.TOP, duration=12000)
 
-        prompt.finished.connect(open_folder)
+        prompt.accepted.connect(open_folder)
         prompt.open()
 
     def reject(self):

@@ -12,11 +12,14 @@ from 土石方计算.services.pipe_dimensions import normalize_pipe_dimensions
 from 土石方计算.services.pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M, apply_pipe_construction_defaults
 from 土石方计算.services.batch_cover_profiles import DEFAULT_WORKBENCH_COVER_M, is_pressure_cover_asset
 from 土石方计算.services.section_geometry import pipe_specs
+from 土石方计算.services.topsoil_quantities import (
+    DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M, TOPSOIL_STRIPPING_THICKNESS_KEY, topsoil_stripping_applicable,
+)
 from 土石方计算.io.network_exporter import SECTION_NAMES
 
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QFormLayout,QLabel,QLineEdit,
     QComboBox,QPushButton,QDialogButtonBox,QTableWidget,QTableWidgetItem,QMessageBox,QTabWidget,QWidget,QCheckBox,QPlainTextEdit,QGroupBox,QToolButton,
-    QScrollArea,QFrame,QHeaderView)
+    QScrollArea,QFrame,QHeaderView,QToolTip)
 from PySide6.QtCore import Qt
 
 from .parameter_form import PARAMETER_STYLE, DrawingSharedDimension, EncasementSides, align_form, optional_support_bedding, pair_fields
@@ -28,6 +31,7 @@ LAYERED_EXCAVATION_FIELDS=("excavation_layer_mode","overburden_thickness",
     "overburden_slope_left","overburden_slope_right","bedrock_slope_left","bedrock_slope_right")
 LAYERED_EXCAVATION_SECTION_TYPES={"trapezoidal_channel","rectangular_channel","u_channel",
     "rectangular_culvert","circular_culvert","arch_culvert","circular_siphon","circular_channel"}
+TOPSOIL_THICKNESS_PATH = "construction." + TOPSOIL_STRIPPING_THICKNESS_KEY
 
 
 def layered_excavation_applicable(asset):
@@ -295,22 +299,28 @@ class AssetParameterDialog(QDialog):
                 for key,label,unit in (("inner_width","水面线净宽","m"),("inner_height","水面线实际结构净高","m"),("wall_height","水面线直墙净高","m"),("arch_angle_degrees","水面线拱圆心角","°")):
                     self.number(structure,"section."+key,label,unit)
             options=asset.get("source_tunnel_lining_options") or {}
+            prefill=asset.get("source_tunnel_lining_prefill")
             self.tunnel_lining_choice=QComboBox()
             self.tunnel_lining_choice.addItem("待选围岩方案或明确填写实际厚度",None)
+            if prefill:
+                self.tunnel_lining_choice.addItem(f"按设计流量预填二衬 {prefill['t']:g} m", "source_default")
             for rock,values in options.items():
                 self.tunnel_lining_choice.addItem(f"{rock}  底板 {values['t0']} m / 墙拱 {values['t']} m",rock)
             self.tunnel_lining_choice.addItem("手动填写实际厚度","manual")
             selected=asset.get("section",{}).get("rock_class")
-            if selected not in options and asset.get("section",{}).get("lining_thickness") is not None:
+            mode=asset.get("tunnel_lining_selection_mode")
+            if mode == "source_default" and prefill:
+                selected="source_default"
+            elif mode == "manual" or (selected not in options and asset.get("section",{}).get("lining_thickness") is not None):
                 selected="manual"
             self.tunnel_lining_choice.setCurrentIndex(max(0,self.tunnel_lining_choice.findData(selected)))
-            structure.addRow("水面线围岩衬砌方案",self.tunnel_lining_choice)
+            structure.addRow("水面线二衬方案",self.tunnel_lining_choice)
             self.number(structure,"section.base_thickness","底板厚度 t₀",nonnegative=True)
-            self.number(structure,"section.lining_thickness","边墙／顶拱衬砌法向厚度 t",nonnegative=True)
+            self.number(structure,"section.lining_thickness","边墙／顶拱二衬法向厚度 t",nonnegative=True)
             for key,label in (("wall_thickness_left","来源左墙厚度"),("wall_thickness_right","来源右墙厚度"),("roof_thickness","来源顶拱厚度")):
                 if asset.get("section",{}).get(key) is not None:self.number(structure,"section."+key,label,nonnegative=True)
             self.tunnel_lining_choice.currentIndexChanged.connect(self._tunnel_lining_option_changed)
-            hint=QLabel("围岩方案采用当前水面线保存的 t₀、t。未选方案时须明确填写厚度；喷护和超挖未给时保留空白，无该项请填写 0。")
+            hint=QLabel("选择水面线方案可预填底板及二衬厚度，预填值可直接修改。喷护或超挖无该项时填写 0。")
             hint.setWordWrap(True);structure.addRow(hint)
             self.number(structure,"section.shotcrete_thickness","初期喷护法向厚度",nonnegative=True)
             self.text(structure,"section.shotcrete_grade","初期喷护混凝土等级")
@@ -323,16 +333,18 @@ class AssetParameterDialog(QDialog):
                     "nominal_diameter_m","hydraulic_inner_diameter_m","earthwork_envelope_only","dn_envelope_diameter_m",
                     "diameter_basis","construction_inner_diameter_m") if key in sec} for _ in range(count)]
             self._pipe_original=copy.deepcopy(pipes)
-            self.pipe_table=QTableWidget(len(pipes),7);self.pipe_table.setHorizontalHeaderLabels(["水力D / 净内径 m","采用外径 m","实际壁厚 m","管材","内衬厚 m","内衬材质","公称DN mm"])
+            self.pipe_table=QTableWidget(len(pipes),7);self.pipe_table.setHorizontalHeaderLabels(["水力D / 净内径 m","施工外径 m","实际壁厚 mm","管材","内衬厚 m","内衬材质","公称DN mm"])
             self.pipe_table.horizontalHeader().moveSection(6,0)
             self.pipe_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             self.pipe_table.horizontalHeader().setMinimumSectionSize(84)
             self.pipe_table.setMinimumHeight(min(260,70+38*len(pipes)))
             self.pipe_table.setMaximumHeight(280)
-            self.pipe_table.setToolTip("DN默认作为施工占位外径；采用外径可按实际值覆盖。实际壁厚留空时不推算管壁或内衬材料数量。补真实壁厚后按采用外径减两侧壁厚/内衬确定实体净内径；原水力D仍独立保留。")
+            self.pipe_table.setToolTip("默认按公称直径计施工外径，可填写实测外径。填写实际壁厚后按构造尺寸计算管壁和内衬材料。")
             for row,pipe in enumerate(pipes):
                 for column,key in enumerate(("inner_diameter","outer_diameter","wall_thickness")):
-                    value=pipe.get(key);self.pipe_table.setItem(row,column,QTableWidgetItem("" if value is None else str(value)))
+                    value=pipe.get(key)
+                    text = "" if value is None else (f"{float(value)*1000:.12g}" if column==2 else str(value))
+                    self.pipe_table.setItem(row,column,QTableWidgetItem(text))
                 self.pipe_table.item(row,1).setData(Qt.UserRole,pipe.get("dn_envelope_diameter_m"))
                 nominal=pipe.get("nominal_diameter_m",asset.get("section",{}).get("nominal_diameter_m"))
                 self.pipe_table.setItem(row,6,QTableWidgetItem("" if nominal is None else f"{float(nominal)*1000:g}"))
@@ -437,6 +449,12 @@ class AssetParameterDialog(QDialog):
                 self.number(construction,"construction.excavation_slope_"+side,label+"开挖坡比1:m","")
                 self.stage_button(construction,"excavation_stages_"+side,label+"开挖分级/马道")
             if not self.pit and not self.crest_excavation:self.choice(construction,"construction.excavation_base_mode","开挖底面",[("平底沟槽","flat"),("沿结构外轮廓" if not bedding_applicable(asset) else "沿结构/垫层外轮廓","offset")],default="flat")
+        if self.pipe and topsoil_stripping_applicable(asset, {"installation_mode": "buried"}):
+            self.number(construction, TOPSOIL_THICKNESS_PATH, "表土剥离厚度",
+                        fallback=f"{DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M:.2f}", nonnegative=True)
+            field = self.fields[TOPSOIL_THICKNESS_PATH]
+            field.setPlaceholderText(f"默认 {DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M:.2f}")
+            field.setToolTip("按应用桩段计量，填 0 表示该段无表土剥离。")
         self.add_layered_excavation(construction)
         if self.open:
             for side,label in (("left","左"),("right","右")):
@@ -568,11 +586,24 @@ class AssetParameterDialog(QDialog):
             self.scope.setCurrentIndex(2 if template else 0);scope.addWidget(QLabel("应用范围"));scope.addWidget(self.scope);self.application_options.form.addRow(scope)
             override=QHBoxLayout();self.start=QLineEdit(str(asset.get("station_start","")));self.end=QLineEdit(str(asset.get("station_end","")))
             override.addWidget(QLabel("本区段覆盖起止桩号 m"));override.addWidget(self.start);override.addWidget(self.end);self.application_options.form.addRow(override)
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.button(QDialogButtonBox.Ok).setText("采用参数" if context_title else "保存参数")
-        buttons.button(QDialogButtonBox.Cancel).setText("取消")
+        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("应用修改")
+        buttons.button(QDialogButtonBox.Cancel).setText("放弃修改")
         buttons.button(QDialogButtonBox.Ok).setObjectName("saveParameters")
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
         self._organize_parameter_pages(structure,construction)
+        if TOPSOIL_THICKNESS_PATH in self.fields:
+            field = self.fields[TOPSOIL_THICKNESS_PATH]
+            form = self.parameter_groups["开挖与工作面"].layout()
+            installation = self.combos["construction.installation_mode"]
+
+            def refresh_topsoil():
+                buried = installation.currentData() == "buried"
+                form.setRowVisible(field, buried)
+                field.setEnabled(buried)
+
+            installation.currentIndexChanged.connect(refresh_topsoil)
+            refresh_topsoil()
         self.tabs.tabBar().moveTab(1,0)
         if context_title and self.pipe:
             self.select_page("pipe_support")
@@ -740,6 +771,10 @@ class AssetParameterDialog(QDialog):
                 return
             nominal=float(self.pipe_table.item(row,6).text())/1000.
             if not math.isfinite(nominal) or nominal<=0:return
+            if nominal < .02 and self.pipe_table.isVisible():
+                cell = self.pipe_table.visualItemRect(self.pipe_table.item(row,6))
+                target = self.pipe_table.viewport()
+                QToolTip.showText(target.mapToGlobal(cell.bottomLeft()), "公称直径小于 20 mm，请核对录入单位。", target)
             if current is None or auto is not None and current==float(auto):
                 self.pipe_table.blockSignals(True)
                 outer.setText(f"{nominal:g}");outer.setData(Qt.UserRole,nominal)
@@ -786,6 +821,8 @@ class AssetParameterDialog(QDialog):
                 item=self.pipe_table.item(row,column)
                 return float(item.text()) if item and item.text().strip() else None
             outer,inner,wall,lining=number_at(1),number_at(0),number_at(2),number_at(4) or 0.
+            if wall is not None:
+                wall /= 1000
             if outer is None:
                 nominal=number_at(6)
                 if nominal is not None:
@@ -1080,9 +1117,10 @@ class AssetParameterDialog(QDialog):
     def _tunnel_lining_option_changed(self):
         selected=self.tunnel_lining_choice.currentData()
         options=self.asset.get("source_tunnel_lining_options") or {}
-        if selected in options:
-            self.fields["section.base_thickness"].setText(str(options[selected]["t0"]))
-            self.fields["section.lining_thickness"].setText(str(options[selected]["t"]))
+        values=self.asset.get("source_tunnel_lining_prefill") if selected == "source_default" else options.get(selected)
+        if values:
+            self.fields["section.base_thickness"].setText(str(values["t0"]))
+            self.fields["section.lining_thickness"].setText(str(values["t"]))
 
     def text(self,form,path,label,*,placeholder="填写材料等级"):
         value=_get(self.asset,path)
@@ -1128,6 +1166,8 @@ class AssetParameterDialog(QDialog):
             if hasattr(self,"encasement_sides"):
                 side_values={f"construction.{self.enclosure_key}.{k}":v for k,v in self.encasement_sides.values().items()}
             for path,field in self.fields.items():
+                if path == TOPSOIL_THICKNESS_PATH and self.combos["construction.installation_mode"].currentData() != "buried":
+                    continue
                 if path in side_values:value=side_values[path]
                 elif isinstance(field,QCheckBox):value=field.isChecked()
                 else:
@@ -1155,6 +1195,9 @@ class AssetParameterDialog(QDialog):
                             if value is None or value<0:raise ValueError("内倒角须为有限非负数")
                             original=self.original_asset.get("section",{}).get("inner_chamfers")
                             if isinstance(original,dict) and text==getattr(self,"_chamfer_display",None):value=copy.deepcopy(original)
+                if (path == TOPSOIL_THICKNESS_PATH and value == DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M
+                        and _get(self.original_asset, path) is None):
+                    value = None
                 if path.startswith("_center_"):
                     if value is None:raise ValueError("基坑中心坐标需要补齐")
                     xy=self.asset.setdefault("placement",{}).setdefault("center_xy",[0.,0.]);xy[int(path[-1])]=value
@@ -1196,7 +1239,11 @@ class AssetParameterDialog(QDialog):
                     self.asset["tunnel_lining_selection_mode"]="source_library" if exact else "manual"
                 elif section.get("lining_thickness") is not None:
                     section.pop("rock_class",None)
-                    self.asset["tunnel_lining_selection_mode"]="manual"
+                    prefill=self.asset.get("source_tunnel_lining_prefill")
+                    exact=(selected == "source_default" and prefill
+                           and section.get("base_thickness") == prefill["t0"]
+                           and section.get("lining_thickness") == prefill["t"])
+                    self.asset["tunnel_lining_selection_mode"]="source_default" if exact else "manual"
                 self.asset["source_tunnel_lining_selection_required"]=False
                 for key in ("missing_fields","source_missing_fields"):
                     if key in self.asset:self.asset[key]=[p for p in self.asset[key] if p!="section.rock_class"]
@@ -1218,7 +1265,7 @@ class AssetParameterDialog(QDialog):
                     for key in ("inner_diameter","outer_diameter","wall_thickness"):pipe.pop(key,None)
                     for c,key in enumerate(("inner_diameter","outer_diameter","wall_thickness")):
                         item=self.pipe_table.item(row,c);text=item.text().strip() if item else ""
-                        if text:pipe[key]=float(text)
+                        if text:pipe[key]=float(text) / 1000 if c == 2 else float(text)
                     outer_item=self.pipe_table.item(row,1)
                     auto_outer=outer_item.data(Qt.UserRole) if outer_item is not None else None
                     if auto_outer is not None:

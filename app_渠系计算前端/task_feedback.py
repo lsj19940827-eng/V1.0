@@ -5,7 +5,7 @@ import math
 import time
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QProgressBar, QSizePolicy, QToolButton
 
 
 class TaskFeedbackWidget(QWidget):
@@ -23,32 +23,55 @@ class TaskFeedbackWidget(QWidget):
         self._started = self._last_progress = None
         self._title = ""
         self.setObjectName("taskFeedback")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(3)
-        row = QHBoxLayout()
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.setMinimumHeight(36)
+        self.setStyleSheet("""
+            QWidget#taskFeedback { background:#F5F8FC; border-radius:5px; }
+            QProgressBar { background:#DCE6F1; border:0; border-radius:2px; }
+            QProgressBar::chunk { background:#1976D2; border-radius:2px; }
+            QToolButton { border:0; color:#53667A; background:transparent; font-size:17px; }
+            QToolButton:hover { background:#E1EAF3; border-radius:4px; }
+        """)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 2, 6, 2)
+        row.setSpacing(8)
         self.header_layout = row
         self.state_label = QLabel("尚未开始计算")
-        self.state_label.setStyleSheet("font-weight:600;color:#17365D")
+        self.state_label.setStyleSheet("font-weight:600;color:#24364A")
         self.elapsed_label = QLabel()
         self.elapsed_label.setStyleSheet("color:#52677F")
-        row.addWidget(self.state_label, 1)
-        row.addWidget(self.elapsed_label)
-        layout.addLayout(row)
+        row.addWidget(self.state_label)
         self.message_label = QLabel("开始后会显示当前步骤和已用时间。")
-        self.message_label.setWordWrap(True)
-        layout.addWidget(self.message_label)
+        self.message_label.setTextFormat(Qt.PlainText)
+        self.message_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(self.message_label, 1)
+        self.waiting_label = QLabel()
+        self.waiting_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.waiting_label.setStyleSheet("color:#8A5A16")
+        self.waiting_label.hide()
+        row.addWidget(self.waiting_label, 1)
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
         self.bar.setFormat("等待开始")
         self.bar.setToolTip("百分比表示当前处理阶段或计算轮次；全流程结束后会单独提示完成。")
-        layout.addWidget(self.bar)
-        self.waiting_label = QLabel()
-        self.waiting_label.setWordWrap(True)
-        self.waiting_label.setStyleSheet("color:#8A5A16")
-        self.waiting_label.hide()
-        layout.addWidget(self.waiting_label)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedSize(76, 4)
+        row.addWidget(self.bar)
+        row.addWidget(self.elapsed_label)
+        self.dismiss = QToolButton()
+        self.dismiss.setText("×")
+        self.dismiss.setFixedSize(26, 26)
+        self.dismiss.setToolTip("关闭提示")
+        self.dismiss.setAccessibleName("关闭任务提示")
+        self.dismiss.clicked.connect(self.hide)
+        self.dismiss.hide()
+        row.addWidget(self.dismiss)
+        self._success_timer = QTimer(self)
+        self._success_timer.setSingleShot(True)
+        self._success_timer.setInterval(3500)
+        self._success_timer.timeout.connect(self.hide)
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.setInterval(1000)
@@ -75,20 +98,32 @@ class TaskFeedbackWidget(QWidget):
         self._cancel_requested = False
         self._title = title
         self._last_progress = now
+        self._success_timer.stop()
+        self.show()
+        self.dismiss.hide()
+        self.elapsed_label.show()
+        self.bar.show()
+        self.message_label.setWordWrap(False)
+        self.setMaximumHeight(36)
         self.state_label.setText(title + "进行中")
-        self.message_label.setText(message or "正在准备，请稍候。")
+        self._set_message(message or "正在准备，请稍候。")
         self.bar.setRange(0, 0)
         self.waiting_label.hide()
         self._tick()
         self._timer.start()
         return self.generation
 
+    def _set_message(self, message):
+        self.message_label.setText(str(message))
+        self.message_label.setToolTip(str(message))
+        self.message_label.show()
+        self.waiting_label.hide()
+
     def update_progress(self, stage, fraction, message):
         if not self.active or self._cancel_requested:
             return
         self._last_progress = time.monotonic()
-        self.message_label.setText(str(message))
-        self.waiting_label.hide()
+        self._set_message(message)
         # Unknown totals and stage-completion checkpoints stay animated until
         # the next stage or the explicit final callback; never leave a false 100%.
         value = float(fraction)
@@ -107,8 +142,9 @@ class TaskFeedbackWidget(QWidget):
         self.elapsed_label.setText("已用 " + self._duration(now - self._started))
         if self.active and not self._cancel_requested and now - self._last_progress >= 15:
             self.bar.setRange(0, 0)
-            self.waiting_label.setText("当前步骤已有 " + self._duration(now - self._last_progress)
-                                       + "未返回新进度；复杂地形或密集断面可能耗时较长，可继续等待或取消。")
+            self.waiting_label.setText("当前步骤 " + self._duration(now - self._last_progress) + "未返回新进度")
+            self.waiting_label.setToolTip(self.message_label.text())
+            self.message_label.hide()
             self.waiting_label.show()
 
     def request_cancel(self):
@@ -116,7 +152,7 @@ class TaskFeedbackWidget(QWidget):
             return
         self._cancel_requested = True
         self.state_label.setText("正在取消" + self._title)
-        self.message_label.setText("已收到取消请求，正在等待当前步骤响应，请稍候。")
+        self._set_message("已收到取消请求，正在等待当前步骤响应。")
         self.bar.setRange(0, 0)
         self.waiting_label.hide()
 
@@ -124,12 +160,19 @@ class TaskFeedbackWidget(QWidget):
         self._tick()
         self.active = False
         self._timer.stop()
+        self._success_timer.stop()
         self.state_label.setText(title)
-        self.message_label.setText(str(message))
+        self.message_label.setWordWrap(not success)
+        self.setMaximumHeight(36 if success else 16777215)
+        self._set_message(message)
         self.bar.setRange(0, 100)
         self.bar.setValue(100 if success else 0)
         self.bar.setFormat("已完成" if success else title)
-        self.waiting_label.hide()
+        self.bar.hide()
+        self.elapsed_label.hide()
+        self.dismiss.show()
+        if success:
+            self._success_timer.start()
 
     def succeed(self, message=""):
         self._finish(self._title + "完成", message or "处理完成，可以继续操作。", success=True)

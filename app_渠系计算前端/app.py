@@ -16,16 +16,17 @@ ensure_qfluentwidgets_compat()
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QFrame, QStackedWidget, QSizePolicy, QMenu, QProgressBar
+    QLabel, QFrame, QStackedWidget, QSizePolicy, QMenu, QProgressBar, QPushButton, QToolButton
 )
-from PySide6.QtCore import Qt, QSize, QTimer
+from PySide6.QtCore import Qt, QSize, QTimer, QSettings
 from PySide6.QtGui import QIcon, QAction
 
 from qfluentwidgets import (
-    PushButton, InfoBar, InfoBarPosition
+    PushButton, FluentIcon, Theme, InfoBar, InfoBarPosition
 )
 
 from app_渠系计算前端.panel_registry import PanelDescriptor, PanelRegistry
+from app_渠系计算前端.navigation_icons import module_icon
 from version import APP_VERSION
 from app_渠系计算前端.styles import (
     P, BD, T1, T2, NAV_STYLE
@@ -121,12 +122,20 @@ def _create_earthwork_panel(*, project_provider, session_provider, project_file_
     )
 
 
-class NavButton(PushButton):
+class NavButton(QToolButton):
     """侧边导航按钮（选中态高亮）"""
 
-    def __init__(self, text, parent=None):
+    def __init__(self, text, key, parent=None):
         super().__init__(parent)
         self.setText(text)
+        self.setAccessibleName(text)
+        self._icons = {selected: module_icon(key, color)
+                       for selected, color in ((True, "white"), (False, "#33465B"))}
+        self._collapsed = False
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.setIconSize(QSize(18, 18))
         self._selected = False
         self.setFixedHeight(42)
         self.setCursor(Qt.PointingHandCursor)
@@ -135,29 +144,31 @@ class NavButton(PushButton):
 
     def set_selected(self, selected: bool):
         self._selected = selected
+        self.setChecked(selected)
+        self._update_style()
+
+    def set_collapsed(self, collapsed):
+        self._collapsed = collapsed
+        self.setToolButtonStyle(Qt.ToolButtonIconOnly if collapsed else Qt.ToolButtonTextOnly)
         self._update_style()
 
     def _update_style(self):
-        if self._selected:
-            self.setStyleSheet(f"""
-                QPushButton {{
-                    background: {P}; color: white;
-                    border: none; border-radius: 6px;
-                    font-size: 13px; font-weight: bold;
-                    text-align: left; padding: 0 16px;
-                }}
-                QPushButton:hover {{ background: #1565C0; }}
-            """)
-        else:
-            self.setStyleSheet(f"""
-                QPushButton {{
-                    background: transparent; color: {T1};
-                    border: none; border-radius: 6px;
-                    font-size: 13px;
-                    text-align: left; padding: 0 16px;
-                }}
-                QPushButton:hover {{ background: #E8EAF6; }}
-            """)
+        icon = self._icons[self._selected]
+        if icon.isNull():
+            icon = FluentIcon.APPLICATION.icon(Theme.DARK if self._selected else Theme.LIGHT)
+        self.setIcon(icon)
+        self.setStyleSheet(f"""
+            QToolButton {{
+                background: {P if self._selected else 'transparent'};
+                color: {'white' if self._selected else T1};
+                border: none; border-radius: 6px;
+                font-size: 13px; font-weight: {'bold' if self._selected else 'normal'};
+                text-align: {'center' if self._collapsed else 'left'};
+                padding: 0 {0 if self._collapsed else 16}px;
+            }}
+            QToolButton:hover {{ background: {'#1565C0' if self._selected else '#EBF3FC'}; }}
+            QToolButton:focus {{ border: 1px solid #90CAF9; }}
+        """)
 
 
 # ============================================================
@@ -344,7 +355,8 @@ class MainWindow(QMainWindow):
         # ---- 左侧导航栏 ----
         nav_panel = QFrame()
         nav_panel.setObjectName("navPanel")
-        nav_panel.setFixedWidth(180)
+        self._nav_panel = nav_panel
+        self._nav_settings = QSettings("ShuiFa", "QuxiDesign")
         nav_panel.setStyleSheet(NAV_STYLE)
         nav_lay = QVBoxLayout(nav_panel)
         nav_lay.setContentsMargins(10, 10, 10, 10)
@@ -353,13 +365,12 @@ class MainWindow(QMainWindow):
         # 标题区域（Apple Pro 风格）
         brand_card = QFrame()
         brand_card.setObjectName("navBrandCard")
-        brand_lay = QVBoxLayout(brand_card)
-        brand_lay.setContentsMargins(12, 14, 12, 14)
-        brand_lay.setSpacing(4)
+        brand_lay = QHBoxLayout(brand_card)
+        brand_lay.setSpacing(5)
 
         logo_lbl = QLabel()
         logo_lbl.setObjectName("navBrandLogo")
-        logo_lbl.setFixedSize(48, 48)
+        logo_lbl.setFixedSize(32, 32)
         logo_lbl.setAlignment(Qt.AlignCenter)
         # 优先加载共享新 Logo，避免回退到旧模块图标。
         _logo_src = next(
@@ -375,21 +386,31 @@ class MainWindow(QMainWindow):
             "",
         )
         if os.path.exists(_logo_src):
-            logo_pix = QIcon(_logo_src).pixmap(QSize(40, 40))
+            logo_pix = QIcon(_logo_src).pixmap(QSize(28, 28))
             logo_lbl.setPixmap(logo_pix)
-        brand_lay.addWidget(logo_lbl, 0, Qt.AlignHCenter)
+        brand_lay.addWidget(logo_lbl, 0, Qt.AlignVCenter)
+        brand_info = QWidget()
+        brand_text = QVBoxLayout(brand_info)
+        brand_text.setContentsMargins(0, 0, 0, 0)
+        brand_text.setSpacing(1)
+        brand_lay.addWidget(brand_info, 1)
+        self.nav_toggle = QToolButton()
+        self.nav_toggle.setAutoRaise(True)
+        self.nav_toggle.setFixedSize(24, 26)
+        self.nav_toggle.setCursor(Qt.PointingHandCursor)
+        brand_lay.addWidget(self.nav_toggle, 0, Qt.AlignCenter)
 
         title_lbl = QLabel("渠系建筑物")
         title_lbl.setObjectName("navTitle")
-        brand_lay.addWidget(title_lbl)
+        brand_text.addWidget(title_lbl)
 
         subtitle_lbl = QLabel("水力计算系统")
         subtitle_lbl.setObjectName("navSubtitle")
-        brand_lay.addWidget(subtitle_lbl)
+        brand_text.addWidget(subtitle_lbl)
 
         ver_lbl = QLabel(f"V{APP_VERSION}")
         ver_lbl.setObjectName("navVersion")
-        brand_lay.addWidget(ver_lbl, 0, Qt.AlignHCenter)
+        brand_text.addWidget(ver_lbl)
 
         nav_lay.addWidget(brand_card)
         nav_lay.addSpacing(8)
@@ -403,8 +424,9 @@ class MainWindow(QMainWindow):
 
         # 导航按钮
         for idx, descriptor in enumerate(self._panel_registry.descriptors):
-            btn = NavButton(descriptor.title)
-            btn.setToolTip(_MODULE_TOOLTIPS.get(descriptor.key, descriptor.title))
+            btn = NavButton(descriptor.title, descriptor.key)
+            details = _MODULE_TOOLTIPS.get(descriptor.key)
+            btn.setToolTip(f"{descriptor.title}\n{details}" if details else descriptor.title)
             btn.clicked.connect(lambda checked, i=idx: self._switch_to(i))
             nav_lay.addWidget(btn)
             self._nav_buttons.append(btn)
@@ -418,7 +440,7 @@ class MainWindow(QMainWindow):
         nav_lay.addWidget(sep_proj)
         nav_lay.addSpacing(4)
 
-        self.btn_project = PushButton("📁 项目管理")
+        self.btn_project = QPushButton(FluentIcon.FOLDER.icon(Theme.LIGHT), "项目管理")
         self.btn_project.setToolTip("项目文件：新建/打开/保存整个工程")
         self.btn_project.setFixedHeight(36)
         self.btn_project.setStyleSheet(f"""
@@ -486,7 +508,7 @@ class MainWindow(QMainWindow):
         sep2.setStyleSheet(f"color:{BD};")
         nav_lay.addWidget(sep2)
         nav_lay.addSpacing(4)
-        btn_proj_settings = PushButton("⚙ 项目设置")
+        btn_proj_settings = QPushButton(FluentIcon.SETTING.icon(Theme.LIGHT), "项目设置")
         btn_proj_settings.setToolTip("设置工程名称、人员、基本资料等计算书信息")
         btn_proj_settings.setFixedHeight(36)
         btn_proj_settings.clicked.connect(self._open_project_settings)
@@ -503,7 +525,7 @@ class MainWindow(QMainWindow):
         nav_lay.addSpacing(4)
 
         # 检查更新按钮
-        btn_update = PushButton("\U0001F504 检查更新")
+        btn_update = QPushButton(FluentIcon.SYNC.icon(Theme.LIGHT), "检查更新")
         btn_update.setToolTip("检查是否有新版本可用")
         btn_update.setFixedHeight(36)
         btn_update.clicked.connect(self._open_update_dialog)
@@ -525,6 +547,12 @@ class MainWindow(QMainWindow):
         author_lbl.setAlignment(Qt.AlignCenter)
         nav_lay.addWidget(author_lbl)
 
+        self._nav_brand_widgets = (logo_lbl, brand_info, author_lbl)
+        self._nav_brand_layout = brand_lay
+        self._nav_utility_buttons = [(btn, btn.text()) for btn in
+                                     (self.btn_project, btn_proj_settings, btn_update)]
+        self.nav_toggle.clicked.connect(self._toggle_navigation)
+        self._set_navigation_collapsed(self._nav_settings.value("ui/navigationCollapsed", False, type=bool))
         main_lay.addWidget(nav_panel)
 
         # ---- 右侧内容区 ----
@@ -542,6 +570,29 @@ class MainWindow(QMainWindow):
 
         if descriptors:
             self._panel_registry.get(descriptors[0].key)
+
+    def _toggle_navigation(self):
+        self._set_navigation_collapsed(not self._nav_collapsed)
+        self._nav_settings.setValue("ui/navigationCollapsed", self._nav_collapsed)
+
+    def _set_navigation_collapsed(self, collapsed):
+        self._nav_collapsed = collapsed
+        self._nav_panel.setFixedWidth(56 if collapsed else 180)
+        side = 5 if collapsed else 10
+        self._nav_panel.layout().setContentsMargins(side, 10, side, 10)
+        padding = (3, 4, 3, 4) if collapsed else (7, 8, 5, 8)
+        self._nav_brand_layout.setContentsMargins(*padding)
+        for widget in self._nav_brand_widgets:
+            widget.setVisible(not collapsed)
+        for button in self._nav_buttons:
+            button.set_collapsed(collapsed)
+        for button, title in self._nav_utility_buttons:
+            button.setText("" if collapsed else title)
+            button.setAccessibleName(title)
+        action = "展开主导航" if collapsed else "收起主导航"
+        self.nav_toggle.setIcon((FluentIcon.PAGE_RIGHT if collapsed else FluentIcon.PAGE_LEFT).icon())
+        self.nav_toggle.setToolTip(action)
+        self.nav_toggle.setAccessibleName(action)
 
     def _mount_panel(self, key: str, panel: QWidget):
         """把首次创建的面板放入对应的固定栈位。"""

@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QComboBox, QDialog,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from .theme import set_role
 
 
 _NAMES = {
@@ -76,7 +77,7 @@ class SpecialPipeMaterialsWidget(QWidget):
             button.setCheckable(True)
             button.setProperty("material_mode", key)
             button.setMinimumHeight(32)
-            button.setStyleSheet("QPushButton:checked{background:#1965A7;color:white;font-weight:600;border:2px solid #114F8B;} QPushButton{border:1px solid #8BA4BB;}")
+            set_role(button, "segmented")
             self.mode_buttons.addButton(button)
             modes.addWidget(button, 1)
             button.clicked.connect(lambda _, value=key: self.select_mode(value))
@@ -139,8 +140,8 @@ class SpecialPipeMaterialsWidget(QWidget):
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
-        self.apply_button = QPushButton("应用材料设置")
-        self.apply_button.setStyleSheet("background:#1965A7;color:white;font-weight:600;")
+        self.apply_button = QPushButton("应用修改")
+        set_role(self.apply_button, "primary")
         head.addWidget(self.apply_button)
         self.group_choice.currentIndexChanged.connect(self._group_changed)
         self.add_button.clicked.connect(self.add_row)
@@ -449,7 +450,7 @@ class SpecialPipeMaterialsWidget(QWidget):
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if mode == "length" else QSizePolicy.Maximum)
         self.length_panel.setVisible(bool(group and mode == "length"))
         self.soil_preview_button.setVisible(bool(group and mode == "length"))
-        self.apply_button.setText("应用长度材料设置" if mode == "length" else "采用桩号方式")
+        self.apply_button.setToolTip("应用长度材料设置" if mode == "length" else "采用桩号方式")
         for control in (self.title_label,self.group_choice,self.length_button,self.station_button,
                         self.choice_hint,self.basis_label,self.apply_button):
             control.setVisible(bool(group))

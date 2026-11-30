@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from 土石方计算.services.workbench_scope import schedule_holds
 
 if TYPE_CHECKING:
     from .section_preparation import PreparationRow, PreparationSnapshot, PreparationTask
@@ -20,6 +21,7 @@ class ReadinessRow:
     terrain_spans: tuple[str, ...]
     bore_spans: tuple[str, ...]
     blocked_by_task: bool
+    schedule_reasons: tuple = ()
 
     @property
     def status(self) -> str:
@@ -54,6 +56,7 @@ class WorkbenchReadiness:
     priority_task: PreparationTask | None
     design_stale: bool
     has_draft: bool
+    pending_support: tuple[str, ...] = ()
 
     @property
     def has_design(self) -> bool:
@@ -69,7 +72,7 @@ class WorkbenchReadiness:
 
     @property
     def pending_count(self) -> int:
-        return sum(bool(entry.pending_spans) for entry in self.rows)
+        return sum(bool(entry.pending_spans) for entry in self.rows) + len(self.pending_support)
 
     @property
     def excluded_count(self) -> int:
@@ -77,24 +80,28 @@ class WorkbenchReadiness:
 
 
 def _readiness_row(row: PreparationRow, *, terrain_ready: bool, hold_bores_for_terrain: bool,
-                   blocking_task: bool, design_stale: bool) -> ReadinessRow:
+                   blocking_task: bool, design_stale: bool, holds) -> ReadinessRow:
     ready, pending, excluded, terrain, bores = [], [], [], [], []
     blocked_by_task = False
     if row.parts:
-        ranges = ((part.span, part.status, part.is_bore, part.requires_terrain and not part.is_bore)
+        ranges = ((part.asset_id, part.span, part.status, part.is_bore, part.requires_terrain and not part.is_bore)
                   for part in row.parts)
     else:
         # Legacy bore records are separate from the active assets. Pending
         # connection candidates also have no parts until their settings are applied.
-        ranges = ((row.span, row.status, row.is_bore, False),)
-    for span, status, bore, requires_terrain in ranges:
+        ranges = ((row.asset_id, row.span, row.status, row.is_bore, False),)
+    reasons = []
+    for identifier, span, status, bore, requires_terrain in ranges:
         if status == "excluded":
             excluded.append(span)
             continue
         waiting_for_terrain = not terrain_ready and (requires_terrain or bore and hold_bores_for_terrain)
         if waiting_for_terrain:
             terrain.append(span)
-        if status == "pending" or waiting_for_terrain or design_stale:
+        reason = holds.get((row.route_id, identifier))
+        if reason:
+            reasons.append((span, reason))
+        if status == "pending" or waiting_for_terrain or design_stale or reason:
             pending.append(span)
         elif blocking_task:
             pending.append(span)
@@ -104,7 +111,7 @@ def _readiness_row(row: PreparationRow, *, terrain_ready: bool, hold_bores_for_t
             if bore:
                 bores.append(span)
     return ReadinessRow(row, tuple(ready), tuple(pending), tuple(excluded), tuple(terrain),
-                        tuple(bores), blocked_by_task)
+                        tuple(bores), blocked_by_task, tuple(reasons))
 
 
 def workbench_readiness(snapshot: PreparationSnapshot, *, terrain_ready: bool, terrain_failed: bool = False,
@@ -120,15 +127,19 @@ def workbench_readiness(snapshot: PreparationSnapshot, *, terrain_ready: bool, t
     task = None if design_stale else snapshot.priority_task
     if terrain_action and task and task.action not in {"source", "bore_source"}:
         task = None
+    pending_parts = {(row.route_id, part.asset_id) for row in snapshot.rows for part in row.parts
+                     if part.status == "pending" or (part.status == "ready" and part.requires_terrain
+                                                     and not part.is_bore and not terrain_ready)}
+    holds = schedule_holds(snapshot.schedules, pending_parts)
+    pending_support = tuple(scope.reason for scope in snapshot.schedules if scope.unassigned
+                            and not scope.inactive and scope.awaiting(pending_parts | holds.keys()))
     rows = tuple(_readiness_row(row, terrain_ready=terrain_ready, blocking_task=task is not None,
                                 hold_bores_for_terrain=needs_terrain and not snapshot.allow_partial,
-                                design_stale=design_stale)
+                                design_stale=design_stale, holds=holds)
                  for row in snapshot.rows)
     available = tuple(entry for entry in rows if entry.ready_spans)
-    pending = any(entry.pending_spans for entry in rows)
-    if has_draft:
-        action = "draft"
-    elif not rows or design_stale:
+    pending = bool(pending_support) or any(entry.pending_spans for entry in rows)
+    if not rows or design_stale:
         action = "design"
     elif task is not None:
         action = "task"
@@ -141,8 +152,12 @@ def workbench_readiness(snapshot: PreparationSnapshot, *, terrain_ready: bool, t
             action = "partial_ready"
     elif terrain_action:
         action = terrain_action
+    elif snapshot.tasks:
+        task = snapshot.tasks[0]
+        action = "task"
     elif any(part.editable and not part.enabled for row in snapshot.rows for part in row.parts):
         action = "scope"
     else:
         action = "design"
-    return WorkbenchReadiness(snapshot, rows, action, terrain_ready, terrain_action, task, design_stale, has_draft)
+    return WorkbenchReadiness(snapshot, rows, action, terrain_ready, terrain_action, task, design_stale,
+                              has_draft, pending_support)

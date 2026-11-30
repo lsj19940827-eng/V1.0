@@ -99,6 +99,7 @@ def bind_quantity_profile(inputs, profile, source, *, station_offset=None):
     """Match a whole route or continuous pressure tail by its actual extent."""
     from .batch_cover_profiles import is_pressure_cover_asset
     from .design_profiles import clip_design_profile, evaluate_profile, profile_break_stations
+    from .imported_design_profiles import apply_trenchless_route_profile
     from .siphon_axis_choices import configure_siphon_axis, is_siphon_axis_asset
     assets = [a for n in inputs.get("networks", []) for a in n.get("assets", [])]
     pressure = [a for a in assets if is_pressure_cover_asset(a) and a.get("kind") != "siphon"]
@@ -141,9 +142,7 @@ def bind_quantity_profile(inputs, profile, source, *, station_offset=None):
         start, end = exclusion.get("station_start"), exclusion.get("station_end")
         if start is not None and end is not None and start >= a-.001 and end <= b+.001:
             actual = clip_design_profile(adopted, start, end)
-            exclusion["trenchless_route_profile"] = actual
-            exclusion.setdefault("original_asset_snapshot", {}).update(design_profile=actual,
-                axis_source="supplied_profile_dxf", construction={"burial_mode": "actual_axis"})
+            apply_trenchless_route_profile(exclusion, actual, {**source, "station_offset_m": float(station_offset)})
             report["trenchless"].append(exclusion.get("source_identity"))
     return report
 

@@ -28,6 +28,7 @@ from ..services.siphon_axis_choices import DEFAULT_SIPHON_COVER_M, configure_sip
 
 
 TYPE_MAP = {"明渠-梯形": ("open_channel", "trapezoidal_channel"),
+            "明渠-复式梯形": ("open_channel", "compound_trapezoidal_channel"),
             "明渠-矩形": ("open_channel", "rectangular_channel"),
             "明渠-U形": ("open_channel", "u_channel"),
             "暗涵-矩形": ("culvert", "rectangular_culvert"),

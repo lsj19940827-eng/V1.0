@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QCheckBox, QPushButton
 
 from 土石方计算.services.pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M, PIPE_BACKFILL_HEIGHT_PATH
+from 土石方计算.services.pipe_dimensions import construction_pipe_dimension_values
 from 土石方计算.services.replacement_geometry import SLOPE, WIDTH, derived_replacement_fields, replacement_geometry_paths
 from 土石方计算.services.section_geometry import pipe_specs
 from 土石方计算.services.section_parameter_decisions import (
@@ -15,9 +16,10 @@ from 土石方计算.services.section_parameter_decisions import (
 from 土石方计算.services.section_scheme_bindings import _check_constraints, _get, _same
 from 土石方计算.services.special_pipe_materials import _number
 
+from .theme import set_state
 from .pipe_section_form import (
     LEFT, NOMINAL, OUTER, RIGHT, SLOPES, PipeSectionEditorDialog, add_form_value,
-    add_numeric_parameter, focus_parameter, nominal_text, parameter_unit,
+    add_numeric_parameter, focus_parameter, nominal_text, parameter_unit, section_label,
 )
 from .pipe_standard_drawing_details import ENCASEMENT_B1_LABEL, pipe_standard_drawing_details, shared_encasement_thickness
 from .replacement_parameters import ReplacementDimension
@@ -76,11 +78,11 @@ def _numeric_fields(source, scheme, required, *, located, terrain_case, fixed_di
         if unresolved_pipe_size_field(source, scheme, decisions):
             fields[NOMINAL] = "公称 DN"
         elif pipes := section.get("pipes"):
-            fields.update({f"section.pipes[{index}].outer_diameter": "施工占用直径" +
+            fields.update({f"section.pipes[{index}].outer_diameter": "施工外径" +
                            (f"（第 {index} 根）" if len(pipes) > 1 else "")
                            for index in range(1, len(pipes) + 1)})
         else:
-            fields[OUTER] = "施工占用直径"
+            fields[OUTER] = "施工外径"
         for path in fixed_diameters:
             fields.pop(path, None)
     if located or replacement or seat.get("bottom_width_mode") == "trench_bottom":
@@ -122,6 +124,7 @@ def _numeric_fields(source, scheme, required, *, located, terrain_case, fixed_di
 
 class PipeSpecialParameterEditor(PipeSectionEditorDialog):
     EditByStation = 2
+    draft_changed = Signal()
 
     def __init__(self, source, scheme, required, overrides, resolver, parent, *,
                  located, title, terrain_case, view=None):
@@ -147,9 +150,15 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
         self._last_dn = None
         if view is None:
             add_form_value(self.form, "断面方案", title)
+        self.form.addRow(section_label("管体尺寸（mm）"))
         nominal = nominal_text(source)
         if NOMINAL not in self._labels and nominal != "—":
-            add_form_value(self.form, "公称直径", nominal)
+            add_form_value(self.form, "公称直径（mm）", nominal)
+        dimensions = construction_pipe_dimension_values(source)
+        wall = " / ".join(f"{row['construction_wall_thickness_m'] * 1000:g}" for row in dimensions)
+        add_form_value(self.form, "施工壁厚（mm）", wall)
+        if NOMINAL not in self._labels:
+            self.form.addRow(section_label("沟槽与构造（m）"))
         if fixed_diameters:
             add_form_value(self.form, "设计管外径", " / ".join(f"{value:g} m" for value in fixed_diameters.values()))
         if not located:
@@ -166,15 +175,17 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
             if path in derived:
                 row = ReplacementDimension(path, source, scheme=scheme)
                 row.basis.hide()
-                row.changed.connect(self.refresh)
+                row.changed.connect(self._parameter_changed)
                 self.replacement_dimensions[path] = row
                 self.form.addRow(label + parameter_unit(path), row)
                 edit = row.edit
             else:
                 edit = add_numeric_parameter(self.form, path, label, self._display_value(source, path))
-                edit.textChanged.connect(self.refresh)
+                edit.textChanged.connect(self._parameter_changed)
             self.fields[path] = self._focus[path] = edit
             self._initial[path] = edit.text().strip()
+            if path == NOMINAL:
+                self.form.addRow(section_label("沟槽与构造（m）"))
 
         self.review = None
         if located and _GABION in required:
@@ -187,7 +198,7 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
             self.review = QCheckBox("已核定管座几何")
             self.review.setChecked(_get(source, _REVIEW) is True)
             self.review.setToolTip(scheme.get("source_review_required", "核定本段采用的管座几何"))
-            self.review.toggled.connect(self.refresh)
+            self.review.toggled.connect(self._parameter_changed)
             self.form.addRow(self.review)
             self._focus[_REVIEW] = self.review
         if view is None:
@@ -228,6 +239,46 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
             return True
         return any(edit.text().strip() != self._initial[path] for path, edit in self.fields.items()
                    if path not in self.replacement_dimensions)
+
+    def _parameter_changed(self, *_):
+        self.refresh()
+        self.draft_changed.emit()
+
+    def export_form(self):
+        if not self.has_changes():
+            return {}
+        texts = {path: edit.text() for path, edit in self.fields.items()
+                 if path not in self.replacement_dimensions and edit.text().strip() != self._initial[path]}
+        replacements = {}
+        for path, row in self.replacement_dimensions.items():
+            try:
+                changed = bool(row.changes())
+            except ValueError:
+                changed = True
+            if changed:
+                replacements[path] = {"manual": row.source_record()["user_override"], "text": row.edit.text()}
+        return {"texts": texts, "replacement": replacements, "geometry": deepcopy(self._geometry),
+                "review": self.review.isChecked() if self.review is not None else None}
+
+    def restore_form(self, state):
+        if not state:
+            return
+        for path, value in (state.get("texts") or {}).items():
+            if path in self.fields and isinstance(value, str):
+                self.fields[path].setText(value)
+        for path, saved in (state.get("replacement") or {}).items():
+            row = self.replacement_dimensions.get(path)
+            if row is not None and isinstance(saved, dict):
+                if row.source_record()["user_override"] != saved.get("manual"):
+                    row.action.click()
+                if saved.get("manual") and isinstance(saved.get("text"), str):
+                    row.edit.setText(saved["text"])
+        if self.review is not None and isinstance(state.get("review"), bool):
+            self.review.setChecked(state["review"])
+        if _GABION in (state.get("geometry") or {}) and hasattr(self, "gabion"):
+            self._geometry[_GABION] = deepcopy(state["geometry"][_GABION])
+            self._refresh_gabion_label(self._geometry[_GABION])
+        self.refresh()
 
     def _changes(self, *, derived=True):
         changes = deepcopy(self._geometry)
@@ -296,6 +347,8 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
         return pending
 
     def refresh(self, *_):
+        for path, edit in self.fields.items():
+            set_state(edit, "ewDirty", edit.text().strip() != self._initial[path])
         try:
             changes = self._changes(derived=False)
             source, defaults = self._resolve(changes)
@@ -331,7 +384,7 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
         if geometry is not None:
             self._geometry[_GABION] = geometry
             self._refresh_gabion_label(geometry)
-            self.refresh()
+            self._parameter_changed()
 
     def accept(self):
         self._adopt(self.DialogCode.Accepted)

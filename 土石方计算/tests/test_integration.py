@@ -6,7 +6,7 @@
   合成地形 → TIN（scipy.Delaunay）→ 中心线 → 纵断面
   → 横断面切割 → 面积计算 → 工程量计算 → 结果验证
 
-仅依赖 numpy + scipy + matplotlib（已安装），不需要 triangle / startinpy。
+使用 numpy、scipy、matplotlib 与 shapely；合成地形不需要 Triangle。
 """
 
 from __future__ import annotations
@@ -68,8 +68,8 @@ def run_all():
         for meth in methods:
             total += 1
             try:
-                if hasattr(suite, "setup"):
-                    suite.setup()
+                if hasattr(suite, "setup_method"):
+                    suite.setup_method()
                 getattr(suite, meth)()
                 passed += 1
                 print(f"  [OK] {suite_name}.{meth}")
@@ -96,7 +96,7 @@ def run_all():
 class TestFlatTerrainFullCut:
     """z=100 平坦地形, 梯形明渠 b=3 h=2 m=1.5, 渠底97, 挖深3m"""
 
-    def setup(self):
+    def setup_method(self):
         self.tin = build_synthetic_tin(z_fn=lambda x, y: 100.0)
         self.interp = TINInterpolator(self.tin, backend="matplotlib")
         self.al = Alignment.from_polyline_points([(0.0, 100.0), (200.0, 100.0)])
@@ -137,6 +137,17 @@ class TestFlatTerrainFullCut:
         cz = next((p[1] for p in sec.ground_points if abs(p[0]) < 0.3), None)
         assert cz is not None and abs(cz - 100.0) < 0.1
 
+    def test_boundary_section_does_not_leave_terrain_due_to_roundoff(self):
+        sec = self.cutter.cut_cross_section(self.al, 0.0, 25.0, 25.0, 0.5)
+        assert all(math.isfinite(z) for _, z in sec.ground_points)
+
+    def test_negative_offset_is_left_of_alignment(self):
+        # 线路向东，北侧是左侧；地面高程取北坐标以辨识左右。
+        tin = build_synthetic_tin(z_fn=lambda x, y: y)
+        cutter = ProfileCutter(TINInterpolator(tin))
+        sec = cutter.cut_cross_section(self.al, 100.0, 20.0, 20.0, 20.0)
+        assert sec.ground_points == [(-20.0, 120.0), (0.0, 100.0), (20.0, 80.0)]
+
     def test_design_outline_topology(self):
         pts = self.calc._build_design_outline(self.design, invert_elev=97.0)
         assert len(pts) == 4
@@ -160,10 +171,12 @@ class TestFlatTerrainFullCut:
         assert ar is not None
         assert 15.0 < ar.excavation_total < 35.0, f"面积不合理: {ar.excavation_total:.2f}"
 
-    def test_volume_positive(self):
+    def test_full_cut_volume_matches_hand_calculation(self):
         sections = self._compute_all_sections()
         result = self.vc.compute_all(sections, self.al)
-        assert result.total_excavation_avg > 0
+        # 渠内面积为12，上部施工边坡面积为10，断面22，长200。
+        assert math.isclose(result.total_excavation_avg, 4400.0, abs_tol=1e-8)
+        assert math.isclose(result.total_fill_avg, 0.0, abs_tol=1e-8)
         assert len(result.segments) == len(sections) - 1
 
     def test_prismatoid_close_to_avg(self):
@@ -188,7 +201,7 @@ class TestFlatTerrainFullCut:
 class TestSlopeTerrainVaryingCut:
     """z = 95 + 0.05*x, 设计底97, 有半挖半填"""
 
-    def setup(self):
+    def setup_method(self):
         self.z_fn = lambda x, y: 95.0 + 0.05 * x
         self.tin = build_synthetic_tin(z_fn=self.z_fn)
         self.interp = TINInterpolator(self.tin, backend="matplotlib")

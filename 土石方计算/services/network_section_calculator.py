@@ -31,12 +31,15 @@ from .contracts import ConstructionInputError, finite_number
 from .workbench_scope import AssetDataPending
 from .network_alignment import NetworkAlignment
 from .pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M
+from .topsoil_quantities import (TOPSOIL_ROLES, TOPSOIL_STRIPPING_THICKNESS_KEY,
+                                topsoil_stripping_depth, topsoil_stripping_thickness)
 from .component_quantities import (extra_material_roles, component_role, section_components, nonconcrete_pipe_components,
     integrate_components, aggregate_components, material_identity)
 
 ROLES = ("excavation", "backfill", "embankment")
 BACKFILL_ROLES = ("manual_backfill", "mechanical_backfill")
 BACKFILL_VOLUME_KEYS = tuple(role+"_volume" for role in BACKFILL_ROLES)
+OPTIONAL_EARTHWORK_ROLES = BACKFILL_ROLES + TOPSOIL_ROLES
 MATERIAL_ROLES = ("concrete", "bedding")
 RAW_ROLES = ("excavation", "permanent", "measured", "open_air", "target", "removal")
 LAYER_ROLES = ("overburden", "bedrock", "unclassified_excavation")
@@ -532,7 +535,7 @@ class _Sections:
         self.cache[key]=value
         while len(self.cache)>self.cache_limit:self.cache.popitem(last=False)
 
-    def workbench_exact(self, part, station, side="right", *, tunnel_probe=False):
+    def workbench_exact(self, part, station, side="right", *, tunnel_probe=False, tunnel_review=False):
         from .section_geometry import section_structure, add_foundation_materials, construction_on_ground, translate_structure
         from ..adapters.independent_assets import _ground_component
         ai=part["asset_index"]; asset=self.assets[ai]
@@ -621,8 +624,12 @@ class _Sections:
                 left,right=structure["outer"].bounds[0],structure["outer"].bounds[2]
         elif c.get("working_space_reference") == "pipe_foundation" and structure.get("pipe_foundation_span"):
             left, right = structure["pipe_foundation_span"]
-        required=(left-float(c.get("working_space_left",0))-float(c.get("bank_top_width_left",0)),
-                  right+float(c.get("working_space_right",0))+float(c.get("bank_top_width_right",0)))
+        required=(min(left-float(c.get("working_space_left",0)), structure["outer"].bounds[0]-float(c.get("bank_top_width_left",0))),
+                  max(right+float(c.get("working_space_right",0)), structure["outer"].bounds[2]+float(c.get("bank_top_width_right",0))))
+        if asset["section_type"] in {"u_channel", "trapezoidal_channel"} and not c.get("floor_steps") and not unburied:
+            from .section_geometry import channel_crown_excavation_path
+            crown_path = channel_crown_excavation_path(asset, structure)
+            required = (crown_path[0][0], crown_path[-1][0])
         replacement_floor = structure.get("replacement_excavation_floor")
         if replacement_floor and c.get("excavation_base_mode", "flat") == "flat":
             required = (min(replacement_floor[0][0], structure["outer"].bounds[0]-float(c.get("bank_top_width_left", 0))),
@@ -630,10 +637,18 @@ class _Sections:
         if structure.get("tunnel_excavation_outline") is not None:
             lo, _, hi, _ = structure["tunnel_excavation_outline"].bounds
             required = min(required[0], lo), max(required[1], hi)
+        wall = structure.get("component_regions", {}).get("retaining_wall")
+        if wall and not c.get("floor_steps"):
+            lo, _, hi, _ = wall["geometry"].bounds
+            required = (min(required[0], lo-float(c.get("working_space_left", 0))),
+                        max(required[1], hi+float(c.get("working_space_right", 0))))
         from .section_geometry import construction_floor_steps
         steps=construction_floor_steps(c,structure)
         if steps:
             required=(min(required[0],steps[0][0]),max(required[1],steps[-1][0]))
+        if c.get("target_mode") == "finished_profile" and c.get("target_profile"):
+            target_offsets = [float(point[0]) for point in c["target_profile"]]
+            required = min(required[0], *target_offsets), max(required[1], *target_offsets)
         bottom=min(self.zmin,floor)-2; top=max(self.zmax,crest+float(c.get("final_cover_depth",0)))+2
         if steps:bottom=min(bottom,min(z for _,z in steps)-2.)
         # Query the physical work area first and expand only until both slopes
@@ -656,6 +671,12 @@ class _Sections:
             ground=next((g for g in components if len(g)>1 and g[0][0]<=required[0]+1e-8 and g[-1][0]>=required[1]-1e-8),None)
             if ground is None:raise AssetDataPending("实际结构/工作面跨越地形缺测，禁止外推或跨孔洞",
                                                     code="section_terrain_unavailable")
+            if tunnel_review:
+                outline = structure["tunnel_excavation_outline"]
+                polygons = [outline] if outline.geom_type == "Polygon" else outline.geoms
+                return {"kind": "tunnel_exposure", "station": station-asset["station_offset"], "side": side,
+                        "design_elevation": z, "ground_points": [list(p) for p in ground],
+                        "tunnel_outlines": [[list(p) for p in polygon.exterior.coords] for polygon in polygons]}
             if tunnel_probe:
                 from .dedicated_structure_geometry import tunnel_outline_exposed
                 return tunnel_outline_exposed(structure["tunnel_excavation_outline"], ground)
@@ -663,7 +684,8 @@ class _Sections:
                 if terrain_case:
                     from .section_terrain_variants import clip_fill_contact_components
                     structure=clip_fill_contact_components(structure,ground)
-                prepared=construction_on_ground(asset,structure,ground,bottom=bottom,top=top)
+                prepared=construction_on_ground(asset,structure,ground,bottom=bottom,top=top,
+                    independent_sections=self.overlap_policy=="independent_sections")
                 structure=prepared.get("structure",structure)
                 break
             except ValueError as error:
@@ -671,6 +693,10 @@ class _Sections:
                 if not expandable or (ql==limit_l and qr==limit_r):raise
                 margin*=2
         else:raise ConstructionInputError("施工坡脚自动搜索未完成，未发布数量")
+        if terrain_case is None and asset["section_type"] in {
+                "trapezoidal_channel", "rectangular_channel", "u_channel", "compound_trapezoidal_channel"}:
+            from .section_terrain_variants import classify_terrain_case
+            terrain_case = classify_terrain_case(structure["outer"], ground)
         if structure.get("pipes"):
             for pi,pipe in enumerate(structure["pipes"]):
                 top_offset=pipe.get("outer_top_offset",pipe["offset"])
@@ -703,12 +729,17 @@ class _Sections:
                 raise ConstructionInputError("人工夯实至管顶以上的高度须大于等于 0 m")
             crown = max(pipe["outer_top"] for pipe in structure["pipes"])
             backfill_partition["backfill_split_elevation"] = crown + height
+            thickness = topsoil_stripping_thickness(asset, c)
+            if thickness is not None:
+                backfill_partition[TOPSOIL_STRIPPING_THICKNESS_KEY] = thickness
+                backfill_partition["topsoil_stripping_depth"] = topsoil_stripping_depth(thickness, c)
         return dict(part=part,station=station,side=side,center=world,tangent=tangent,curvature=curvature,
                     design_elevation=z,slope=slope,ground=prepared["ground"],soil=prepared["soil"],roles=roles,
                     daylight=prepared["daylight"],target_bounds=prepared["target_bounds"],domain=prepared["domain"],
                     gross=gross,structure=structure,floor_path=prepared["floor_path"],
                     finished_profile=prepared["finished_profile"], **backfill_partition,
-                    **({"effective_asset":asset,"terrain_case":terrain_case} if terrain_case else {}))
+                    **({"terrain_case":terrain_case} if terrain_case else {}),
+                    **({"effective_asset":asset} if asset is not self.assets[ai] else {}))
 
 
 def _vertical_intervals(region, offset):
@@ -980,8 +1011,8 @@ def _with_fill(values):
     return values
 
 
-def _split_backfill(value, regions):
-    """Partition actual surrounding fill with the horizontal crown-height boundary."""
+def _split_pipe_earthwork(value, regions):
+    """Partition the trench fill and assign surface excavation to its own item."""
     elevation = value.get("backfill_split_elevation")
     if elevation is None:
         return regions
@@ -993,33 +1024,66 @@ def _split_backfill(value, regions):
         elif elevation < top:
             lower = box(left, bottom, right, elevation)
             manual, mechanical = _polygonal(manual.intersection(lower)), _polygonal(manual.difference(lower))
-    return {**regions, "manual_backfill": manual, "mechanical_backfill": mechanical}
+    result = {**regions, "manual_backfill": manual, "mechanical_backfill": mechanical}
+    depth = value.get("topsoil_stripping_depth")
+    if depth is None:
+        return result
+    excavation, backfill = regions["excavation"], regions["backfill"]
+    stripping, deduction = Polygon(), Polygon()
+    left, right = value["daylight"]
+    if depth > 0. and left < right and not excavation.is_empty:
+        _, bottom, _, top = value["domain"].bounds
+        opening = box(left, bottom, right, top)
+        soil = value["soil"]
+        natural_layer = soil.difference(affinity.translate(soil, yoff=-depth))
+        stripping = _polygonal(excavation.intersection(opening).intersection(natural_layer))
+        if not stripping.is_empty and not mechanical.is_empty:
+            target = value["roles"]["target"]
+            restored_layer = target.difference(affinity.translate(target, yoff=-depth))
+            deduction = _polygonal(mechanical.intersection(opening).intersection(restored_layer))
+    ordinary = excavation if stripping.is_empty else _polygonal(excavation.difference(stripping))
+    return {**result, "topsoil_stripping": stripping, "ordinary_excavation": ordinary,
+            "topsoil_backfill_deduction": deduction, "backfill_before_topsoil": backfill,
+            "backfill": backfill if deduction.is_empty else _polygonal(backfill.difference(deduction)),
+            "mechanical_backfill": mechanical if deduction.is_empty else _polygonal(mechanical.difference(deduction))}
 
 
-def _layer_section(value, net, construction, *, include_unclassified=False):
-    """Classify actual owned excavation after overlap allocation, using this ground."""
+def _layer_section(value, net, gross_regions, construction, *, include_unclassified=False):
+    """Classify ordinary excavation using the actual section's ground."""
     from .layered_excavation import layer_config, interface_points, split_excavation_layers
+    net_excavation = net.get("ordinary_excavation", net["excavation"])
+    gross_excavation = gross_regions.get("ordinary_excavation", gross_regions["excavation"])
     config=layer_config(construction)
     if config is None:
         layers={"overburden":Polygon(),"bedrock":Polygon()}
         gross=dict(layers)
     else:
-        layers=split_excavation_layers(net["excavation"],value["ground"],construction)
-        gross=split_excavation_layers(value["gross"]["excavation"],value["ground"],construction)
+        layers=split_excavation_layers(net_excavation,value["ground"],construction)
+        gross=layers.copy() if net_excavation is gross_excavation else split_excavation_layers(gross_excavation,value["ground"],construction)
         value["geology"]={"mode":"surface_thickness",
             "thickness":float(construction["overburden_thickness"]),
             "interface_points":[list(p) for p in interface_points(value["ground"],construction)],
             "slopes":{role:{side:float(construction[role+"_slope_"+side]) for side in ("left","right")}
                       for role in ("overburden","bedrock")},
             "source":"user_assumed_vertical_thickness"}
-        for regions,parent in ((layers,net["excavation"]),(gross,value["gross"]["excavation"])):
+        for regions,parent in ((layers,net_excavation),(gross,gross_excavation)):
             error=abs(sum(g.area for g in regions.values())-parent.area)
             if error>max(1e-7,parent.area*1e-9):
                 raise NetworkSectionCalculationError("覆盖层与基岩开挖分项面积未守恒",code="layer_area_mismatch")
     if include_unclassified:
-        layers["unclassified_excavation"]=net["excavation"] if config is None else Polygon()
-        gross["unclassified_excavation"]=value["gross"]["excavation"] if config is None else Polygon()
-    return {**net,**layers},{**value["gross"],**gross}
+        layers["unclassified_excavation"]=net_excavation if config is None else Polygon()
+        gross["unclassified_excavation"]=gross_excavation if config is None else Polygon()
+    return {**net,**layers},{**gross_regions,**gross}
+
+
+def _partition_section_earthwork(value, net, construction, *, layered=False, include_unclassified=False):
+    gross = value["gross"]
+    owned_is_full_section = net is gross
+    net = _split_pipe_earthwork(value, net)
+    gross = net if owned_is_full_section else _split_pipe_earthwork(value, gross)
+    if layered:
+        return _layer_section(value, net, gross, construction, include_unclassified=include_unclassified)
+    return net, gross
 
 
 def _section_structure_fields(value, net, *, geometry_mapper=mapping):
@@ -1030,14 +1094,16 @@ def _section_structure_fields(value, net, *, geometry_mapper=mapping):
     return {"structure_geometry":structure_mapping(structure,geometry_mapper=geometry_mapper),
             "material_areas":{**{r:float(net.get(r,g).area) for r,g in structure["materials"].items()},
                               **{r:float(g.area) for r,g in net.items() if r.startswith("component__")}},
-            "net_material_geometry":{r:geometry_mapper(g) for r,g in net.items() if r not in ROLES+LAYER_ROLES+BACKFILL_ROLES},
+            "net_material_geometry":{r:geometry_mapper(g) for r,g in net.items() if r not in ROLES+LAYER_ROLES+OPTIONAL_EARTHWORK_ROLES},
             **({"backfill_split_elevation": value["backfill_split_elevation"]} if "backfill_split_elevation" in value else {}),
+            **({TOPSOIL_STRIPPING_THICKNESS_KEY: value[TOPSOIL_STRIPPING_THICKNESS_KEY]}
+               if TOPSOIL_STRIPPING_THICKNESS_KEY in value else {}),
             **({"geology":deepcopy(value["geology"])} if value.get("geology") else {}),
-            **({"terrain_case":deepcopy(value["terrain_case"]),
-                "effective_asset":{key:deepcopy(value["effective_asset"][key]) for key in
+            **({"terrain_case":deepcopy(value["terrain_case"])} if value.get("terrain_case") else {}),
+            **({"effective_asset":{key:deepcopy(value["effective_asset"][key]) for key in
                     ("asset_id","name","kind","section_type","section","construction","section_scheme_id",
                      "drawing_binding","parameter_sources","section_scheme_user_overrides")
-                    if key in value["effective_asset"]}} if value.get("terrain_case") else {}),
+                    if key in value["effective_asset"]}} if value.get("effective_asset") else {}),
             "quantity_components":deepcopy(value.get("quantity_components",[])),
             "vertical_slope":value["slope"],"construction_floor":value.get("floor_path",[]),
             "finished_profile":value.get("finished_profile",[])}
@@ -1278,33 +1344,41 @@ def _fixed_route_sampling(evaluator, catalog, assets, profile_step, *, cancelled
             breaks.update(s for p in parts for s in (p["station_start"],p["station_end"]) if a<s<b)
         reasons={s:{"asset_boundary"} for s in (a,b)}
         for station in breaks:reasons.setdefault(station,set()).add("construction_interface")
+        curve_parts = []
+        curve_ends = {}
+        for part in parts:
+            element = catalog.alignment.elements[part["primitive_id"]]
+            if element["kind"] != "arc":
+                continue
+            arc_ids.add(part["primitive_id"])
+            lo, hi = part["station_start"], part["station_end"]
+            curve_parts.append((element, lo, hi))
+            for station, reason in ((element["station_start"], "curve_start"), (element["station_end"], "curve_end")):
+                if lo <= station <= hi:
+                    curve_ends.setdefault(station, set()).add(reason)
+        interfaces = sorted(reasons.keys() | curve_ends.keys())
+        snap_tolerance = min(CURVE_STATION_MERGE_TOLERANCE_M, profile_step/4)
         first=math.ceil((a-offset)/profile_step)
         last=math.floor((b-offset)/profile_step)
         grid=(s for i in range(first,last+1)
             if a<(s:=offset+i*profile_step)<b
             and not math.isclose(s,a,rel_tol=0.,abs_tol=1e-8)
             and not math.isclose(s,b,rel_tol=0.,abs_tol=1e-8))
-        for station in grid:reasons.setdefault(station,set()).add("route_grid")
+        for station in grid:
+            index = bisect_left(interfaces, station)
+            nearest = min(interfaces[max(0,index-1):index+1], key=lambda s: abs(s-station))
+            if abs(nearest-station) <= snap_tolerance:
+                station = nearest
+            reasons.setdefault(station,set()).add("route_grid")
         base_stations=set(reasons)
         base_keys={(s,side) for s in base_stations for side in
             (("left","right") if s in breaks else ("left",) if s==b else ("right",))}
+        for station, labels in curve_ends.items():
+            reasons.setdefault(station, set()).update(labels)
+            # The change of curvature needs the two physical one-sided weights.
+            if a < station < b:
+                breaks.add(station)
         stations=sorted(reasons)
-        curve_parts=[]
-        for part in parts:
-            element=catalog.alignment.elements[part["primitive_id"]]
-            if element["kind"]!="arc":continue
-            arc_ids.add(part["primitive_id"])
-            lo,hi=part["station_start"],part["station_end"]
-            curve_parts.append((element,lo,hi))
-            for station,reason in ((element["station_start"],"curve_start"),(element["station_end"],"curve_end")):
-                if not lo<=station<=hi:continue
-                if station not in reasons:
-                    insort(stations,station);reasons[station]=set()
-                reasons[station].add(reason)
-                # Curvature jumps change A+k*M even when the geometry is
-                # tangent-continuous. Preserve true BC/EC and both one-sided
-                # weights; these physical interfaces must never be snapped.
-                if a<station<b:breaks.add(station)
         anchor_positions=list(stations)
         for element,lo,hi in curve_parts:
             merge_tolerance=min(CURVE_STATION_MERGE_TOLERANCE_M,_curve_max_span(element,profile_step)/4)
@@ -1583,6 +1657,7 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
         catalog=Catalog(alignment,assets,origin,widths)
         evaluator.catalog=catalog
         sections, section_states, section_lookup, weighted, gross_weighted = [], [], {}, {}, {}
+        topsoil_thicknesses = {}
         component_samples = {}
         total_evaluations=sum(len(v) for v in sampled.values())
         done=0
@@ -1596,18 +1671,13 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                 integration_updates.report(asset,value["station"],done,total_evaluations,
                     .4+.55*done/max(1,total_evaluations),force=done==0)
                 net,diagnostic=_net_section(evaluator,value,sampled,actual_lateral_step)
-                gross_regions=value["gross"]
-                if layer_roles:
-                    net,gross_regions=_layer_section(value,net,effective_construction(value.get("effective_asset",asset)),
-                        include_unclassified=bool(unlayered_ids))
-                if net is gross_regions:
-                    net = gross_regions = _split_backfill(value, net)
-                else:
-                    net = _split_backfill(value, net)
-                    gross_regions = _split_backfill(value, gross_regions)
-                section_roles = qroles+tuple(role for role in BACKFILL_ROLES if role in net)
+                net,gross_regions=_partition_section_earthwork(value,net,effective_construction(value.get("effective_asset",asset)),
+                    layered=bool(layer_roles),include_unclassified=bool(unlayered_ids))
+                section_roles = qroles+tuple(role for role in OPTIONAL_EARTHWORK_ROLES if role in net)
                 sid=f"r{refinement}-p{pid}-s{value['station'].hex()}-{value['side']}"
                 key=(pid,value["station"],value["side"])
+                if TOPSOIL_STRIPPING_THICKNESS_KEY in value:
+                    topsoil_thicknesses[key] = value[TOPSOIL_STRIPPING_THICKNESS_KEY]
                 roles={r:polygon_metrics(net[r],value["curvature"]) for r in section_roles}
                 if value.get("structure",{}).get("pipes") and "concrete" in roles:
                     # Pipe material follows its real spatial axis. A curved
@@ -1679,7 +1749,7 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
             else:
                 keys=[(pid,a,"right"),(pid,m,"right"),(pid,b,"left" if (pid,b,"left") in weighted else "right")]
             weights=(.5,.5) if fixed else (1/6,4/6,1/6)
-            segment_roles = qroles+tuple(role for role in BACKFILL_ROLES if any(role in weighted[k] for k in keys))
+            segment_roles = qroles+tuple(role for role in OPTIONAL_EARTHWORK_ROLES if any(role in weighted[k] for k in keys))
             volumes={r:(b-a)*sum(c*weighted[k].get(r,0.) for c,k in zip(weights,keys)) for r in segment_roles}
             gross_volumes={r:(b-a)*sum(c*gross_weighted[k].get(r,0.) for c,k in zip(weights,keys)) for r in segment_roles}
             row = row_values[part["asset_index"]]
@@ -1687,7 +1757,9 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                 row[r] = row.get(r,0.)+volume
                 totals[r] = totals.get(r,0.)+volume
                 gross_totals[r] = gross_totals.get(r,0.)+gross_volumes[r]
+            thickness = next((topsoil_thicknesses[k] for k in keys if k in topsoil_thicknesses), None)
             segments.append({"asset_id":part["asset_id"],"primitive_id":part["primitive_id"],"part_id":part["part_id"],
+                **({TOPSOIL_STRIPPING_THICKNESS_KEY: thickness} if thickness is not None else {}),
                 **({"start_part_id":keys[0][0],"end_part_id":keys[-1][0],
                     "start_primitive_id":catalog.parts[keys[0][0]]["primitive_id"],
                     "end_primitive_id":catalog.parts[keys[-1][0]]["primitive_id"],
@@ -1699,6 +1771,10 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                 **_with_fill(volumes),"integration_rule":"average_end_sections" if fixed else "actual_midpoint_Simpson", "gross_volumes":_with_fill(gross_volumes),
                 "quantity_items":(_integrate_endpoint_components if fixed else integrate_components)(
                     [component_samples[k] for k in keys], b-a, assets[part["asset_index"]], a, b)})
+        if "topsoil_stripping" in totals:
+            for volumes in (totals, gross_totals):
+                volumes["ordinary_excavation"] = volumes["excavation"] - volumes["topsoil_stripping"]
+                volumes["backfill_before_topsoil"] = volumes["backfill"] + volumes["topsoil_backfill_deduction"]
         rows=[{"asset_id":a["asset_id"],"name":a.get("name",a["asset_id"]),"kind":a.get("kind"),"section_type":a["section_type"],
                **{key:deepcopy(a[key]) for key in ("generated_aqueduct_foundation","parent_asset_id","parent_component_id",
                    "parent_route_id","parent_station_start","parent_station_end","flow_section") if key in a},
@@ -1815,7 +1891,9 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
             "unclassified_excavation_volume":totals.get("unclassified_excavation",0.)}
         validation["layered_excavation_scope"]=deepcopy(layer_scope)
         diagnostics.append({"code":"assumed_surface_thickness_geology","severity":"info",
-            "message":"基覆界面按用户输入的覆盖层竖直厚度由原地面下移生成，属于简化分层；覆盖层、基岩和未分层挖方均为天然开挖子项，不能重复累计。"})
+            "message":("基覆界面按用户输入的覆盖层竖直厚度由原地面下移生成。覆盖层、基岩和未分层挖方为普通开挖子项。"
+                if "topsoil_stripping" in totals else
+                "基覆界面按用户输入的覆盖层竖直厚度由原地面下移生成，属于简化分层；覆盖层、基岩和未分层挖方均为天然开挖子项，不能重复累计。")})
     if terrain_event_policy=="regular" and not fixed:
         diagnostics.append({"code":"regular_engineering_sections","severity":"info",
             "message":f"采用常规工程断面间距；每张断面均剖切原TIN，不按每个三角网顶点另加断面。全线分项按{relative_tolerance*100:g}%＋{absolute_tolerance:g}m³、逐对象分项按{asset_tolerance*100:g}%＋{asset_absolute:g}m³复核；局部积分段间距差仅供参考。"})

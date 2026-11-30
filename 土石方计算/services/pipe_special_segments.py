@@ -7,6 +7,7 @@ from math import fsum, inf
 
 from .default_section_schemes import restore_default_section_range
 from .earthwork_scope import trenchless_exclusions, trenchless_intersections, trenchless_range_covered
+from .pipe_construction_objects import pipe_station_bounds
 from .section_scheme_bindings import _overrides, _route, apply_section_scheme, format_station, parse_station
 from .replacement_geometry import replacement_overrides
 from .special_pipe_materials import (
@@ -122,6 +123,11 @@ def _positioned_pipe_scope(inputs, groups):
     owners = {_route(network): network for network in inputs.get("networks", [inputs])
               if _route(network) in routes}
     exclusions = trenchless_exclusions(inputs)
+    members = [(owners[group["route_id"]], part) for group in groups if group["route_id"] in owners
+               for part in group["parts"]]
+    if members:
+        first, last = pipe_station_bounds(inputs.get("networks", [inputs]), members, exclusions)
+        boundaries.update((first, last))
     excluded_by_route = {
         route: [(left, right) for left, right in trenchless_intersections(exclusions, owner, -inf, inf)
                 if left <= last and right >= first]
@@ -221,9 +227,8 @@ def _validate_open_cut_row(start, end, non_open_cut, prefix):
 
 
 def positioned_pipe_ranges(inputs, groups, ranges, *, prefix="K", editing=None, editing_group=None):
-    """Resolve station rows that each lie wholly within open-cut construction."""
+    """Resolve one or more continuous entries into their effective open-cut spans."""
     scope = _positioned_pipe_scope(inputs, groups)
-    non_open_cut = _known_non_open_cut(scope)
     resolved, records_by_group = [], {}
     for row, (start, end) in enumerate(ranges, 1):
         has_start, has_end = (value is not None and bool(str(value).strip()) for value in (start, end))
@@ -232,8 +237,9 @@ def positioned_pipe_ranges(inputs, groups, ranges, *, prefix="K", editing=None, 
         try:
             start, end = (_snap_displayed_station(parse_station(value, prefix=prefix), scope.boundaries)
                           if present else None for value, present in ((start, has_start), (end, has_end)))
-            _validate_open_cut_row(start, end, non_open_cut, prefix)
-            spans, _ = _resolve_positioned_pipe_spans(scope, start, end, prefix)
+            if start is None or end is None:
+                raise ValueError("缺少起点桩号" if start is None else "缺少终点桩号")
+            spans, gaps = _resolve_positioned_pipe_spans(scope, start, end, prefix)
             for span in spans:
                 group_id = span.group["group_id"]
                 if group_id not in records_by_group:
@@ -242,7 +248,7 @@ def positioned_pipe_ranges(inputs, groups, ranges, *, prefix="K", editing=None, 
                                              editing if group_id == editing_group else None)
         except ValueError as error:
             raise ValueError(f"第 {row} 行，{error}") from error
-        resolved.append((spans[0].start, spans[-1].end, row, spans))
+        resolved.append((start, end, row, spans, gaps))
     if not resolved:
         raise ValueError("请填写起点桩号和终点桩号")
     resolved.sort(key=lambda interval: (interval[0], interval[1]))
@@ -253,12 +259,29 @@ def positioned_pipe_ranges(inputs, groups, ranges, *, prefix="K", editing=None, 
     reference_row, reference_spans = resolved[0][2:4]
     specification = _positioned_specification(reference_spans[0])
     spans = []
-    for _, _, row, pieces in resolved:
+    skipped = []
+    for _, _, row, pieces, gaps in resolved:
         if _positioned_specification(pieces[0]) != specification:
             first, second = sorted((reference_row, row))
             raise ValueError(f"第 {first} 行与第 {second} 行的管道尺寸或材质不同，请分别保存")
         spans.extend(pieces)
-    return spans, []
+        skipped.extend(gaps)
+    return spans, skipped
+
+
+def skipped_trenchless_details(inputs, groups, gaps):
+    """Name each clipped crossing, including adjacent crossings with different methods."""
+    if not gaps:
+        return []
+    scope = _positioned_pipe_scope(inputs, groups)
+    details = set()
+    for gap_start, gap_end in gaps:
+        for record in scope.exclusions:
+            for owner in scope.owners.values():
+                for start, end in trenchless_intersections([record], owner, gap_start, gap_end):
+                    if end - start > _STATION_TOLERANCE:
+                        details.add((start, end, record.get("construction_method") or "非开挖"))
+    return sorted(details)
 
 
 def save_positioned_pipe_spans(inputs, spans, *, scheme, overrides=None, editing=None, editing_group=None):

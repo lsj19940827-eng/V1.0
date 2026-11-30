@@ -16,6 +16,9 @@ from .unsupported_pipe_ranges import (
 
 BOUNDARY_TOLERANCE_M = .001
 MAX_BOUNDARY_PROBE_SPACING_M = 2.
+_SURVEYED_TYPES = _CLOSED | {"trapezoidal_channel", "rectangular_channel", "u_channel", "compound_trapezoidal_channel"}
+SURVEY_GAP = "原地形缺测"
+SLOPE_OUTSIDE = "边坡放坡超测区"
 _DAYLIGHT_MESSAGES = (
     "边坡在有效地形范围内未与地面相交",
     "边坡超出有效地形范围",
@@ -25,15 +28,21 @@ _DAYLIGHT_MESSAGES = (
     "基岩边坡在有效地形范围内未与基覆界面或地面相交",
     "覆盖层边坡在有效地形范围内未与地面相交",
     "指定偏距超出有效地形范围",
-    "实际地形缺测，不能判别填挖工况",
 )
+
+def _gap_reason(error):
+    message = str(error)
+    if getattr(error, "code", "") == "section_terrain_unavailable" or any(s in message for s in (
+            "实际地形缺测", "实际地面线未覆盖结构宽度", "结构、工作面或目标范围存在缺测地形")):
+        return SURVEY_GAP
+    if any(s in message for s in _DAYLIGHT_MESSAGES):
+        return SLOPE_OUTSIDE
+    return None
 
 
 def is_unmeasured_terrain_error(error):
     """Recognize absent terrain and open daylight traces in section evaluation."""
-    return getattr(error, "code", "") == "section_terrain_unavailable" or any(
-        message in str(error) for message in _DAYLIGHT_MESSAGES
-    )
+    return _gap_reason(error) is not None
 
 
 def _check(cancelled):
@@ -167,8 +176,18 @@ def _search_width(boundary, evaluator, asset, part, element, profile_element, lo
     left, _, right, _ = structure["outer"].bounds if pipe_outer and structure.get("pipes") else (x0, z0, x1, z1)
     offsets = {0.}
     offsets.update(p.get("outer_bottom_offset", p["offset"]) for p in structure.get("pipes", []))
-    limit = max(abs(x0), abs(x1))
-    rises = [z0, z1+float(construction.get("final_cover_depth") or 0.)]
+    clearance = float(construction.get("excavation_clearance") or 0.)
+    limit = max(abs(x0), abs(x1)) + clearance
+    rises = [z0-clearance, z1+float(construction.get("final_cover_depth") or 0.)]
+    if clearance and asset.get("section_type") in {"u_channel", "trapezoidal_channel"}:
+        from .section_geometry import channel_crown_excavation_path
+        # A normal offset on a sloping wall can move the two crown edges
+        # horizontally by more than the entered perpendicular clearance.
+        crown_path = channel_crown_excavation_path(asset, structure)
+        for x, height in (crown_path[0], crown_path[-1]):
+            offsets.add(x)
+            limit = max(limit, abs(x))
+            rises.append(height)
     for x, h in construction_floor_steps(construction, structure) or []:
         limit = max(abs(x), limit)
         offsets.add(x)
@@ -221,9 +240,122 @@ def _probe_stations(lo, hi, spans, events):
     return sorted(stations)
 
 
+def _classified_intervals(stations, reason_at):
+    """Keep adjacent missing-survey and failed-daylight intervals distinct."""
+    def divide(left, right, before, after):
+        if before == after:
+            return [(left, right, before)]
+        if right-left <= BOUNDARY_TOLERANCE_M/2:
+            # Retain the surveyed side of a located boundary for the actual end cut.
+            roundoff = max(1.e-12, 16*max(math.ulp(left), math.ulp(right)))
+            split = (max(stations[0], left-roundoff) if before is None else
+                     min(stations[-1], right+roundoff) if after is None else (left+right)/2)
+            return [(left, split, before), (split, right, after)]
+        middle = (left+right)/2
+        center = reason_at(middle)
+        return divide(left, middle, before, center) + divide(middle, right, center, after)
+
+    reasons = [reason_at(station) for station in stations]
+    for left, right, before, after in zip(stations, stations[1:], reasons, reasons[1:]):
+        for a, b, reason in divide(left, right, before, after):
+            if reason and b > a:
+                yield a, b, reason
+
+
+def _design_slope_guides(asset, structure, evaluator):
+    """Draw design grades from the same construction feet as the quantity cut."""
+    from .construction_rules import effective_construction
+    from .section_geometry import add_foundation_materials, construction_on_ground, slope_grades
+    if (asset["section_type"] not in _SURVEYED_TYPES - _CLOSED or structure.get("dedicated_construction")
+            or "retaining_wall" in structure.get("component_regions", {})
+            or asset.get("section_scheme_terrain_variants") or asset.get("section_scheme_selectors")):
+        return []
+    construction = effective_construction(asset)
+    structure = add_foundation_materials(structure, construction, arc_segments=evaluator.arc_segments)
+    _, floor, _, crest = structure["occupancy"].bounds
+    footprint = construction_on_ground(asset, structure, (), bottom=min(evaluator.zmin, floor)-2.,
+                                       top=max(evaluator.zmax, crest)+2., review_footprint=True)
+    guides = []
+    for filling, kind, feet in ((False, "cut", footprint["floor_path"]), (True, "fill", footprint["crowns"])):
+        if not feet or not filling and construction.get("excavation_layer_mode") == "surface_thickness":
+            continue
+        for side, direction, start in (("left", -1., feet[0]), ("right", 1., feet[-1])):
+            if filling and not (construction.get("bank_stages_"+side) or construction.get("bank_slope_"+side) is not None):
+                continue
+            path = [list(start)]
+            # These are design guides without a surveyed intersection. Display
+            # one section height of the grade without defining a fictitious toe.
+            remaining = max(1., crest-floor)
+            for grade in slope_grades(construction, side, filling=filling):
+                height = min(grade.height, remaining)
+                x, z = path[-1]
+                path.append([x + direction*grade.ratio*height, z + (-height if filling else height)])
+                remaining -= height
+                if remaining <= 0:
+                    break
+                if grade.berm_width:
+                    path.append([path[-1][0]+direction*grade.berm_width, path[-1][1]])
+            guides.append({"kind": kind, "points": path})
+    return guides
+
+
+def review_unmeasured_section(evaluator, catalog, asset, mid, side="right"):
+    """Freeze one measured cross-cut, including finite rays that stop at a survey edge."""
+    part = catalog.parts[catalog.part_at(asset["asset_id"], mid, side)]
+    center, tangent, curvature = evaluator.frame(part, mid)
+    normal = np.array([tangent[1], -tangent[0]])
+    trace = []
+    try:
+        evaluator.exact(part, mid, side)
+    except ValueError as error:
+        if not is_unmeasured_terrain_error(error):
+            raise
+        trace = getattr(error.__cause__, "slope_trace", [])
+    from .section_geometry import section_structure
+    z, slope = evaluator.profile_at(part["asset_index"], mid, side)
+    structure = section_structure(asset, elevation=z, slope=slope, arc_segments=evaluator.arc_segments,
+                                  station=mid, side=side, plan_curvature=curvature)
+    lining = structure["materials"].get("concrete")
+    outline = lining if lining is not None and not lining.is_empty else structure["outer"]
+    polygons = [outline] if outline.geom_type == "Polygon" else list(outline.geoms)
+    wall = structure.get("component_regions", {}).get("retaining_wall")
+    if wall:
+        geometry = wall["geometry"]
+        polygons.extend([geometry] if geometry.geom_type == "Polygon" else geometry.geoms)
+    profiles = [[list(p) for p in ring.coords] for polygon in polygons
+                for ring in (polygon.exterior, *polygon.interiors)]
+    left, _, right, _ = structure["outer"].bounds
+    guides = [] if trace else _design_slope_guides(asset, structure, evaluator)
+    offsets = [left, right, *(x for profile in profiles for x,_ in profile), *(x for x, _ in trace),
+               *(x for guide in guides for x,_ in guide["points"])]
+    padding = max(3., (max(offsets)-min(offsets))/2)
+    x_min, x_max = min(offsets)-padding, max(offsets)+padding
+    world = center + catalog.origin_xy
+    samples = evaluator.interp.section_line(world, normal, x_min, x_max)
+    if not any(math.isfinite(h) for _, h in samples):
+        x0, y0, x1, y1 = evaluator._terrain_bbox
+        limits = (np.array([(x0,y0),(x0,y1),(x1,y0),(x1,y1)])-world) @ normal
+        line = evaluator.interp.section_line(world, normal, min(x_min, limits.min()-padding),
+                                             max(x_max, limits.max()+padding))
+        measured = [x for x, h in line if math.isfinite(h)]
+        if measured:
+            # Show the nearest surveyed edge and a short stretch of adjacent ground.
+            nearest = min(measured, key=lambda x: max(x_min-x, x-x_max, 0.))
+            x_min, x_max = min(x_min, nearest-padding), max(x_max, nearest+padding)
+            samples = evaluator.interp.section_line(world, normal, x_min, x_max)
+    ground = [[float(x), float(h) if math.isfinite(h) else None] for x, h in samples]
+    survey_edges = [point for i, point in enumerate(ground)
+                    if point[1] is not None and x_min+1e-8 < point[0] < x_max-1e-8
+                    and (i == 0 or i == len(ground)-1 or ground[i-1][1] is None or ground[i+1][1] is None)]
+    return {"station": mid-asset["station_offset"], "side": side, "design_elevation": z,
+            "ground_points": ground, "survey_edges": survey_edges,
+            "structure_profiles": profiles, "design_slope_guides": guides,
+            "slope_trace": [[float(x), float(h)] for x, h in trace]}
+
+
 def detect_unmeasured_terrain_ranges(tin, inputs, *, accuracy=None, cancelled=None, progress=None,
                                      collect_deferrals=False):
-    """Probe closed conduits with the same original-TIN section evaluator as calculation."""
+    """Probe channels and closed conduits using their actual construction section."""
     from .dedicated_structure_geometry import dedicated_break_stations
     from .network_section_calculator import _Sections, _curve_cut_stations, _profile
     from .network_section_projection import Catalog
@@ -232,13 +364,13 @@ def detect_unmeasured_terrain_ranges(tin, inputs, *, accuracy=None, cancelled=No
     if tin is None:
         return []
     networks = inputs.get("networks", [inputs])
-    if not any(a.get("enabled", True) and a.get("section_type") in _CLOSED
+    if not any(a.get("enabled", True) and a.get("section_type") in _SURVEYED_TYPES
                for n in networks for a in n.get("assets", [])):
         return []
     _check(cancelled)
     _, normalized, _ = prepare_workbench_inputs(tin, inputs, collect_deferrals=collect_deferrals)
     assets = normalized["assets"]
-    eligible = [a for a in assets if a["section_type"] in _CLOSED]
+    eligible = [a for a in assets if a["section_type"] in _SURVEYED_TYPES]
     if not eligible:
         return []
     feedback = _RangeScanProgress(progress, "terrain_coverage", "检查地形覆盖区间", len(eligible))
@@ -285,7 +417,7 @@ def detect_unmeasured_terrain_ranges(tin, inputs, *, accuracy=None, cancelled=No
                     # With no naked edge in the swept envelope, its middle
                     # identifies the entire cell as surveyed or uncovered.
                     if not evaluator.interp.covers_plan_point(_xy(element, mid)):
-                        intervals.append((lo, hi))
+                        intervals.append((lo, hi, SURVEY_GAP))
                     continue
 
                 @lru_cache(maxsize=4096)
@@ -296,9 +428,10 @@ def detect_unmeasured_terrain_ranges(tin, inputs, *, accuracy=None, cancelled=No
                     side = "left" if station == hi else "right"
                     try:
                         evaluator.exact(part, station, side)
-                        return True
+                        return None
                     except ValueError as error:
-                        if not is_unmeasured_terrain_error(error):
+                        reason = _gap_reason(error)
+                        if reason is None:
                             raise
                     if feet_model is not None:
                         if support_index is None:
@@ -309,51 +442,43 @@ def detect_unmeasured_terrain_ranges(tin, inputs, *, accuracy=None, cancelled=No
                             ground = [_ground_under(support_index, element, station, foot, faces)[0]
                                       for foot in feet]
                         except UnsupportedPipeTerrainError:
-                            return False
+                            return SURVEY_GAP
                         # A known positive support gap belongs to the original
                         # suspension detector, even if a fill toe also escapes.
                         if any(foot["bottom"] - height > 256*max(math.ulp(height), math.ulp(foot["bottom"]),
                                                                   math.ulp(1.))
                                for height, foot in zip(ground, feet)):
-                            return True
-                    return False
+                            return None
+                    return reason
 
                 first, last = math.ceil((lo-offset)/step), math.floor((hi-offset)/step)
                 production_grid = (offset+i*step for i in range(first, last+1))
                 events.extend(s for s in (*production_grid, *curve_stations) if lo < s < hi)
                 stations = _probe_stations(lo, hi, risk, events)
-                statuses = [known(s) for s in stations]
-                start = lo if not statuses[0] else None
-                for left, right, left_ok, right_ok in zip(stations, stations[1:], statuses, statuses[1:]):
-                    if left_ok == right_ok:
-                        continue
-                    while right-left > BOUNDARY_TOLERANCE_M/2:
-                        center = (left+right)/2
-                        if known(center) == left_ok:
-                            left = center
-                        else:
-                            right = center
-                    if right_ok:
-                        intervals.append((start, min(hi, right+BOUNDARY_TOLERANCE_M/4)))
-                        start = None
-                    else:
-                        start = max(lo, left-BOUNDARY_TOLERANCE_M/4)
-                if start is not None:
-                    intervals.append((start, hi))
+                intervals.extend(_classified_intervals(stations, known))
         merged = []
-        for a, b in sorted(intervals):
-            if b <= a:
-                continue
-            if merged and a <= merged[-1][1]+1e-9:
-                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        for a, b, reason in sorted(intervals):
+            if merged and reason == merged[-1][2] and a <= merged[-1][1]+1e-9:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b), reason)
             else:
-                merged.append((a, b))
+                merged.append((a, b, reason))
+        # A route moved entirely outside a preselected terrain corridor needs
+        # that corridor rebuilt. Only its original survey can establish a gap.
+        if (getattr(tin, "import_report", {}).get("corridor_preparation") and
+            all(reason == SURVEY_GAP for _, _, reason in merged) and
+            abs(math.fsum(b-a for a,b,_ in merged) - (asset["station_end"]-asset["station_start"])) < 1.e-8):
+            x0, y0, x1, y1 = tin.get_bbox()
+            axis_bounds = [_cell_bounds(alignment.elements[p["primitive_id"]], p["station_start"], p["station_end"], 0.)
+                           for p in catalog._parts_by_asset[asset_id]]
+            if all(hi_x < x0 or hi_y < y0 or lo_x > x1 or lo_y > y1
+                   for lo_x, lo_y, hi_x, hi_y in axis_bounds):
+                continue
         found.extend({
             "network_id": asset["route_id"], "asset_id": asset["original_asset_id"],
             "name": asset.get("name", ""), "station_start": a-offset, "station_end": b-offset,
-            "length_m": b-a, "reason": "地形缺测或施工断面超出有效地形",
+            "length_m": b-a, "reason": reason, "review_section": review_unmeasured_section(evaluator, catalog, asset, (a+b)/2),
             "station_boundary_tolerance_m": BOUNDARY_TOLERANCE_M,
-        } for a, b in merged)
+        } for a, b, reason in merged)
     _check(cancelled)
     feedback.finish()
     return found

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 import math
-from shapely.geometry import shape, LineString, Polygon, box
+from shapely.geometry import shape, LineString, Point, Polygon, box
 from shapely.errors import ShapelyError
 
 from .contracts import ConstructionInputError
@@ -27,7 +27,7 @@ def support_required(asset):
     construction=asset.get("construction",{})
     pipe=asset.get("kind") in {"pipe","pressure_pipe","siphon"} or asset.get("section_type")=="circular_siphon"
     closed=asset.get("section_type") in {"rectangular_culvert","arch_culvert","circular_culvert"}
-    return (closed or pipe and construction.get("installation_mode")=="buried") and construction.get("target_mode")=="restore_terrain"
+    return (closed or pipe and construction.get("installation_mode")=="buried") and construction.get("target_mode") in {"restore_terrain","finished_profile"}
 
 
 def _finite(value,label):
@@ -39,8 +39,9 @@ def _finite(value,label):
 
 def inspect_section_support(asset,record):
     if not support_required(asset):return {"applicable":False,"passed":True,"checked_contacts":0,"diagnostics":[]}
+    explicit_finish = asset["construction"]["target_mode"] == "finished_profile"
     common={"asset_id":record.get("asset_id",asset.get("asset_id")),"station":record.get("station"),
-            "side":record.get("side","right"),"mode":"buried_restore_terrain"}
+            "side":record.get("side","right"),"mode":"finished_profile" if explicit_finish else "buried_restore_terrain"}
     diagnostics=[];clearances=[];fill_supported=0
     try:
         ground=[(_finite(x,"地面偏距"),_finite(z,"地面高程")) for x,z in record.get("ground_points",[])]
@@ -89,14 +90,16 @@ def inspect_section_support(asset,record):
                 bottom=min(z for x,z in coords);found=False
                 for (x0,z0),(x1,z1) in zip(coords,coords[1:]):
                     if z0==bottom and z1==bottom and x0!=x1:
-                        lo,hi=sorted((x0,x1));contacts.extend((x,bottom,"culvert_material_footprint") for x in
+                        lo,hi=sorted((x0,x1));footprints.append((lo,hi,bottom));contacts.extend((x,bottom,"culvert_material_footprint") for x in
                             [lo,*[x for x in positions if lo<x<hi],hi]);found=True
                 if not found:raise ValueError("暗涵实际结构底部没有可核查的平底足迹")
         if not contacts:raise ValueError("实际支承接触点未知")
         final_target = None
         final_support = None
-        if is_circular_culvert(asset):
+        if is_circular_culvert(asset) or explicit_finish:
             target_data=(record.get("construction_geometry") or {}).get("target")
+            if explicit_finish and target_data is None:
+                raise ValueError("指定完成面缺少实际土体边界")
             if target_data is not None:
                 final_target=shape(target_data)
                 if not final_target.is_valid:raise ValueError("实际完成土体无效，不能确认填筑支承")
@@ -106,6 +109,11 @@ def inspect_section_support(asset,record):
                 # events between natural-ground vertices. A floating pad or
                 # an interior gap must not pass by touching sampled points.
                 for lo,hi,support in footprints:
+                    if explicit_finish and not final_support.covers(LineString([(lo, support), (hi, support)])):
+                        diagnostics.append({**common, "code":"floating_buried_support", "offset_start":lo,
+                            "offset_end":hi, "support_elevation":support, "contact_kind":"material_footprint_strip",
+                            "message":"指定完成面未覆盖完整支承底面，请核对高程和宽度"})
+                        continue
                     low=min(support,*(z for _,z in ground))-1.
                     original_soil=Polygon([(positions[0],low),(positions[-1],low),*reversed(ground)])
                     required_fill=box(lo,low,hi,support).difference(original_soil)
@@ -116,6 +124,10 @@ def inspect_section_support(asset,record):
         for x,support,kind in contacts:
             terrain=ground_at(x);clearance=terrain-support;clearances.append(clearance)
             rounding=256*max(math.ulp(terrain),math.ulp(support),math.ulp(1.))
+            if explicit_finish and not final_support.covers(Point(x,support)):
+                diagnostics.append({**common,"code":"floating_buried_support","offset":x,"support_elevation":support,
+                    "terrain_elevation":terrain,"contact_kind":kind,"message":"指定完成面未达到支承足点，请核对高程和宽度"})
+                continue
             if clearance < -rounding:
                 # A separately counted embankment may support a closed round
                 # culvert above natural ground. Check the entire vertical

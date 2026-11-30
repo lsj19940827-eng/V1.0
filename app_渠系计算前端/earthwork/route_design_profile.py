@@ -1,20 +1,21 @@
-"""Read-only design longitudinal profiles grouped by the engineering line."""
+"""Whole-line design and terrain profiles with co-located pipe source settings."""
 from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from 土石方计算.services.batch_cover_profiles import is_pressure_cover_asset
-from 土石方计算.services.design_profiles import clip_design_profile, normalize_design_profile
+from 土石方计算.services.design_profiles import clip_design_profile, normalize_design_profile, pipe_axis_profile
 from 土石方计算.services.earthwork_scope import (
-    _number, trenchless_exclusions, trenchless_intersections, trenchless_method,
+    _number, trenchless_design_profile, trenchless_exclusions, trenchless_intersections, trenchless_method,
 )
 from 土石方计算.services.section_scheme_bindings import format_station
+from 土石方计算.services.section_geometry import pipe_specs
 
-from .pipe_design_preview import ProfilePreviewPane
+from .pipe_design_preview import ProfilePreviewPane, ProfilePreviewSeries
 
 
 def _span(start, end):
@@ -42,6 +43,18 @@ def _profile_in_span(source, span, *, reference=None):
         return None
 
 
+def _design_axis(asset, profile):
+    if profile["reference"] == "pipe_axis":
+        return profile
+    try:
+        first = pipe_specs(asset.get("section") or {})[0]
+        radius = first["outer_diameter"] / 2
+        return pipe_axis_profile({**asset, "design_profile": profile}, radius, radius)
+    except (ValueError, TypeError, KeyError, IndexError):
+        # The source reference is still available when pipe dimensions are pending.
+        return profile
+
+
 @dataclass(frozen=True, slots=True)
 class ChannelProfileGroup:
     name: str
@@ -50,6 +63,7 @@ class ChannelProfileGroup:
     members: tuple
     bores: tuple
     alignments: tuple
+    connections: tuple
 
     @property
     def span(self):
@@ -57,6 +71,10 @@ class ChannelProfileGroup:
         return f"{format_station(start, self.station_prefix)} ～ {format_station(end, self.station_prefix)}"
 
     def read_profiles(self):
+        for series in self.read_series():
+            yield series.profile
+
+    def read_series(self):
         for _, asset in self.members:
             if asset.get("pipe_profile_choice") == "pending_gap" or trenchless_method(asset):
                 continue
@@ -67,24 +85,39 @@ class ChannelProfileGroup:
                 reference = (asset.get("alignment") or {}).get("elevation_reference")
             profile = _profile_in_span(asset, (start, end), reference=reference)
             if profile is not None:
-                yield profile
+                if is_pressure_cover_asset(asset):
+                    role = "cover" if asset.get("axis_source") == "terrain_and_user_cover_depth" else "pipe"
+                    profile = _design_axis(asset, profile)
+                else:
+                    role = {"open_channel": "channel", "aqueduct": "aqueduct", "tunnel": "tunnel",
+                            "culvert": "culvert", "siphon": "pipe"}.get(asset.get("kind"), "")
+                yield ProfilePreviewSeries(profile, role)
         for bore in self.bores:
             span = _asset_span(bore)
             original = bore.get("original_asset_snapshot") or bore
-            source = bore.get("trenchless_route_profile") or original.get("trenchless_route_profile")
-            if not source and not (original.get("longitudinal_is_example") or original.get("test_only")
-                    or original.get("axis_source") == "terrain_and_user_cover_depth"
-                    or (original.get("construction") or {}).get("burial_mode") == "cover_depth"):
-                source = original
+            source = trenchless_design_profile(bore)
             if span is not None and source:
                 clipped = max(self.station_bounds[0], span[0]), min(self.station_bounds[1], span[1])
                 profile = _profile_in_span(source, clipped)
                 if profile is not None:
-                    yield profile
+                    yield ProfilePreviewSeries(_design_axis(original, profile), "trenchless")
+
+    def boundaries(self):
+        from .section_preparation import building_display_name
+        rows = [(start, end, building_display_name(asset)) for _, asset in self.members
+                if (span := _asset_span(asset)) for start, end in (span,)]
+        rows.extend((start, end, bore.get("construction_method") or bore.get("name") or "非开挖")
+                    for bore in self.bores if (span := _asset_span(bore)) for start, end in (span,))
+        rows.extend((*_asset_span(candidate), candidate.get("name") or "连接段") for candidate in self.connections)
+        boundaries = {end: f"{name}终点" for _, end, name in rows}
+        for start, end, name in sorted(rows):
+            boundaries[start] = name
+        return tuple((station, f"{format_station(station, self.station_prefix)} {name}".strip())
+                     for station, name in sorted(boundaries.items()))
 
 
 def channel_profile_groups(inputs, displayed_routes):
-    """Return full-line previews for routes with channels or only non-open-cut spans.
+    """Return one full-line preview of each displayed route.
 
     The application's displayed route IDs identify related network slices. A design
     profile is clipped to its existing asset interval, so missing portions stay gaps.
@@ -110,35 +143,37 @@ def channel_profile_groups(inputs, displayed_routes):
             group, name = bore_routes.get(route_id, (route_id, bore.get("route_name") or route_name))
             bores_by_group[group].append((span, bore, name))
     result = {}
+    connections = defaultdict(list)
+    for candidate in inputs.get("transition_candidates", ()):
+        route_id = str(candidate.get("route_id") or "water_profile")
+        if route_id in displayed_routes and _asset_span(candidate):
+            connections[displayed_routes[route_id][0]].append(candidate)
     for group in dict.fromkeys((*networks_by_group, *bores_by_group)):
         entries = networks_by_group.get(group, ())
         stationed = [(span, network, asset) for network, _ in entries for asset in network.get("assets", ())
                      if (span := _asset_span(asset)) is not None]
-        includes_channel = any(not is_pressure_cover_asset(asset) and not trenchless_method(asset)
-                               for _, _, asset in stationed)
         direct_bores = bores_by_group.get(group, ())
-        if not includes_channel and (not direct_bores or any(not trenchless_method(asset)
-                for network, _ in entries for asset in network.get("assets", ()))):
-            continue
-
         extents = [span for span, _, _ in stationed]
-        if not includes_channel:
-            extents.extend(span for span, _, _ in direct_bores)
+        extents.extend(span for span, _, _ in direct_bores)
+        extents.extend(_asset_span(candidate) for candidate in connections[group])
         for network, _ in entries:
             declared = network.get("source_route_extent")
             if isinstance(declared, (list, tuple)) and len(declared) == 2:
                 extent = _span(*declared)
                 if extent is not None:
                     extents.append(extent)
+        if not extents:
+            continue
         start = min(extent[0] for extent in extents)
         end = max(extent[1] for extent in extents)
-        if includes_channel:
-            bores = tuple(bore for bore in all_bores
-                          if any(trenchless_intersections([bore], network, start, end) for network, _ in entries))
-        else:
-            bores = tuple(bore for _, bore, _ in direct_bores)
+        owned = {id(bore) for _, bore, _ in direct_bores}
+        bores = tuple(bore for bore in all_bores if id(bore) in owned or any(
+            trenchless_intersections([bore], network, start, end) for network, _ in entries))
         alignments = {id(network["alignment"]): network["alignment"]
                       for network, _ in entries if network.get("alignment")}
+        for candidate in connections[group]:
+            if plan := candidate.get("plan_alignment"):
+                alignments[id(plan)] = plan
         for bore in bores:
             if elements := bore.get("plan_elements"):
                 alignments[id(elements)] = {"elements": elements, "ip_points": [],
@@ -147,13 +182,15 @@ def channel_profile_groups(inputs, displayed_routes):
         result[group] = ChannelProfileGroup(
             name, first.get("station_prefix") or "K", (start, end),
             tuple((network, asset) for _, network, asset in sorted(stationed, key=lambda entry: entry[0][0])),
-            bores, tuple(alignments.values()),
+            bores, tuple(alignments.values()), tuple(connections[group]),
         )
     return result
 
 
 class RouteDesignProfilePage(QWidget):
     """Display the adopted longitudinal design and available original ground."""
+
+    source_selected = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -170,11 +207,37 @@ class RouteDesignProfilePage(QWidget):
         self._preview = ProfilePreviewPane(self)
         self.chart, self.status = self._preview.chart, self._preview.status
         layout.addWidget(self._preview, 1)
+        self.source_box = QWidget()
+        self.source_layout = QVBoxLayout(self.source_box)
+        self.source_layout.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("管段纵断面来源设置"))
+        self.source_choice = QComboBox()
+        self.source_choice.setAccessibleName("设计纵断面管段")
+        bar.addWidget(self.source_choice, 1)
+        self.source_layout.addLayout(bar)
+        self.source_choice.activated.connect(lambda _: self.source_selected.emit(self.source_choice.currentData()))
+        self.source_box.hide()
+        layout.addWidget(self.source_box)
+
+    def mount_source_editor(self, editor, choices, selected):
+        with QSignalBlocker(self.source_choice):
+            self.source_choice.clear()
+            for key, label in choices:
+                self.source_choice.addItem(label, key)
+                if key == selected:
+                    self.source_choice.setCurrentIndex(self.source_choice.count()-1)
+        self.source_box.setVisible(bool(choices))
+        if choices:
+            self.source_layout.addWidget(editor)
+            editor.setProperty("routeProfileSourceBar", True)
+            editor.show()
 
     def set_context(self, group, *, terrain=None):
         if group is self._group and terrain is self._terrain:
             return
         self._group, self._terrain = group, terrain
+        self.chart.set_boundaries(group.boundaries() if group else ())
         self.title.setText(f"{group.name} · 设计纵断面" if group else "设计纵断面")
         if self.isVisible():
             self._start()
@@ -185,7 +248,7 @@ class RouteDesignProfilePage(QWidget):
             self._preview.clear()
             self.status.setText("暂无可预览的设计纵断面")
             return
-        self._preview.prepare(group.read_profiles, terrain=self._terrain, alignment=group.alignments or None,
+        self._preview.prepare(group.read_series, terrain=self._terrain, alignment=group.alignments or None,
                               station_prefix=group.station_prefix, station_bounds=group.station_bounds)
         self._preview.start()
 

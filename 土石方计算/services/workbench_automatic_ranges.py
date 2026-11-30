@@ -2,18 +2,28 @@
 from copy import deepcopy
 import math
 
+from .tunnel_exposure_scope import TUNNEL_EXPOSED_CODE, TUNNEL_EXPOSED_FIELD
+from .unmeasured_terrain_scope import AUTOMATIC_TERRAIN_GAP_CODE, AUTOMATIC_TERRAIN_GAP_FIELD
+
+REVIEW_RANGE_FIELDS = {AUTOMATIC_TERRAIN_GAP_CODE: AUTOMATIC_TERRAIN_GAP_FIELD,
+                       TUNNEL_EXPOSED_CODE: TUNNEL_EXPOSED_FIELD}
+
 
 def restore_workbench_automatic_ranges(inputs):
     from .unsupported_pipe_scope import AUTOMATIC_UNSUPPORTED_PIPE_FIELD, restore_automatic_exclusions
     from .unmeasured_terrain_scope import AUTOMATIC_TERRAIN_GAP_FIELD, restore_automatic_terrain_gaps
     from .tunnel_exposure_scope import TUNNEL_EXPOSED_FIELD, restore_tunnel_exposure
 
+    previous = inputs
     if TUNNEL_EXPOSED_FIELD in inputs:
         inputs = restore_tunnel_exposure(inputs)
     if AUTOMATIC_UNSUPPORTED_PIPE_FIELD in inputs:
         inputs = restore_automatic_exclusions(inputs)
     if AUTOMATIC_TERRAIN_GAP_FIELD in inputs:
         inputs = restore_automatic_terrain_gaps(inputs)
+    if inputs is not previous:
+        from .workbench_scope import clear_automatic_schedule_deferrals
+        clear_automatic_schedule_deferrals(inputs)
     return inputs
 
 
@@ -58,7 +68,10 @@ def prepare_workbench_automatic_ranges(tin, inputs, settings, *, cancelled=None,
                      f"已跳过{report['range_count']}处地形缺测区段，共{report['total_length_m']:.3f}m。")
     elif restored is not inputs:
         inputs = restored
-    return prepare_automatic_unsupported_ranges(tin, inputs, cancelled=cancelled, progress=progress)
+    scoped = prepare_automatic_unsupported_ranges(tin, inputs, cancelled=cancelled, progress=progress)
+    from .workbench_scope import defer_incomplete_range_schedules
+    defer_incomplete_range_schedules(restored, scoped)
+    return scoped
 
 
 def skipped_workbench_section(inputs, asset_id, station, side):
@@ -79,9 +92,12 @@ def skipped_workbench_section(inputs, asset_id, station, side):
     if exposed is not None:
         from ..io.concise_quantities import station_label
         start, end = (station_label(exposed[key]) for key in ("station_start", "station_end"))
+        review = exposed.get("review_section") or {}
         return {"section_id": f"skipped-{asset_id}-{station.hex()}-{side}", "asset_id": asset_id,
                 "station": station, "side": side, "view_only": True, "skipped": True,
                 "skip_code": exposed["code"], "excluded_range": exposed, "roles": {},
+                "review_section": review if review and review["station"] == station
+                                  and side == review.get("side", "right") else None,
                 "message": f"隧洞露顶待计 {start}～{end}，长度 {exposed['length_m']:.3f} m。"}
     return None
 

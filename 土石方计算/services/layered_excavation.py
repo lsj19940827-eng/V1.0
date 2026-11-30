@@ -12,13 +12,13 @@ import math
 from shapely.geometry import Polygon
 
 from ..core.construction_geometry import _polygonal, _validate_region
-from ..core.cross_section import CrossSectionCalculator, _validated_line
+from ..core.cross_section import CrossSectionCalculator, _validated_line, daylight_error
 from .contracts import ConstructionInputError, finite_number
 
 
 SURFACE_THICKNESS_MODE = "surface_thickness"
 LAYERED_SECTION_TYPES = frozenset({
-    "trapezoidal_channel", "rectangular_channel", "u_channel",
+    "trapezoidal_channel", "rectangular_channel", "u_channel", "compound_trapezoidal_channel",
     "rectangular_culvert", "circular_culvert", "arch_culvert",
     "circular_siphon", "circular_channel",
 })
@@ -164,7 +164,8 @@ def trace_layered_to_ground(start, ground, construction, side, direction=None):
         target = ground if config.overburden_thickness == 0 else interface
         hit = CrossSectionCalculator._ray_ground_hit(point, (direction * ratio, 1.), target)
         if hit is None:
-            raise ConstructionInputError("基岩边坡在有效地形范围内未与基覆界面或地面相交，请扩大地形范围或复核坡比")
+            raise daylight_error(ConstructionInputError("基岩边坡在有效地形范围内未与基覆界面或地面相交"),
+                                 points, (direction * ratio, 1.), ground)
         point = hit[1]
         if hit[0] > _TOL:
             points.append(point)
@@ -173,7 +174,8 @@ def trace_layered_to_ground(start, ground, construction, side, direction=None):
     ratio = config.slope("overburden", side)
     hit = CrossSectionCalculator._ray_ground_hit(point, (direction * ratio, 1.), ground)
     if hit is None:
-        raise ConstructionInputError("覆盖层边坡在有效地形范围内未与地面相交，请扩大地形范围或复核坡比")
+        raise daylight_error(ConstructionInputError("覆盖层边坡在有效地形范围内未与地面相交"),
+                             points, (direction * ratio, 1.), ground)
     _check_cover_trace(point, hit[1], interface, ratio, direction)
     if hit[0] > _TOL:
         points.append(hit[1])

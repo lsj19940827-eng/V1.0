@@ -4,12 +4,13 @@ from __future__ import annotations
 from math import fsum
 
 from .earthwork_scope import _number, trenchless_exclusions, trenchless_method
+from .pipe_construction_objects import pipe_station_bounds
 from .pipe_special_segments import is_special_pipe_object
 from .section_scheme_bindings import _root, _route
 from .special_pipe_materials import _axis_length, _continuous_pipe_axis_length
 
 
-def _route_axis(inputs, members, groups):
+def _route_axis(networks, members, groups, exclusions, bounds):
     if not members or any(part.get("pipe_profile_choice") == "pending_gap" for _, part in members):
         return None, None
     gaps = [after["station_start"] - before["station_end"]
@@ -23,7 +24,7 @@ def _route_axis(inputs, members, groups):
         lengths = {id(part): _axis_length(part) for _, part in members}
     except (KeyError, TypeError, ValueError):
         return None, None
-    return _continuous_pipe_axis_length(trenchless_exclusions(inputs), members, lengths)
+    return _continuous_pipe_axis_length(exclusions, members, lengths, networks, station_bounds=bounds)
 
 
 def _known_sum(lengths):
@@ -40,14 +41,17 @@ def pipe_special_route_overview(inputs, member_identities, records, *, material_
     """
     identities = set(member_identities)
     members = []
-    for owner in inputs.get("networks", [inputs]):
+    networks = inputs.get("networks", [inputs])
+    for owner in networks:
         route = _route(owner)
         for part in owner.get("assets", ()):
             if ((route, _root(part)) in identities and is_special_pipe_object(part) and not trenchless_method(part)
                     and part.get("station_start") is not None and part.get("station_end") is not None):
                 members.append((owner, part))
     members.sort(key=lambda member: member[1]["station_start"])
-    axis_length, axis_basis = _route_axis(inputs, members, material_groups)
+    exclusions = trenchless_exclusions(inputs)
+    bounds = pipe_station_bounds(networks, members, exclusions) if members else (None, None)
+    axis_length, axis_basis = _route_axis(networks, members, material_groups, exclusions, bounds)
 
     def share(length):
         return (length / axis_length * 100 if length is not None and axis_length and axis_length > 0
@@ -73,8 +77,8 @@ def pipe_special_route_overview(inputs, member_identities, records, *, material_
         scheme_totals.append({"scheme": scheme, "length_m": length, "percent": share(length)})
     total = _known_sum(lengths)
     return {
-        "station_start": members[0][1]["station_start"] if members else None,
-        "station_end": max((part["station_end"] for _, part in members), default=None),
+        "station_start": bounds[0],
+        "station_end": bounds[1],
         "axis_length_m": axis_length,
         "axis_basis": axis_basis,
         "record_percentages": tuple(row_percentages),

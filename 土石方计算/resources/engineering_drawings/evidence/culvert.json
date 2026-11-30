@@ -1,0 +1,7816 @@
+{
+  "schema": "engineering_drawing_evidence_1.0",
+  "drawing_id": "culvert",
+  "source_sha256": "068cb450190e5d7978499c8ea474212f9dacd37c71431df441857e32be35d024",
+  "texts": [
+    {
+      "handle": "8BC57",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458581.4490880385,
+      "y": 3040238.632366079,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "R",
+      "raw": "R",
+      "layout": "Model",
+      "raw_text": "R",
+      "entity_type": "TEXT",
+      "position": [
+        458581.4490880385,
+        3040238.632366079,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC58",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458583.4329600676,
+      "y": 3040238.65750113,
+      "z": 0.0,
+      "height": 2.5,
+      "rotation": 0.0,
+      "text": "0",
+      "raw": "0",
+      "layout": "Model",
+      "raw_text": "0",
+      "entity_type": "TEXT",
+      "position": [
+        458583.4329600676,
+        3040238.65750113,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC5C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458541.2325220864,
+      "y": 3040247.17340079,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "日  期",
+      "raw": "日  期",
+      "layout": "Model",
+      "raw_text": "日  期",
+      "entity_type": "TEXT",
+      "position": [
+        458541.2325220864,
+        3040247.17340079,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC5E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458486.2325220864,
+      "y": 3040239.230892877,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "图  号",
+      "raw": "图  号",
+      "layout": "Model",
+      "raw_text": "图  号",
+      "entity_type": "TEXT",
+      "position": [
+        458486.2325220864,
+        3040239.230892877,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC5F",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458486.2325220864,
+      "y": 3040246.990518486,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "比  例",
+      "raw": "比  例",
+      "layout": "Model",
+      "raw_text": "比  例",
+      "entity_type": "TEXT",
+      "position": [
+        458486.2325220864,
+        3040246.990518486,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC63",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040279.114581995,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "审    定",
+      "raw": "审    定",
+      "layout": "Model",
+      "raw_text": "审    定",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040279.114581995,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC64",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040287.052932573,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "批    准",
+      "raw": "批    准",
+      "layout": "Model",
+      "raw_text": "批    准",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040287.052932573,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC65",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040263.304470339,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "校    核",
+      "raw": "校    核",
+      "layout": "Model",
+      "raw_text": "校    核",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040263.304470339,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC66",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040271.070471975,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "审    查",
+      "raw": "审    查",
+      "layout": "Model",
+      "raw_text": "审    查",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040271.070471975,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC67",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040242.673941584,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设计证号",
+      "raw": "设计证号",
+      "layout": "Model",
+      "raw_text": "设计证号",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040242.673941584,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC68",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.4052119737,
+      "y": 3040255.31574644,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设    计",
+      "raw": "设    计",
+      "layout": "Model",
+      "raw_text": "设    计",
+      "entity_type": "TEXT",
+      "position": [
+        458414.4052119737,
+        3040255.31574644,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC6A",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458579.9432751568,
+      "y": 3040287.292879194,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设 计",
+      "raw": "设 计",
+      "layout": "Model",
+      "raw_text": "设 计",
+      "entity_type": "TEXT",
+      "position": [
+        458579.9432751568,
+        3040287.292879194,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC6B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458579.9432751568,
+      "y": 3040279.590031681,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "部 分",
+      "raw": "部 分",
+      "layout": "Model",
+      "raw_text": "部 分",
+      "entity_type": "TEXT",
+      "position": [
+        458579.9432751568,
+        3040279.590031681,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC74",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458443.4611056535,
+      "y": 3040242.673941584,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "甲级",
+      "raw": "甲级",
+      "layout": "Model",
+      "raw_text": "甲级",
+      "entity_type": "TEXT",
+      "position": [
+        458443.4611056535,
+        3040242.673941584,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC75",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458451.0747652596,
+      "y": 3040242.673941584,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "A151011481",
+      "raw": "A151011481",
+      "layout": "Model",
+      "raw_text": "A151011481",
+      "entity_type": "TEXT",
+      "position": [
+        458451.0747652596,
+        3040242.673941584,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC79",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458518.6369584604,
+      "y": 3040282.546607914,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "工 程",
+      "raw": "工 程",
+      "layout": "Model",
+      "raw_text": "工 程",
+      "entity_type": "TEXT",
+      "position": [
+        458518.6369584604,
+        3040282.546607914,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC7A",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458552.9883409222,
+      "y": 3040279.590031681,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "水    工",
+      "raw": "水    工",
+      "layout": "Model",
+      "raw_text": "水    工",
+      "entity_type": "TEXT",
+      "position": [
+        458552.9883409222,
+        3040279.590031681,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC7B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458552.9883409222,
+      "y": 3040287.292879194,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "施 工 图",
+      "raw": "施 工 图",
+      "layout": "Model",
+      "raw_text": "施 工 图",
+      "entity_type": "TEXT",
+      "position": [
+        458552.9883409222,
+        3040287.292879194,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC7C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458494.3449295957,
+      "y": 3040278.811614351,
+      "z": 0.0,
+      "height": 4.5,
+      "rotation": 0.0,
+      "text": "及灌区",
+      "raw": "及灌区",
+      "layout": "Model",
+      "raw_text": "及灌区",
+      "entity_type": "TEXT",
+      "position": [
+        458494.3449295957,
+        3040278.811614351,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC7D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458485.6270917578,
+      "y": 3040285.96071022,
+      "z": 0.0,
+      "height": 4.5,
+      "rotation": 0.0,
+      "text": "盐源县龙塘水库",
+      "raw": "盐源县龙塘水库",
+      "layout": "Model",
+      "raw_text": "盐源县龙塘水库",
+      "entity_type": "TEXT",
+      "position": [
+        458485.6270917578,
+        3040285.96071022,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC7E",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458496.3556662491,
+      "y": 3040260.553743352,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "石河分干渠暗涵结构钢筋图",
+      "raw": "石河分干渠暗涵结构钢筋图",
+      "layout": "Model",
+      "raw_text": "石河分干渠暗涵结构钢筋图",
+      "entity_type": "TEXT",
+      "position": [
+        458496.3556662491,
+        3040260.553743352,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC81",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458512.0775448749,
+      "y": 3040246.990518486,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "如 图",
+      "raw": "如 图",
+      "layout": "Model",
+      "raw_text": "如 图",
+      "entity_type": "TEXT",
+      "position": [
+        458512.0775448749,
+        3040246.990518486,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC82",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458564.6239034709,
+      "y": 3040247.17340079,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2023.05",
+      "raw": "2023.05",
+      "layout": "Model",
+      "raw_text": "2023.05",
+      "entity_type": "TEXT",
+      "position": [
+        458564.6239034709,
+        3040247.17340079,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC84",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458558.8664903498,
+      "y": 3040230.099364512,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "SCD41059-SG-48-0022",
+      "raw": "SCD41059-SG-48-0022",
+      "layout": "Model",
+      "raw_text": "SCD41059-SG-48-0022",
+      "entity_type": "TEXT",
+      "position": [
+        458558.8664903498,
+        3040230.099364512,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BC85",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458512.1396540414,
+      "y": 3040239.230892877,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "龙灌(施)7-5-2-2",
+      "raw": "龙灌(施)7-5-2-2",
+      "layout": "Model",
+      "raw_text": "龙灌(施)7-5-2-2",
+      "entity_type": "TEXT",
+      "position": [
+        458512.1396540414,
+        3040239.230892877,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BE8C",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457891.8813064353,
+      "y": 3040765.27401077,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "石河分干渠暗涵典型横剖面图",
+      "raw": "石河分干渠暗涵典型横剖面图",
+      "layout": "Model",
+      "raw_text": "石河分干渠暗涵典型横剖面图",
+      "entity_type": "TEXT",
+      "position": [
+        457891.8813064353,
+        3040765.27401077,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BE8E",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457998.1209708567,
+      "y": 3040764.062451199,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "1:50",
+      "raw": "1:50",
+      "layout": "Model",
+      "raw_text": "1:50",
+      "entity_type": "TEXT",
+      "position": [
+        457998.1209708567,
+        3040764.062451199,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BE9D",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457972.1432147234,
+      "y": 3040709.228635828,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "填土压实度≥0.93",
+      "raw": "填土压实度≥0.93",
+      "layout": "Model",
+      "raw_text": "填土压实度≥0.93",
+      "entity_type": "TEXT",
+      "position": [
+        457972.1432147234,
+        3040709.228635828,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BE9E",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457894.0410642407,
+      "y": 3040635.436568398,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "C25F100W4钢筋砼",
+      "raw": "C25F100W4钢筋砼",
+      "layout": "Model",
+      "raw_text": "C25F100W4钢筋砼",
+      "entity_type": "TEXT",
+      "position": [
+        457894.0410642407,
+        3040635.436568398,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEA0",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457968.4841085671,
+      "y": 3040633.6870376,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "C15砼找平层",
+      "raw": "C15砼找平层",
+      "layout": "Model",
+      "raw_text": "C15砼找平层",
+      "entity_type": "TEXT",
+      "position": [
+        457968.4841085671,
+        3040633.6870376,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEA2",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457985.1174307619,
+      "y": 3040737.137503083,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "原地面线",
+      "raw": "原地面线",
+      "layout": "Model",
+      "raw_text": "原地面线",
+      "entity_type": "TEXT",
+      "position": [
+        457985.1174307619,
+        3040737.137503083,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEA4",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457882.4024180377,
+      "y": 3040685.96785167,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 306.87,
+      "text": "1:m",
+      "raw": "1:m",
+      "layout": "Model",
+      "raw_text": "1:m",
+      "entity_type": "TEXT",
+      "position": [
+        457882.4024180377,
+        3040685.96785167,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEA5",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458017.966902508,
+      "y": 3040688.962280107,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 53.13,
+      "text": "1:m",
+      "raw": "1:m",
+      "layout": "Model",
+      "raw_text": "1:m",
+      "entity_type": "TEXT",
+      "position": [
+        458017.966902508,
+        3040688.962280107,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEAA",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457933.4855467344,
+      "y": 3040671.717163094,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设计水位",
+      "raw": "设计水位",
+      "layout": "Model",
+      "raw_text": "设计水位",
+      "entity_type": "TEXT",
+      "position": [
+        457933.4855467344,
+        3040671.717163094,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEB7",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457953.9613185201,
+      "y": 3040676.297163094,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "加大水位",
+      "raw": "加大水位",
+      "layout": "Model",
+      "raw_text": "加大水位",
+      "entity_type": "TEXT",
+      "position": [
+        457953.9613185201,
+        3040676.297163094,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEC0",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 457935.9075137309,
+      "y": 3040660.216941105,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "H1",
+      "raw": "\\A1;H1",
+      "layout": "Model",
+      "raw_text": "\\A1;H1",
+      "entity_type": "MTEXT",
+      "position": [
+        457935.9075137309,
+        3040660.216941105,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEC1",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 457956.3347396822,
+      "y": 3040662.930729974,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "H2",
+      "raw": "\\A1;H2",
+      "layout": "Model",
+      "raw_text": "\\A1;H2",
+      "entity_type": "MTEXT",
+      "position": [
+        457956.3347396822,
+        3040662.930729974,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEEC",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458010.4344951646,
+      "y": 3040669.748292035,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "原土回填",
+      "raw": "原土回填",
+      "layout": "Model",
+      "raw_text": "原土回填",
+      "entity_type": "TEXT",
+      "position": [
+        458010.4344951646,
+        3040669.748292035,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEEF",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457928.9708248113,
+      "y": 3040745.933576721,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "渠道轴线",
+      "raw": "渠道轴线",
+      "layout": "Model",
+      "raw_text": "渠道轴线",
+      "entity_type": "TEXT",
+      "position": [
+        457928.9708248113,
+        3040745.933576721,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C013",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457897.6580405568,
+      "y": 3040563.541153064,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "石河分干渠暗涵结构参数表",
+      "raw": "石河分干渠暗涵结构参数表",
+      "layout": "Model",
+      "raw_text": "石河分干渠暗涵结构参数表",
+      "entity_type": "TEXT",
+      "position": [
+        457897.6580405568,
+        3040563.541153064,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C020",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 457846.5024608328,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设计流量\n （m3^/s）",
+      "raw": "\\A1;设计流量\\P （m{\\H0.7x;\\S3^ ;}/s）",
+      "layout": "Model",
+      "raw_text": "\\A1;设计流量\\P （m{\\H0.7x;\\S3^ ;}/s）",
+      "entity_type": "MTEXT",
+      "position": [
+        457846.5024608328,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C021",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 457864.0220961674,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "加大流量\n （m3^/s）",
+      "raw": "\\A1;加大流量\\P （m{\\H0.7x;\\S3^ ;}/s）",
+      "layout": "Model",
+      "raw_text": "\\A1;加大流量\\P （m{\\H0.7x;\\S3^ ;}/s）",
+      "entity_type": "MTEXT",
+      "position": [
+        457864.0220961674,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C022",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 457956.4825113763,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设计水深\n （m）",
+      "raw": "\\A1;设计水深\\P （m）",
+      "layout": "Model",
+      "raw_text": "\\A1;设计水深\\P （m）",
+      "entity_type": "MTEXT",
+      "position": [
+        457956.4825113763,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C023",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 457975.4029820789,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "加大水深\n （m）",
+      "raw": "\\A1;加大水深\\P （m）",
+      "layout": "Model",
+      "raw_text": "\\A1;加大水深\\P （m）",
+      "entity_type": "MTEXT",
+      "position": [
+        457975.4029820789,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C026",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 457993.0557985334,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "设计流速     （m/s）",
+      "raw": "\\A1;设计流速     （m/s）",
+      "layout": "Model",
+      "raw_text": "\\A1;设计流速     （m/s）",
+      "entity_type": "MTEXT",
+      "position": [
+        457993.0557985334,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C027",
+      "type": "MTEXT",
+      "layer": "0",
+      "x": 458010.8846286606,
+      "y": 3040550.127562958,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "加大流速 （m/s）",
+      "raw": "\\A1;加大流速 （m/s）",
+      "layout": "Model",
+      "raw_text": "\\A1;加大流速 （m/s）",
+      "entity_type": "MTEXT",
+      "position": [
+        458010.8846286606,
+        3040550.127562958,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C028",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457829.7919812594,
+      "y": 3040543.227099385,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "流量段",
+      "raw": "流量段",
+      "layout": "Model",
+      "raw_text": "流量段",
+      "entity_type": "TEXT",
+      "position": [
+        457829.7919812594,
+        3040543.227099385,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C029",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457961.9901979098,
+      "y": 3040530.69456698,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "H1",
+      "raw": "H1",
+      "layout": "Model",
+      "raw_text": "H1",
+      "entity_type": "TEXT",
+      "position": [
+        457961.9901979098,
+        3040530.69456698,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C02A",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457980.8646269362,
+      "y": 3040530.694566981,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "H2",
+      "raw": "H2",
+      "layout": "Model",
+      "raw_text": "H2",
+      "entity_type": "TEXT",
+      "position": [
+        457980.8646269362,
+        3040530.694566981,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C02B",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458028.7716373383,
+      "y": 3040543.25675564,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "渠道净空(m)",
+      "raw": "渠道净空(m)",
+      "layout": "Model",
+      "raw_text": "渠道净空(m)",
+      "entity_type": "TEXT",
+      "position": [
+        458028.7716373383,
+        3040543.25675564,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C02C",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458051.4266893434,
+      "y": 3040543.25675564,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "净空百分比",
+      "raw": "净空百分比",
+      "layout": "Model",
+      "raw_text": "净空百分比",
+      "entity_type": "TEXT",
+      "position": [
+        458051.4266893434,
+        3040543.25675564,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C02D",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457881.6657225052,
+      "y": 3040543.228377262,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "底宽(m)",
+      "raw": "底宽(m)",
+      "layout": "Model",
+      "raw_text": "底宽(m)",
+      "entity_type": "TEXT",
+      "position": [
+        457881.6657225052,
+        3040543.228377262,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C02F",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457832.4520594358,
+      "y": 3040521.185449388,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "七",
+      "raw": "七",
+      "layout": "Model",
+      "raw_text": "七",
+      "entity_type": "TEXT",
+      "position": [
+        457832.4520594358,
+        3040521.185449388,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C030",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457850.0907698107,
+      "y": 3040521.532108197,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1.85",
+      "raw": "1.85",
+      "layout": "Model",
+      "raw_text": "1.85",
+      "entity_type": "TEXT",
+      "position": [
+        457850.0907698107,
+        3040521.532108197,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C031",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457868.1738023458,
+      "y": 3040521.532108197,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2.31",
+      "raw": "2.31",
+      "layout": "Model",
+      "raw_text": "2.31",
+      "entity_type": "TEXT",
+      "position": [
+        457868.1738023458,
+        3040521.532108197,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C032",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458035.0829886896,
+      "y": 3040522.037837908,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.47",
+      "raw": "0.47",
+      "layout": "Model",
+      "raw_text": "0.47",
+      "entity_type": "TEXT",
+      "position": [
+        458035.0829886896,
+        3040522.037837908,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C033",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458055.1650677218,
+      "y": 3040521.952702773,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "23.30%%%",
+      "raw": "23.30%%%",
+      "layout": "Model",
+      "raw_text": "23.30%%%",
+      "entity_type": "TEXT",
+      "position": [
+        458055.1650677218,
+        3040521.952702773,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C034",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457887.0916684511,
+      "y": 3040530.732404818,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "B",
+      "raw": "B",
+      "layout": "Model",
+      "raw_text": "B",
+      "entity_type": "TEXT",
+      "position": [
+        457887.0916684511,
+        3040530.732404818,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C035",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457930.5696921077,
+      "y": 3040543.25675564,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "糙率",
+      "raw": "糙率",
+      "layout": "Model",
+      "raw_text": "糙率",
+      "entity_type": "TEXT",
+      "position": [
+        457930.5696921077,
+        3040543.25675564,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C036",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457933.4756380537,
+      "y": 3040531.21483725,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "n",
+      "raw": "n",
+      "layout": "Model",
+      "raw_text": "n",
+      "entity_type": "TEXT",
+      "position": [
+        457933.4756380537,
+        3040531.21483725,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C037",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457943.5008707364,
+      "y": 3040543.209458343,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "纵坡",
+      "raw": "纵坡",
+      "layout": "Model",
+      "raw_text": "纵坡",
+      "entity_type": "TEXT",
+      "position": [
+        457943.5008707364,
+        3040543.209458343,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C038",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457944.5224923581,
+      "y": 3040530.741864278,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1/i",
+      "raw": "1/i",
+      "layout": "Model",
+      "raw_text": "1/i",
+      "entity_type": "TEXT",
+      "position": [
+        457944.5224923581,
+        3040530.741864278,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C039",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457913.2372068823,
+      "y": 3040543.237836721,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "壁厚(m)",
+      "raw": "壁厚(m)",
+      "layout": "Model",
+      "raw_text": "壁厚(m)",
+      "entity_type": "TEXT",
+      "position": [
+        457913.2372068823,
+        3040543.237836721,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C03A",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457897.0110006806,
+      "y": 3040543.275674559,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "渠高(m)",
+      "raw": "渠高(m)",
+      "layout": "Model",
+      "raw_text": "渠高(m)",
+      "entity_type": "TEXT",
+      "position": [
+        457897.0110006806,
+        3040543.275674559,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C03B",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457918.6404501256,
+      "y": 3040530.732404818,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "D",
+      "raw": "D",
+      "layout": "Model",
+      "raw_text": "D",
+      "entity_type": "TEXT",
+      "position": [
+        457918.6404501256,
+        3040530.732404818,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C03C",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457902.8228925724,
+      "y": 3040530.949972386,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "H",
+      "raw": "H",
+      "layout": "Model",
+      "raw_text": "H",
+      "entity_type": "TEXT",
+      "position": [
+        457902.8228925724,
+        3040530.949972386,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C041",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457960.0529006125,
+      "y": 3040521.829729799,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1.29",
+      "raw": "1.29",
+      "layout": "Model",
+      "raw_text": "1.29",
+      "entity_type": "TEXT",
+      "position": [
+        457960.0529006125,
+        3040521.829729799,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C042",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457978.9273296389,
+      "y": 3040521.8297298,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1.53",
+      "raw": "1.53",
+      "layout": "Model",
+      "raw_text": "1.53",
+      "entity_type": "TEXT",
+      "position": [
+        457978.9273296389,
+        3040521.8297298,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C043",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457884.1857225052,
+      "y": 3040521.829729799,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2.20",
+      "raw": "2.20",
+      "layout": "Model",
+      "raw_text": "2.20",
+      "entity_type": "TEXT",
+      "position": [
+        457884.1857225052,
+        3040521.829729799,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C044",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457929.6010434591,
+      "y": 3040521.829729799,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.014",
+      "raw": "0.014",
+      "layout": "Model",
+      "raw_text": "0.014",
+      "entity_type": "TEXT",
+      "position": [
+        457929.6010434591,
+        3040521.829729799,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C045",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457943.5538437094,
+      "y": 3040522.075675745,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6000",
+      "raw": "6000",
+      "layout": "Model",
+      "raw_text": "6000",
+      "entity_type": "TEXT",
+      "position": [
+        457943.5538437094,
+        3040522.075675745,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C047",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457915.7345041796,
+      "y": 3040521.829729799,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.30",
+      "raw": "0.30",
+      "layout": "Model",
+      "raw_text": "0.30",
+      "entity_type": "TEXT",
+      "position": [
+        457915.7345041796,
+        3040521.829729799,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C048",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457899.9169466265,
+      "y": 3040522.037837908,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2.00",
+      "raw": "2.00",
+      "layout": "Model",
+      "raw_text": "2.00",
+      "entity_type": "TEXT",
+      "position": [
+        457899.9169466265,
+        3040522.037837908,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C049",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457996.5509761928,
+      "y": 3040521.981081151,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.65",
+      "raw": "0.65",
+      "layout": "Model",
+      "raw_text": "0.65",
+      "entity_type": "TEXT",
+      "position": [
+        457996.5509761928,
+        3040521.981081151,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C04A",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458014.2370749261,
+      "y": 3040521.981081151,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.69",
+      "raw": "0.69",
+      "layout": "Model",
+      "raw_text": "0.69",
+      "entity_type": "TEXT",
+      "position": [
+        458014.2370749261,
+        3040521.981081151,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C3F3",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458178.9330425283,
+      "y": 3040752.691306014,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "七流量段暗涵钢筋剖面图",
+      "raw": "七流量段暗涵钢筋剖面图",
+      "layout": "Model",
+      "raw_text": "七流量段暗涵钢筋剖面图",
+      "entity_type": "TEXT",
+      "position": [
+        458178.9330425283,
+        3040752.691306014,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C3F5",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458270.7863013858,
+      "y": 3040751.510935566,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "1:50",
+      "raw": "1:50",
+      "layout": "Model",
+      "raw_text": "1:50",
+      "entity_type": "TEXT",
+      "position": [
+        458270.7863013858,
+        3040751.510935566,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C3FE",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458163.4134788269,
+      "y": 3040715.936658947,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "A",
+      "raw": "A",
+      "layout": "Model",
+      "raw_text": "A",
+      "entity_type": "TEXT",
+      "position": [
+        458163.4134788269,
+        3040715.936658947,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C40D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458217.4419863288,
+      "y": 3040712.70388419,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458217.4419863288,
+        3040712.70388419,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C40F",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458310.3058765538,
+      "y": 3040716.924669253,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458310.3058765538,
+        3040716.924669253,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C412",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458107.8728779498,
+      "y": 3040714.951275096,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水",
+      "raw": "橡胶止水",
+      "layout": "Model",
+      "raw_text": "橡胶止水",
+      "entity_type": "TEXT",
+      "position": [
+        458107.8728779498,
+        3040714.951275096,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C414",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458329.7371339797,
+      "y": 3040714.951275096,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水",
+      "raw": "橡胶止水",
+      "layout": "Model",
+      "raw_text": "橡胶止水",
+      "entity_type": "TEXT",
+      "position": [
+        458329.7371339797,
+        3040714.951275096,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C429",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458217.4419863288,
+      "y": 3040689.587217524,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "4",
+      "raw": "4",
+      "layout": "Model",
+      "raw_text": "4",
+      "entity_type": "TEXT",
+      "position": [
+        458217.4419863288,
+        3040689.587217524,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C42A",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458163.4134788269,
+      "y": 3040622.022307702,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "A",
+      "raw": "A",
+      "layout": "Model",
+      "raw_text": "A",
+      "entity_type": "TEXT",
+      "position": [
+        458163.4134788269,
+        3040622.022307702,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C440",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458216.4733376802,
+      "y": 3040631.587217524,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3a",
+      "raw": "3a",
+      "layout": "Model",
+      "raw_text": "3a",
+      "entity_type": "TEXT",
+      "position": [
+        458216.4733376802,
+        3040631.587217524,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C443",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458106.7298746991,
+      "y": 3040635.350368371,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水",
+      "raw": "橡胶止水",
+      "layout": "Model",
+      "raw_text": "橡胶止水",
+      "entity_type": "TEXT",
+      "position": [
+        458106.7298746991,
+        3040635.350368371,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C445",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458329.4422444954,
+      "y": 3040635.329846011,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水",
+      "raw": "橡胶止水",
+      "layout": "Model",
+      "raw_text": "橡胶止水",
+      "entity_type": "TEXT",
+      "position": [
+        458329.4422444954,
+        3040635.329846011,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C456",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458217.4419863288,
+      "y": 3040654.70388419,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "4",
+      "raw": "4",
+      "layout": "Model",
+      "raw_text": "4",
+      "entity_type": "TEXT",
+      "position": [
+        458217.4419863288,
+        3040654.70388419,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C462",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458221.9803902888,
+      "y": 3040712.625509583,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51  14＠20",
+      "raw": "51  14＠20",
+      "layout": "Model",
+      "raw_text": "51  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458221.9803902888,
+        3040712.625509583,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C464",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458214.9463109405,
+      "y": 3040743.604234164,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "(Ht≤5m)",
+      "raw": "(Ht≤5m)",
+      "layout": "Model",
+      "raw_text": "(Ht≤5m)",
+      "entity_type": "TEXT",
+      "position": [
+        458214.9463109405,
+        3040743.604234164,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C465",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458221.9803902888,
+      "y": 3040689.840259988,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51  14＠20",
+      "raw": "51  14＠20",
+      "layout": "Model",
+      "raw_text": "51  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458221.9803902888,
+        3040689.840259988,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C467",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458221.9803902888,
+      "y": 3040654.704789691,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51  14＠20",
+      "raw": "51  14＠20",
+      "layout": "Model",
+      "raw_text": "51  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458221.9803902888,
+        3040654.704789691,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C469",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458221.9803902888,
+      "y": 3040631.606700817,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51  14＠20",
+      "raw": "51  14＠20",
+      "layout": "Model",
+      "raw_text": "51  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458221.9803902888,
+        3040631.606700817,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C46B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458289.2833547206,
+      "y": 3040719.049689617,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": " 2  10＠20",
+      "raw": " 2  10＠20",
+      "layout": "Model",
+      "raw_text": " 2  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458289.2833547206,
+        3040719.049689617,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C470",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458310.3058765538,
+      "y": 3040627.483099128,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458310.3058765538,
+        3040627.483099128,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C471",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458289.2833547206,
+      "y": 3040629.608119492,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": " 2  10＠20",
+      "raw": " 2  10＠20",
+      "layout": "Model",
+      "raw_text": " 2  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458289.2833547206,
+        3040629.608119492,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C474",
+      "type": "TEXT",
+      "layer": "文字",
+      "x": 458444.7002543199,
+      "y": 3040752.033496566,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "A-A钢筋剖面图",
+      "raw": "A-A钢筋剖面图",
+      "layout": "Model",
+      "raw_text": "A-A钢筋剖面图",
+      "entity_type": "TEXT",
+      "position": [
+        458444.7002543199,
+        3040752.033496566,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C476",
+      "type": "TEXT",
+      "layer": "文字",
+      "x": 458494.7938101115,
+      "y": 3040751.547721249,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "1:50",
+      "raw": "1:50",
+      "layout": "Model",
+      "raw_text": "1:50",
+      "entity_type": "TEXT",
+      "position": [
+        458494.7938101115,
+        3040751.547721249,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C765",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458432.2377978539,
+      "y": 3040722.943926529,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458432.2377978539,
+        3040722.943926529,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C766",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458436.9377723085,
+      "y": 3040724.88331353,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458436.9377723085,
+        3040724.88331353,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C76C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458511.0169367553,
+      "y": 3040723.341054096,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "4",
+      "raw": "4",
+      "layout": "Model",
+      "raw_text": "4",
+      "entity_type": "TEXT",
+      "position": [
+        458511.0169367553,
+        3040723.341054096,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C76D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458492.9174689979,
+      "y": 3040725.280441097,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458492.9174689979,
+        3040725.280441097,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C775",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458425.7234830288,
+      "y": 3040714.701490788,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "5",
+      "raw": "5",
+      "layout": "Model",
+      "raw_text": "5",
+      "entity_type": "TEXT",
+      "position": [
+        458425.7234830288,
+        3040714.701490788,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C777",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458430.8841825007,
+      "y": 3040716.640877788,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠40",
+      "raw": "  14＠40",
+      "layout": "Model",
+      "raw_text": "  14＠40",
+      "entity_type": "TEXT",
+      "position": [
+        458430.8841825007,
+        3040716.640877788,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C77C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458409.4770560086,
+      "y": 3040690.652565432,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1",
+      "raw": "1",
+      "layout": "Model",
+      "raw_text": "1",
+      "entity_type": "TEXT",
+      "position": [
+        458409.4770560086,
+        3040690.652565432,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C77D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.5087927072,
+      "y": 3040692.712787502,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458414.5087927072,
+        3040692.712787502,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C785",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458409.2026671233,
+      "y": 3040681.476866033,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458409.2026671233,
+        3040681.476866033,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C786",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458413.0239717185,
+      "y": 3040684.008239557,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "12  10＠20",
+      "raw": "12  10＠20",
+      "layout": "Model",
+      "raw_text": "12  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458413.0239717185,
+        3040684.008239557,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C78C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458409.5078500987,
+      "y": 3040673.973239435,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458409.5078500987,
+        3040673.973239435,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C78D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458414.5395867972,
+      "y": 3040676.033461506,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458414.5395867972,
+        3040676.033461506,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C796",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458517.2394759483,
+      "y": 3040714.701490788,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "5",
+      "raw": "5",
+      "layout": "Model",
+      "raw_text": "5",
+      "entity_type": "TEXT",
+      "position": [
+        458517.2394759483,
+        3040714.701490788,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C798",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458498.7447224223,
+      "y": 3040716.640877788,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠40",
+      "raw": "  14＠40",
+      "layout": "Model",
+      "raw_text": "  14＠40",
+      "entity_type": "TEXT",
+      "position": [
+        458498.7447224223,
+        3040716.640877788,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C79D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458533.4859029685,
+      "y": 3040690.652565432,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1",
+      "raw": "1",
+      "layout": "Model",
+      "raw_text": "1",
+      "entity_type": "TEXT",
+      "position": [
+        458533.4859029685,
+        3040690.652565432,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C79E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458515.1201122159,
+      "y": 3040692.712787502,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458515.1201122159,
+        3040692.712787502,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7A1",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458533.7602918538,
+      "y": 3040681.476866033,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458533.7602918538,
+        3040681.476866033,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7A2",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458512.3368250964,
+      "y": 3040684.008239557,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "12  10＠20",
+      "raw": "12  10＠20",
+      "layout": "Model",
+      "raw_text": "12  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458512.3368250964,
+        3040684.008239557,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7A8",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458533.4551088784,
+      "y": 3040673.973239435,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458533.4551088784,
+        3040673.973239435,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7A9",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458515.0893181258,
+      "y": 3040676.033461506,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458515.0893181258,
+        3040676.033461506,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7B5",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458431.2691492052,
+      "y": 3040632.828452884,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3a",
+      "raw": "3a",
+      "layout": "Model",
+      "raw_text": "3a",
+      "entity_type": "TEXT",
+      "position": [
+        458431.2691492052,
+        3040632.828452884,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7BC",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458511.0169367553,
+      "y": 3040632.431325317,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "4",
+      "raw": "4",
+      "layout": "Model",
+      "raw_text": "4",
+      "entity_type": "TEXT",
+      "position": [
+        458511.0169367553,
+        3040632.431325317,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7BD",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458492.9174689979,
+      "y": 3040634.370712318,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458492.9174689979,
+        3040634.370712318,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7C5",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458425.7234830288,
+      "y": 3040641.070888625,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "5",
+      "raw": "5",
+      "layout": "Model",
+      "raw_text": "5",
+      "entity_type": "TEXT",
+      "position": [
+        458425.7234830288,
+        3040641.070888625,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7C7",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458430.8841825007,
+      "y": 3040643.010275626,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠40",
+      "raw": "  14＠40",
+      "layout": "Model",
+      "raw_text": "  14＠40",
+      "entity_type": "TEXT",
+      "position": [
+        458430.8841825007,
+        3040643.010275626,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7CF",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458517.2394759483,
+      "y": 3040641.070888625,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "5",
+      "raw": "5",
+      "layout": "Model",
+      "raw_text": "5",
+      "entity_type": "TEXT",
+      "position": [
+        458517.2394759483,
+        3040641.070888625,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7D1",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458498.7447224223,
+      "y": 3040643.010275626,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠40",
+      "raw": "  14＠40",
+      "layout": "Model",
+      "raw_text": "  14＠40",
+      "entity_type": "TEXT",
+      "position": [
+        458498.7447224223,
+        3040643.010275626,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C7D3",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458436.9377723085,
+      "y": 3040634.767839885,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "  14＠20",
+      "raw": "  14＠20",
+      "layout": "Model",
+      "raw_text": "  14＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458436.9377723085,
+        3040634.767839885,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C821",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458461.2728162216,
+      "y": 3040689.803288234,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458461.2728162216,
+        3040689.803288234,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C822",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458463.0564527963,
+      "y": 3040689.990198778,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": " 42  10＠20",
+      "raw": " 42  10＠20",
+      "layout": "Model",
+      "raw_text": " 42  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458463.0564527963,
+        3040689.990198778,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C8B2",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458465.2187648496,
+      "y": 3040711.442725495,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458465.2187648496,
+        3040711.442725495,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C8B3",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458467.0024014243,
+      "y": 3040711.629636039,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": " 15  10＠20",
+      "raw": " 15  10＠20",
+      "layout": "Model",
+      "raw_text": " 15  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458467.0024014243,
+        3040711.629636039,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C8BC",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458465.2187648496,
+      "y": 3040644.329653919,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458465.2187648496,
+        3040644.329653919,
+        0.0
+      ]
+    },
+    {
+      "handle": "8C8BD",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458467.0024014243,
+      "y": 3040644.161662295,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": " 15  10＠20",
+      "raw": " 15  10＠20",
+      "layout": "Model",
+      "raw_text": " 15  10＠20",
+      "entity_type": "TEXT",
+      "position": [
+        458467.0024014243,
+        3040644.161662295,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CACB",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458149.7319278583,
+      "y": 3040538.01959645,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "编号",
+      "raw": "编号",
+      "layout": "Model",
+      "raw_text": "编号",
+      "entity_type": "TEXT",
+      "position": [
+        458149.7319278583,
+        3040538.01959645,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CACC",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458161.6390284717,
+      "y": 3040538.01959645,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "直径（mm）",
+      "raw": "直径（mm）",
+      "layout": "Model",
+      "raw_text": "直径（mm）",
+      "entity_type": "TEXT",
+      "position": [
+        458161.6390284717,
+        3040538.01959645,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CACD",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458196.6663563555,
+      "y": 3040538.01959645,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "型式",
+      "raw": "型式",
+      "layout": "Model",
+      "raw_text": "型式",
+      "entity_type": "TEXT",
+      "position": [
+        458196.6663563555,
+        3040538.01959645,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CACE",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458221.4825527819,
+      "y": 3040538.01959645,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "单根长（cm）",
+      "raw": "单根长（cm）",
+      "layout": "Model",
+      "raw_text": "单根长（cm）",
+      "entity_type": "TEXT",
+      "position": [
+        458221.4825527819,
+        3040538.01959645,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CACF",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458252.7783164787,
+      "y": 3040538.067328217,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "根数(根)",
+      "raw": "根数(根)",
+      "layout": "Model",
+      "raw_text": "根数(根)",
+      "entity_type": "TEXT",
+      "position": [
+        458252.7783164787,
+        3040538.067328217,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAD0",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458272.9930615372,
+      "y": 3040537.815263959,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "总长（m）",
+      "raw": "总长（m）",
+      "layout": "Model",
+      "raw_text": "总长（m）",
+      "entity_type": "TEXT",
+      "position": [
+        458272.9930615372,
+        3040537.815263959,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAD1",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458304.7329881131,
+      "y": 3040537.901689021,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "备注",
+      "raw": "备注",
+      "layout": "Model",
+      "raw_text": "备注",
+      "entity_type": "TEXT",
+      "position": [
+        458304.7329881131,
+        3040537.901689021,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CADF",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.2828183746,
+      "y": 3040522.260297966,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "1",
+      "raw": "1",
+      "layout": "Model",
+      "raw_text": "1",
+      "entity_type": "TEXT",
+      "position": [
+        458152.2828183746,
+        3040522.260297966,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE0",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458231.1087361978,
+      "y": 3040522.035416304,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "299",
+      "raw": "299",
+      "layout": "Model",
+      "raw_text": "299",
+      "entity_type": "TEXT",
+      "position": [
+        458231.1087361978,
+        3040522.035416304,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE2",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458231.1087361978,
+      "y": 3040494.231259609,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "298",
+      "raw": "298",
+      "layout": "Model",
+      "raw_text": "298",
+      "entity_type": "TEXT",
+      "position": [
+        458231.1087361978,
+        3040494.231259609,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE3",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337512,
+      "y": 3040493.540214761,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337512,
+        3040493.540214761,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE4",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.2828183744,
+      "y": 3040505.239246467,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458152.2828183744,
+        3040505.239246467,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE6",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458231.1087361978,
+      "y": 3040505.823068647,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "330",
+      "raw": "330",
+      "layout": "Model",
+      "raw_text": "330",
+      "entity_type": "TEXT",
+      "position": [
+        458231.1087361978,
+        3040505.823068647,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE7",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337506,
+      "y": 3040505.323543253,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337506,
+        3040505.323543253,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAE8",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.282818374,
+      "y": 3040493.056032976,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458152.282818374,
+        3040493.056032976,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAEB",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458198.6329997581,
+      "y": 3040522.763394421,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "250",
+      "raw": "250",
+      "layout": "Model",
+      "raw_text": "250",
+      "entity_type": "TEXT",
+      "position": [
+        458198.6329997581,
+        3040522.763394421,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAEF",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458198.4587143383,
+      "y": 3040492.803406226,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "270",
+      "raw": "270",
+      "layout": "Model",
+      "raw_text": "270",
+      "entity_type": "TEXT",
+      "position": [
+        458198.4587143383,
+        3040492.803406226,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF0",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458213.7028235302,
+      "y": 3040493.470075581,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458213.7028235302,
+        3040493.470075581,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF1",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458185.6288521246,
+      "y": 3040493.470075581,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458185.6288521246,
+        3040493.470075581,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF4",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458257.6187942562,
+      "y": 3040522.035416304,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "102",
+      "raw": "102",
+      "layout": "Model",
+      "raw_text": "102",
+      "entity_type": "TEXT",
+      "position": [
+        458257.6187942562,
+        3040522.035416304,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF5",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458257.6187942562,
+      "y": 3040505.823068647,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "102",
+      "raw": "102",
+      "layout": "Model",
+      "raw_text": "102",
+      "entity_type": "TEXT",
+      "position": [
+        458257.6187942562,
+        3040505.823068647,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF6",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458258.5269023644,
+      "y": 3040494.231259609,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51",
+      "raw": "51",
+      "layout": "Model",
+      "raw_text": "51",
+      "entity_type": "TEXT",
+      "position": [
+        458258.5269023644,
+        3040494.231259609,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF7",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458231.1087361979,
+      "y": 3040469.982478997,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "350",
+      "raw": "350",
+      "layout": "Model",
+      "raw_text": "350",
+      "entity_type": "TEXT",
+      "position": [
+        458231.1087361979,
+        3040469.982478997,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF8",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337512,
+      "y": 3040469.021049223,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337512,
+        3040469.021049223,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAF9",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.282818374,
+      "y": 3040468.580110681,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "4",
+      "raw": "4",
+      "layout": "Model",
+      "raw_text": "4",
+      "entity_type": "TEXT",
+      "position": [
+        458152.282818374,
+        3040468.580110681,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAFE",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458198.4587143383,
+      "y": 3040468.284240687,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "270",
+      "raw": "270",
+      "layout": "Model",
+      "raw_text": "270",
+      "entity_type": "TEXT",
+      "position": [
+        458198.4587143383,
+        3040468.284240687,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CAFF",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458213.7028235302,
+      "y": 3040468.43405625,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "40",
+      "raw": "40",
+      "layout": "Model",
+      "raw_text": "40",
+      "entity_type": "TEXT",
+      "position": [
+        458213.7028235302,
+        3040468.43405625,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB00",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458185.6288521246,
+      "y": 3040468.419288999,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "40",
+      "raw": "40",
+      "layout": "Model",
+      "raw_text": "40",
+      "entity_type": "TEXT",
+      "position": [
+        458185.6288521246,
+        3040468.419288999,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB02",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458257.6187942562,
+      "y": 3040469.982478997,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "102",
+      "raw": "102",
+      "layout": "Model",
+      "raw_text": "102",
+      "entity_type": "TEXT",
+      "position": [
+        458257.6187942562,
+        3040469.982478997,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB06",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458198.4587143383,
+      "y": 3040504.927796531,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "250",
+      "raw": "250",
+      "layout": "Model",
+      "raw_text": "250",
+      "entity_type": "TEXT",
+      "position": [
+        458198.4587143383,
+        3040504.927796531,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB07",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458213.7028235302,
+      "y": 3040505.594465887,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "40",
+      "raw": "40",
+      "layout": "Model",
+      "raw_text": "40",
+      "entity_type": "TEXT",
+      "position": [
+        458213.7028235302,
+        3040505.594465887,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB08",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458185.6288521246,
+      "y": 3040505.594465887,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "40",
+      "raw": "40",
+      "layout": "Model",
+      "raw_text": "40",
+      "entity_type": "TEXT",
+      "position": [
+        458185.6288521246,
+        3040505.594465887,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB0C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.282818374,
+      "y": 3040457.666565345,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "5",
+      "raw": "5",
+      "layout": "Model",
+      "raw_text": "5",
+      "entity_type": "TEXT",
+      "position": [
+        458152.282818374,
+        3040457.666565345,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB0E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458152.282818374,
+      "y": 3040445.314891452,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "6",
+      "raw": "6",
+      "layout": "Model",
+      "raw_text": "6",
+      "entity_type": "TEXT",
+      "position": [
+        458152.282818374,
+        3040445.314891452,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB10",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458231.1087361979,
+      "y": 3040457.858088692,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "130",
+      "raw": "130",
+      "layout": "Model",
+      "raw_text": "130",
+      "entity_type": "TEXT",
+      "position": [
+        458231.1087361979,
+        3040457.858088692,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB11",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458257.6187942563,
+      "y": 3040457.858088692,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "104",
+      "raw": "104",
+      "layout": "Model",
+      "raw_text": "104",
+      "entity_type": "TEXT",
+      "position": [
+        458257.6187942563,
+        3040457.858088692,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB14",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458176.2026912705,
+      "y": 3040560.881479627,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "七流量段单跨暗涵钢筋表（Ht≤5m）",
+      "raw": "七流量段单跨暗涵钢筋表（Ht≤5m）",
+      "layout": "Model",
+      "raw_text": "七流量段单跨暗涵钢筋表（Ht≤5m）",
+      "entity_type": "TEXT",
+      "position": [
+        458176.2026912705,
+        3040560.881479627,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB28",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337506,
+      "y": 3040522.073393506,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337506,
+        3040522.073393506,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB2C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458299.4277771241,
+      "y": 3040518.695077795,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": " 3 钢筋焊接",
+      "raw": " 3 钢筋焊接",
+      "layout": "Model",
+      "raw_text": " 3 钢筋焊接",
+      "entity_type": "TEXT",
+      "position": [
+        458299.4277771241,
+        3040518.695077795,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB2E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458295.346857078,
+      "y": 3040493.872776219,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "与 1 钢筋焊接",
+      "raw": "与 1 钢筋焊接",
+      "layout": "Model",
+      "raw_text": "与 1 钢筋焊接",
+      "entity_type": "TEXT",
+      "position": [
+        458295.346857078,
+        3040493.872776219,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB30",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458302.5420542159,
+      "y": 3040457.622563236,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "α=135°",
+      "raw": "α=135°",
+      "layout": "Model",
+      "raw_text": "α=135°",
+      "entity_type": "TEXT",
+      "position": [
+        458302.5420542159,
+        3040457.622563236,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB34",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458230.1400875493,
+      "y": 3040445.733698386,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1002",
+      "raw": "1002",
+      "layout": "Model",
+      "raw_text": "1002",
+      "entity_type": "TEXT",
+      "position": [
+        458230.1400875493,
+        3040445.733698386,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB35",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.045633751,
+      "y": 3040445.524758128,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "10",
+      "raw": "10",
+      "layout": "Model",
+      "raw_text": "10",
+      "entity_type": "TEXT",
+      "position": [
+        458171.045633751,
+        3040445.524758128,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB37",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458198.6329997581,
+      "y": 3040445.668598975,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "988",
+      "raw": "988",
+      "layout": "Model",
+      "raw_text": "988",
+      "entity_type": "TEXT",
+      "position": [
+        458198.6329997581,
+        3040445.668598975,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB38",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458258.5269023645,
+      "y": 3040445.733698386,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "96",
+      "raw": "96",
+      "layout": "Model",
+      "raw_text": "96",
+      "entity_type": "TEXT",
+      "position": [
+        458258.5269023645,
+        3040445.733698386,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB3A",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337512,
+      "y": 3040456.896658917,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337512,
+        3040456.896658917,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB3D",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458198.4587143383,
+      "y": 3040458.540066423,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "102",
+      "raw": "102",
+      "layout": "Model",
+      "raw_text": "102",
+      "entity_type": "TEXT",
+      "position": [
+        458198.4587143383,
+        3040458.540066423,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB41",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458190.0752384992,
+      "y": 3040458.894576777,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "α",
+      "raw": "α",
+      "layout": "Model",
+      "raw_text": "α",
+      "entity_type": "TEXT",
+      "position": [
+        458190.0752384992,
+        3040458.894576777,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB42",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458184.7944703029,
+      "y": 3040455.837285952,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458184.7944703029,
+        3040455.837285952,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CB43",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458214.221888028,
+      "y": 3040455.523908636,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458214.221888028,
+        3040455.523908636,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC00",
+      "type": "MTEXT",
+      "layer": "细线",
+      "x": 458469.9606959394,
+      "y": 3040514.449936463,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "总长度(m)",
+      "raw": "总长度(m)",
+      "layout": "Model",
+      "raw_text": "总长度(m)",
+      "entity_type": "MTEXT",
+      "position": [
+        458469.9606959394,
+        3040514.449936463,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC01",
+      "type": "MTEXT",
+      "layer": "细线",
+      "x": 458444.5821021067,
+      "y": 3040514.449936463,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "公称质量(kg/m)",
+      "raw": "公称质量(kg/m)",
+      "layout": "Model",
+      "raw_text": "公称质量(kg/m)",
+      "entity_type": "MTEXT",
+      "position": [
+        458444.5821021067,
+        3040514.449936463,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC02",
+      "type": "MTEXT",
+      "layer": "细线",
+      "x": 458419.1409347508,
+      "y": 3040514.449936463,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "直径(mm)",
+      "raw": "直径(mm)",
+      "layout": "Model",
+      "raw_text": "直径(mm)",
+      "entity_type": "MTEXT",
+      "position": [
+        458419.1409347508,
+        3040514.449936463,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC03",
+      "type": "MTEXT",
+      "layer": "细线",
+      "x": 458491.097282368,
+      "y": 3040514.449936463,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "总重量(kg)",
+      "raw": "总重量(kg)",
+      "layout": "Model",
+      "raw_text": "总重量(kg)",
+      "entity_type": "MTEXT",
+      "position": [
+        458491.097282368,
+        3040514.449936463,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC08",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458438.3094793821,
+      "y": 3040503.251668904,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "0.617",
+      "raw": "0.617",
+      "layout": "Model",
+      "raw_text": "0.617",
+      "entity_type": "TEXT",
+      "position": [
+        458438.3094793821,
+        3040503.251668904,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC09",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458417.3422946752,
+      "y": 3040495.148699688,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458417.3422946752,
+        3040495.148699688,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC0A",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458417.2176163027,
+      "y": 3040503.251668904,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "10",
+      "raw": "10",
+      "layout": "Model",
+      "raw_text": "10",
+      "entity_type": "TEXT",
+      "position": [
+        458417.2176163027,
+        3040503.251668904,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC0B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458438.3094793822,
+      "y": 3040495.148699688,
+      "z": 344.9689140625,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1.210",
+      "raw": "1.210",
+      "layout": "Model",
+      "raw_text": "1.210",
+      "entity_type": "TEXT",
+      "position": [
+        458438.3094793822,
+        3040495.148699688,
+        344.9689140625
+      ]
+    },
+    {
+      "handle": "8CC12",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458395.8883740872,
+      "y": 3040530.738840898,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "七流量段单跨暗涵材料表(Ht≤5m)",
+      "raw": "七流量段单跨暗涵材料表(Ht≤5m)",
+      "layout": "Model",
+      "raw_text": "七流量段单跨暗涵材料表(Ht≤5m)",
+      "entity_type": "TEXT",
+      "position": [
+        458395.8883740872,
+        3040530.738840898,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC17",
+      "type": "MTEXT",
+      "layer": "细线",
+      "x": 458411.2228151828,
+      "y": 3040489.505421136,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "合计钢筋量2376.36kg，橡胶止水带长7.1m，高密度聚乙烯闭孔泡沫板3.06m \nC25F100W4钢筋混凝土:30.54m ,含钢量:77.81kg/m ",
+      "raw": "合计钢筋量2376.36kg，橡胶止水带长7.1m，高密度聚乙烯闭孔泡沫板3.06m \\PC25F100W4钢筋混凝土:30.54m ,含钢量:77.81kg/m ",
+      "layout": "Model",
+      "raw_text": "合计钢筋量2376.36kg，橡胶止水带长7.1m，高密度聚乙烯闭孔泡沫板3.06m \\PC25F100W4钢筋混凝土:30.54m ,含钢量:77.81kg/m ",
+      "entity_type": "MTEXT",
+      "position": [
+        458411.2228151828,
+        3040489.505421136,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC1B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458460.8762367326,
+      "y": 3040474.950249419,
+      "z": 0.0,
+      "height": 2.5,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458460.8762367326,
+        3040474.950249419,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC1C",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458495.9382000401,
+      "y": 3040474.923893558,
+      "z": 0.0,
+      "height": 2.5,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458495.9382000401,
+        3040474.923893558,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CC31",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458451.7262859673,
+      "y": 3040481.230520186,
+      "z": 0.0,
+      "height": 2.5,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458451.7262859673,
+        3040481.230520186,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCD0",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457898.9241869694,
+      "y": 3040453.46658474,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "石河分干渠暗涵工程量汇总表",
+      "raw": "石河分干渠暗涵工程量汇总表",
+      "layout": "Model",
+      "raw_text": "石河分干渠暗涵工程量汇总表",
+      "entity_type": "TEXT",
+      "position": [
+        457898.9241869694,
+        3040453.46658474,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCDB",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457827.1091239895,
+      "y": 3040431.734951851,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "进口桩号",
+      "raw": "进口桩号",
+      "layout": "Model",
+      "raw_text": "进口桩号",
+      "entity_type": "TEXT",
+      "position": [
+        457827.1091239895,
+        3040431.734951851,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCDD",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457826.1404753409,
+      "y": 3040410.185742916,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "13+804.58",
+      "raw": "13+804.58",
+      "layout": "Model",
+      "raw_text": "13+804.58",
+      "entity_type": "TEXT",
+      "position": [
+        457826.1404753409,
+        3040410.185742916,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCDE",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457845.1812765182,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "13+899.56",
+      "raw": "13+899.56",
+      "layout": "Model",
+      "raw_text": "13+899.56",
+      "entity_type": "TEXT",
+      "position": [
+        457845.1812765182,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCDF",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457866.3144962378,
+      "y": 3040410.185742916,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "94.98",
+      "raw": "94.98",
+      "layout": "Model",
+      "raw_text": "94.98",
+      "entity_type": "TEXT",
+      "position": [
+        457866.3144962378,
+        3040410.185742916,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCE4",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458020.5170948678,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "33.66",
+      "raw": "33.66",
+      "layout": "Model",
+      "raw_text": "33.66",
+      "entity_type": "TEXT",
+      "position": [
+        458020.5170948678,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCE5",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458039.5523309667,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1338.27",
+      "raw": "1338.27",
+      "layout": "Model",
+      "raw_text": "1338.27",
+      "entity_type": "TEXT",
+      "position": [
+        458039.5523309667,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCE7",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457994.4291912359,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "78.10",
+      "raw": "78.10",
+      "layout": "Model",
+      "raw_text": "78.10",
+      "entity_type": "TEXT",
+      "position": [
+        457994.4291912359,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCE9",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457947.2284377804,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "290.64",
+      "raw": "290.64",
+      "layout": "Model",
+      "raw_text": "290.64",
+      "entity_type": "TEXT",
+      "position": [
+        457947.2284377804,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCEA",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458059.4722608012,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "32.29",
+      "raw": "32.29",
+      "layout": "Model",
+      "raw_text": "32.29",
+      "entity_type": "TEXT",
+      "position": [
+        458059.4722608012,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCEB",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457846.1726278696,
+      "y": 3040431.76333023,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "出口桩号",
+      "raw": "出口桩号",
+      "layout": "Model",
+      "raw_text": "出口桩号",
+      "entity_type": "TEXT",
+      "position": [
+        457846.1726278696,
+        3040431.76333023,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCEC",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457867.2831448864,
+      "y": 3040431.706573472,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "长度",
+      "raw": "长度",
+      "layout": "Model",
+      "raw_text": "长度",
+      "entity_type": "TEXT",
+      "position": [
+        457867.2831448864,
+        3040431.706573472,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCED",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457902.9038062033,
+      "y": 3040431.716032932,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "土方开挖",
+      "raw": "土方开挖",
+      "layout": "Model",
+      "raw_text": "土方开挖",
+      "entity_type": "TEXT",
+      "position": [
+        457902.9038062033,
+        3040431.716032932,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCEE",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457923.2936161771,
+      "y": 3040431.716032932,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "土石回填",
+      "raw": "土石回填",
+      "layout": "Model",
+      "raw_text": "土石回填",
+      "entity_type": "TEXT",
+      "position": [
+        457923.2936161771,
+        3040431.716032932,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCEF",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457942.4078972399,
+      "y": 3040431.73495185,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "C25F100W4砼",
+      "raw": "C25F100W4砼",
+      "layout": "Model",
+      "raw_text": "C25F100W4砼",
+      "entity_type": "TEXT",
+      "position": [
+        457942.4078972399,
+        3040431.73495185,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF0",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457969.6827199447,
+      "y": 3040431.734951851,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "钢筋量",
+      "raw": "钢筋量",
+      "layout": "Model",
+      "raw_text": "钢筋量",
+      "entity_type": "TEXT",
+      "position": [
+        457969.6827199447,
+        3040431.734951851,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF1",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457989.6389209656,
+      "y": 3040431.75387077,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水带",
+      "raw": "橡胶止水带",
+      "layout": "Model",
+      "raw_text": "橡胶止水带",
+      "entity_type": "TEXT",
+      "position": [
+        457989.6389209656,
+        3040431.75387077,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF2",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458014.4094582066,
+      "y": 3040434.376012275,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "高密度聚乙烯",
+      "raw": "高密度聚乙烯",
+      "layout": "Model",
+      "raw_text": "高密度聚乙烯",
+      "entity_type": "TEXT",
+      "position": [
+        458014.4094582066,
+        3040434.376012275,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF3",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458042.6802294795,
+      "y": 3040434.376012275,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "模板",
+      "raw": "模板",
+      "layout": "Model",
+      "raw_text": "模板",
+      "entity_type": "TEXT",
+      "position": [
+        458042.6802294795,
+        3040434.376012275,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF4",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458055.6433466122,
+      "y": 3040434.376012275,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "C15找平层",
+      "raw": "C15找平层",
+      "layout": "Model",
+      "raw_text": "C15找平层",
+      "entity_type": "TEXT",
+      "position": [
+        458055.6433466122,
+        3040434.376012275,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF5",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458014.4094582066,
+      "y": 3040427.633322225,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "闭孔泡沫板",
+      "raw": "闭孔泡沫板",
+      "layout": "Model",
+      "raw_text": "闭孔泡沫板",
+      "entity_type": "TEXT",
+      "position": [
+        458014.4094582066,
+        3040427.633322225,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF6",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458040.8285437651,
+      "y": 3040429.472237694,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "(暗渠)",
+      "raw": "(暗渠)",
+      "layout": "Model",
+      "raw_text": "(暗渠)",
+      "entity_type": "TEXT",
+      "position": [
+        458040.8285437651,
+        3040429.472237694,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF7",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458058.2373028932,
+      "y": 3040429.012508826,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "(暗渠)",
+      "raw": "(暗渠)",
+      "layout": "Model",
+      "raw_text": "(暗渠)",
+      "entity_type": "TEXT",
+      "position": [
+        458058.2373028932,
+        3040429.012508826,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCF9",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457830.915610476,
+      "y": 3040419.20114157,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "km+m",
+      "raw": "km+m",
+      "layout": "Model",
+      "raw_text": "km+m",
+      "entity_type": "TEXT",
+      "position": [
+        457830.915610476,
+        3040419.20114157,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFA",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457849.9791143561,
+      "y": 3040419.20114157,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "km+m",
+      "raw": "km+m",
+      "layout": "Model",
+      "raw_text": "km+m",
+      "entity_type": "TEXT",
+      "position": [
+        457849.9791143561,
+        3040419.20114157,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFB",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457870.1815232648,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457870.1815232648,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFC",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457909.6767791763,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457909.6767791763,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFD",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457930.0665891501,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457930.0665891501,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFE",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457952.0868161588,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457952.0868161588,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CCFF",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457974.5032604852,
+      "y": 3040419.466006434,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "t",
+      "raw": "t",
+      "layout": "Model",
+      "raw_text": "t",
+      "entity_type": "TEXT",
+      "position": [
+        457974.5032604852,
+        3040419.466006434,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD00",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457998.3491912358,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457998.3491912358,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD01",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458024.4370948679,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        458024.4370948679,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD02",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458045.4971280005,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        458045.4971280005,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD03",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458063.3619905309,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        458063.3619905309,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD04",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457912.0872652967,
+      "y": 3040421.87216823,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        457912.0872652967,
+        3040421.87216823,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD05",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457932.1365519975,
+      "y": 3040421.87216823,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        457932.1365519975,
+        3040421.87216823,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD06",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457954.1652268759,
+      "y": 3040421.87216823,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        457954.1652268759,
+        3040421.87216823,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD07",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458026.7002258968,
+      "y": 3040421.893789852,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458026.7002258968,
+        3040421.893789852,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD08",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458047.4135654055,
+      "y": 3040421.893789852,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "2",
+      "raw": "2",
+      "layout": "Model",
+      "raw_text": "2",
+      "entity_type": "TEXT",
+      "position": [
+        458047.4135654055,
+        3040421.893789852,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD09",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458065.1642077711,
+      "y": 3040421.87216823,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        458065.1642077711,
+        3040421.87216823,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD19",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457880.8914458146,
+      "y": 3040431.706573472,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "覆盖层开挖",
+      "raw": "覆盖层开挖",
+      "layout": "Model",
+      "raw_text": "覆盖层开挖",
+      "entity_type": "TEXT",
+      "position": [
+        457880.8914458146,
+        3040431.706573472,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD1A",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457889.6017160849,
+      "y": 3040419.72141184,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "m",
+      "raw": "m",
+      "layout": "Model",
+      "raw_text": "m",
+      "entity_type": "TEXT",
+      "position": [
+        457889.6017160849,
+        3040419.72141184,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD1B",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457892.0122022053,
+      "y": 3040421.87216823,
+      "z": 0.0,
+      "height": 2.0,
+      "rotation": 0.0,
+      "text": "3",
+      "raw": "3",
+      "layout": "Model",
+      "raw_text": "3",
+      "entity_type": "TEXT",
+      "position": [
+        457892.0122022053,
+        3040421.87216823,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD1C",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457883.5129151485,
+      "y": 3040410.128986158,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1944.42",
+      "raw": "1944.42",
+      "layout": "Model",
+      "raw_text": "1944.42",
+      "entity_type": "TEXT",
+      "position": [
+        457883.5129151485,
+        3040410.128986158,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD1F",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457904.2023368695,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2321.57",
+      "raw": "2321.57",
+      "layout": "Model",
+      "raw_text": "2321.57",
+      "entity_type": "TEXT",
+      "position": [
+        457904.2023368695,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD28",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457924.1790215824,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3574.54",
+      "raw": "3574.54",
+      "layout": "Model",
+      "raw_text": "3574.54",
+      "entity_type": "TEXT",
+      "position": [
+        457924.1790215824,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD70",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458209.0947871034,
+      "y": 3040392.40050104,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "说 明：",
+      "raw": "说 明：",
+      "layout": "Model",
+      "raw_text": "说 明：",
+      "entity_type": "TEXT",
+      "position": [
+        458209.0947871034,
+        3040392.40050104,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD71",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040384.944820353,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1.本图共1张，图号为:龙灌（施）7-5-2-2；图中尺寸钢筋直径以mm计，其余尺寸以cm计。",
+      "raw": "1.本图共1张，图号为:龙灌（施）7-5-2-2；图中尺寸钢筋直径以mm计，其余尺寸以cm计。",
+      "layout": "Model",
+      "raw_text": "1.本图共1张，图号为:龙灌（施）7-5-2-2；图中尺寸钢筋直径以mm计，其余尺寸以cm计。",
+      "entity_type": "TEXT",
+      "position": [
+        458220.9826620394,
+        3040384.944820353,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD72",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040379.104473356,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "2.暗涵混凝土标号为C25F100W4，受力钢筋净保护层厚度为5cm。",
+      "raw": "2.暗涵混凝土标号为C25F100W4，受力钢筋净保护层厚度为5cm。",
+      "layout": "Model",
+      "raw_text": "2.暗涵混凝土标号为C25F100W4，受力钢筋净保护层厚度为5cm。",
+      "entity_type": "TEXT",
+      "position": [
+        458220.9826620394,
+        3040379.104473356,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD73",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040373.179478139,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "3.钢筋连接采用焊接，其制作和接头满足规范SL 191-2008的要求，单面焊接长度10d。",
+      "raw": "3.钢筋连接采用焊接，其制作和接头满足规范SL 191-2008的要求，单面焊接长度10d。",
+      "layout": "Model",
+      "raw_text": "3.钢筋连接采用焊接，其制作和接头满足规范SL 191-2008的要求，单面焊接长度10d。",
+      "entity_type": "TEXT",
+      "position": [
+        458220.9826620394,
+        3040373.179478139,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD74",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040365.035952484,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "5.暗涵两侧回填土要求同时回填，对称、均匀上升。土石回填技术参数：开挖料回填，压实度≥0.93。暗涵顶部及两侧土要求碾压至密实程度。",
+      "raw": "5.暗涵两侧回填土要求同时回填，对称、均匀上升。土石回填技术参数：开挖料回填，压实度≥0.93。暗涵顶部及两侧土要求碾压至密实程度。",
+      "layout": "Model",
+      "raw_text": "5.暗涵两侧回填土要求同时回填，对称、均匀上升。土石回填技术参数：开挖料回填，压实度≥0.93。暗涵顶部及两侧土要求碾压至密实程度。",
+      "entity_type": "MTEXT",
+      "position": [
+        458220.9826620394,
+        3040365.035952484,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD75",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040352.045573074,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "6.暗涵顶部需填土1m以上后才能过施工车辆荷载。",
+      "raw": "6.暗涵顶部需填土1m以上后才能过施工车辆荷载。",
+      "layout": "Model",
+      "raw_text": "6.暗涵顶部需填土1m以上后才能过施工车辆荷载。",
+      "entity_type": "MTEXT",
+      "position": [
+        458220.9826620394,
+        3040352.045573074,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD76",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040345.899567768,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "7.暗涵原则上每10m设置结构缝，缝宽2cm，缝内填充高密度聚乙烯泡沫板，并设置B-P-300×8橡胶止水带，橡胶止水带与迎水面距离15cm。\n8.暗涵顶部不设置止水带，钢筋遇止水带自行避开或弯折处理。\n9.暗涵建筑物级别为5级，合理使用年限为30年。\n10.边坡临时开挖坡比为：粘土岩为1:1，灰岩为1:0.35--1:0.5，覆盖层为1:1.25。\n11.若暗涵实际回填高度超过5m应通知设计进行复核。 ",
+      "raw": "7.暗涵原则上每10m设置结构缝，缝宽2cm，缝内填充高密度聚乙烯泡沫板，并设置B-P-300×8橡胶止水带，橡胶止水带与迎水面距离15cm。\\P8.暗涵顶部不设置止水带，钢筋遇止水带自行避开或弯折处理。\\P9.暗涵建筑物级别为5级，合理使用年限为30年。\\P10.边坡临时开挖坡比为：粘土岩为1:1，灰岩为1:0.35--1:0.5，覆盖层为1:1.25。\\P11.若暗涵实际回填高度超过5m应通知设计进行复核。 ",
+      "layout": "Model",
+      "raw_text": "7.暗涵原则上每10m设置结构缝，缝宽2cm，缝内填充高密度聚乙烯泡沫板，并设置B-P-300×8橡胶止水带，橡胶止水带与迎水面距离15cm。\\P8.暗涵顶部不设置止水带，钢筋遇止水带自行避开或弯折处理。\\P9.暗涵建筑物级别为5级，合理使用年限为30年。\\P10.边坡临时开挖坡比为：粘土岩为1:1，灰岩为1:0.35--1:0.5，覆盖层为1:1.25。\\P11.若暗涵实际回填高度超过5m应通知设计进行复核。 ",
+      "entity_type": "MTEXT",
+      "position": [
+        458220.9826620394,
+        3040345.899567768,
+        0.0
+      ]
+    },
+    {
+      "handle": "8CD77",
+      "type": "MTEXT",
+      "layer": "标注",
+      "x": 458220.9826620394,
+      "y": 3040371.165670711,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "4.受力钢筋最小锚固长度为laE=1.15la，la=40d，d为钢筋直径。",
+      "raw": "4.受力钢筋最小锚固长度为{\\Fitalic.shx|c168;l}aE=1.15{\\Fitalic.shx|c168;l}a，{\\Fitalic.shx|c168;l}a=40d，d为钢筋直径。",
+      "layout": "Model",
+      "raw_text": "4.受力钢筋最小锚固长度为{\\Fitalic.shx|c168;l}aE=1.15{\\Fitalic.shx|c168;l}a，{\\Fitalic.shx|c168;l}a=40d，d为钢筋直径。",
+      "entity_type": "MTEXT",
+      "position": [
+        458220.9826620394,
+        3040371.165670711,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D094",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457866.3130352239,
+      "y": 3040362.213977141,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "分缝布置详图",
+      "raw": "分缝布置详图",
+      "layout": "Model",
+      "raw_text": "分缝布置详图",
+      "entity_type": "TEXT",
+      "position": [
+        457866.3130352239,
+        3040362.213977141,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D09C",
+      "type": "TEXT",
+      "layer": "1",
+      "x": 457873.6332072585,
+      "y": 3040337.213045884,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "临水面",
+      "raw": "临水面",
+      "layout": "Model",
+      "raw_text": "临水面",
+      "entity_type": "TEXT",
+      "position": [
+        457873.6332072585,
+        3040337.213045884,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D0A4",
+      "type": "MTEXT",
+      "layer": "1",
+      "x": 457905.4933354526,
+      "y": 3040299.038067845,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "高密度聚乙烯闭孔泡沫板",
+      "raw": "高密度聚乙烯闭孔泡沫板",
+      "layout": "Model",
+      "raw_text": "高密度聚乙烯闭孔泡沫板",
+      "entity_type": "MTEXT",
+      "position": [
+        457905.4933354526,
+        3040299.038067845,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D0A7",
+      "type": "TEXT",
+      "layer": "1",
+      "x": 457912.8606332436,
+      "y": 3040337.213045884,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "临水面",
+      "raw": "临水面",
+      "layout": "Model",
+      "raw_text": "临水面",
+      "entity_type": "TEXT",
+      "position": [
+        457912.8606332436,
+        3040337.213045884,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D0E5",
+      "type": "TEXT",
+      "layer": "1",
+      "x": 457853.3578992545,
+      "y": 3040295.469358901,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水带",
+      "raw": "橡胶止水带",
+      "layout": "Model",
+      "raw_text": "橡胶止水带",
+      "entity_type": "TEXT",
+      "position": [
+        457853.3578992545,
+        3040295.469358901,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D0F3",
+      "type": "MTEXT",
+      "layer": "1",
+      "x": 457907.5964600437,
+      "y": 3040326.784299547,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "C25F100W4钢筋砼",
+      "raw": "\\A1;C25F100W4钢筋砼",
+      "layout": "Model",
+      "raw_text": "\\A1;C25F100W4钢筋砼",
+      "entity_type": "MTEXT",
+      "position": [
+        457907.5964600437,
+        3040326.784299547,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D0F5",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457921.0221260759,
+      "y": 3040361.411977032,
+      "z": 0.0,
+      "height": 5.0,
+      "rotation": 0.0,
+      "text": "1:10",
+      "raw": "1:10",
+      "layout": "Model",
+      "raw_text": "1:10",
+      "entity_type": "TEXT",
+      "position": [
+        457921.0221260759,
+        3040361.411977032,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D21A",
+      "type": "TEXT",
+      "layer": "文字",
+      "x": 458020.4282809945,
+      "y": 3040362.087318418,
+      "z": 0.0,
+      "height": 7.0,
+      "rotation": 0.0,
+      "text": "橡胶止水带详图",
+      "raw": "橡胶止水带详图",
+      "layout": "Model",
+      "raw_text": "橡胶止水带详图",
+      "entity_type": "TEXT",
+      "position": [
+        458020.4282809945,
+        3040362.087318418,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D5B5",
+      "type": "TEXT",
+      "layer": "标注",
+      "x": 457869.5269273042,
+      "y": 3040648.863391369,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "橡胶止水带GB651",
+      "raw": "橡胶止水带GB651",
+      "layout": "Model",
+      "raw_text": "橡胶止水带GB651",
+      "entity_type": "TEXT",
+      "position": [
+        457869.5269273042,
+        3040648.863391369,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D729",
+      "type": "TEXT",
+      "layer": "标题",
+      "x": 457472.3375027568,
+      "y": 3040765.027386891,
+      "z": 0.0,
+      "height": 40.0,
+      "rotation": 0.0,
+      "text": "红色粗线",
+      "raw": "红色粗线",
+      "layout": "Model",
+      "raw_text": "红色粗线",
+      "entity_type": "TEXT",
+      "position": [
+        457472.3375027568,
+        3040765.027386891,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D72A",
+      "type": "TEXT",
+      "layer": "结构线",
+      "x": 457472.1453245609,
+      "y": 3040638.215499525,
+      "z": 0.0,
+      "height": 40.0,
+      "rotation": 0.0,
+      "text": "其余细线",
+      "raw": "其余细线",
+      "layout": "Model",
+      "raw_text": "其余细线",
+      "entity_type": "TEXT",
+      "position": [
+        457472.1453245609,
+        3040638.215499525,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D72B",
+      "type": "TEXT",
+      "layer": "标题",
+      "x": 457472.3375027568,
+      "y": 3040704.86539444,
+      "z": 0.0,
+      "height": 40.0,
+      "rotation": 0.0,
+      "text": "青色粗线",
+      "raw": "青色粗线",
+      "layout": "Model",
+      "raw_text": "青色粗线",
+      "entity_type": "TEXT",
+      "position": [
+        457472.3375027568,
+        3040704.86539444,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D79D",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458171.0456337512,
+      "y": 3040482.48098699,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "14",
+      "raw": "14",
+      "layout": "Model",
+      "raw_text": "14",
+      "entity_type": "TEXT",
+      "position": [
+        458171.0456337512,
+        3040482.48098699,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D79E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458151.175791347,
+      "y": 3040481.985994394,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "3a",
+      "raw": "3a",
+      "layout": "Model",
+      "raw_text": "3a",
+      "entity_type": "TEXT",
+      "position": [
+        458151.175791347,
+        3040481.985994394,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7A3",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458198.4587143383,
+      "y": 3040481.744178454,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "270",
+      "raw": "270",
+      "layout": "Model",
+      "raw_text": "270",
+      "entity_type": "TEXT",
+      "position": [
+        458198.4587143383,
+        3040481.744178454,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7A4",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458213.7028235302,
+      "y": 3040482.41084781,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "49",
+      "raw": "49",
+      "layout": "Model",
+      "raw_text": "49",
+      "entity_type": "TEXT",
+      "position": [
+        458213.7028235302,
+        3040482.41084781,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7A5",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458185.6288521246,
+      "y": 3040482.41084781,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "49",
+      "raw": "49",
+      "layout": "Model",
+      "raw_text": "49",
+      "entity_type": "TEXT",
+      "position": [
+        458185.6288521246,
+        3040482.41084781,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7A7",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458258.5269023644,
+      "y": 3040483.172031838,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "51",
+      "raw": "51",
+      "layout": "Model",
+      "raw_text": "51",
+      "entity_type": "TEXT",
+      "position": [
+        458258.5269023644,
+        3040483.172031838,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7AE",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458295.346857078,
+      "y": 3040524.624544327,
+      "z": 0.0,
+      "height": 4.0,
+      "rotation": 0.0,
+      "text": "未弯折段与顶部",
+      "raw": "未弯折段与顶部",
+      "layout": "Model",
+      "raw_text": "未弯折段与顶部",
+      "entity_type": "TEXT",
+      "position": [
+        458295.346857078,
+        3040524.624544327,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7B3",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458213.1751521497,
+      "y": 3040522.7521675,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "49",
+      "raw": "49",
+      "layout": "Model",
+      "raw_text": "49",
+      "entity_type": "TEXT",
+      "position": [
+        458213.1751521497,
+        3040522.7521675,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D7EE",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458231.0633307925,
+      "y": 3040482.507018137,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "368",
+      "raw": "368",
+      "layout": "Model",
+      "raw_text": "368",
+      "entity_type": "TEXT",
+      "position": [
+        458231.0633307925,
+        3040482.507018137,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D82F",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.887606046,
+      "y": 3040521.451938827,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "304.98",
+      "raw": "304.98",
+      "layout": "Model",
+      "raw_text": "304.98",
+      "entity_type": "TEXT",
+      "position": [
+        458277.887606046,
+        3040521.451938827,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D832",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.8237546947,
+      "y": 3040505.728474052,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "336.60",
+      "raw": "336.60",
+      "layout": "Model",
+      "raw_text": "336.60",
+      "entity_type": "TEXT",
+      "position": [
+        458277.8237546947,
+        3040505.728474052,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D835",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.9159844244,
+      "y": 3040494.669246281,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "151.98",
+      "raw": "151.98",
+      "layout": "Model",
+      "raw_text": "151.98",
+      "entity_type": "TEXT",
+      "position": [
+        458277.9159844244,
+        3040494.669246281,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D838",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.9159844244,
+      "y": 3040482.544855975,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "187.68",
+      "raw": "187.68",
+      "layout": "Model",
+      "raw_text": "187.68",
+      "entity_type": "TEXT",
+      "position": [
+        458277.9159844244,
+        3040482.544855975,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D83B",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.8237546947,
+      "y": 3040469.887884403,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "357.00",
+      "raw": "357.00",
+      "layout": "Model",
+      "raw_text": "357.00",
+      "entity_type": "TEXT",
+      "position": [
+        458277.8237546947,
+        3040469.887884403,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D83E",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.852133073,
+      "y": 3040457.763494098,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "135.20",
+      "raw": "135.20",
+      "layout": "Model",
+      "raw_text": "135.20",
+      "entity_type": "TEXT",
+      "position": [
+        458277.852133073,
+        3040457.763494098,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D841",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458277.9443628028,
+      "y": 3040445.639103792,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "961.92",
+      "raw": "961.92",
+      "layout": "Model",
+      "raw_text": "961.92",
+      "entity_type": "TEXT",
+      "position": [
+        458277.9443628028,
+        3040445.639103792,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D8A1",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458462.6808338534,
+      "y": 3040495.263129039,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1473.44",
+      "raw": "1473.44",
+      "layout": "Model",
+      "raw_text": "1473.44",
+      "entity_type": "TEXT",
+      "position": [
+        458462.6808338534,
+        3040495.263129039,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D8DE",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458463.6873203398,
+      "y": 3040503.08067774,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "961.92",
+      "raw": "961.92",
+      "layout": "Model",
+      "raw_text": "961.92",
+      "entity_type": "TEXT",
+      "position": [
+        458463.6873203398,
+        3040503.08067774,
+        0.0
+      ]
+    },
+    {
+      "handle": "8D997",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458484.0868718238,
+      "y": 3040495.263129039,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "1782.86",
+      "raw": "1782.86",
+      "layout": "Model",
+      "raw_text": "1782.86",
+      "entity_type": "TEXT",
+      "position": [
+        458484.0868718238,
+        3040495.263129039,
+        0.0
+      ]
+    },
+    {
+      "handle": "8DAE1",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458186.2380065216,
+      "y": 3040444.799854594,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "7",
+      "raw": "7",
+      "layout": "Model",
+      "raw_text": "7",
+      "entity_type": "TEXT",
+      "position": [
+        458186.2380065216,
+        3040444.799854594,
+        0.0
+      ]
+    },
+    {
+      "handle": "8DAE3",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 458216.3763380544,
+      "y": 3040444.799854594,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "7",
+      "raw": "7",
+      "layout": "Model",
+      "raw_text": "7",
+      "entity_type": "TEXT",
+      "position": [
+        458216.3763380544,
+        3040444.799854594,
+        0.0
+      ]
+    },
+    {
+      "handle": "8DB21",
+      "type": "TEXT",
+      "layer": "细线",
+      "x": 458485.0176826346,
+      "y": 3040503.08067774,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "593.50",
+      "raw": "593.50",
+      "layout": "Model",
+      "raw_text": "593.50",
+      "entity_type": "TEXT",
+      "position": [
+        458485.0176826346,
+        3040503.08067774,
+        0.0
+      ]
+    },
+    {
+      "handle": "8DBA1",
+      "type": "TEXT",
+      "layer": "0",
+      "x": 457970.674071296,
+      "y": 3040410.128986159,
+      "z": 0.0,
+      "height": 3.5,
+      "rotation": 0.0,
+      "text": "22.62",
+      "raw": "22.62",
+      "layout": "Model",
+      "raw_text": "22.62",
+      "entity_type": "TEXT",
+      "position": [
+        457970.674071296,
+        3040410.128986159,
+        0.0
+      ]
+    },
+    {
+      "handle": "8BEC2",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：D；原始测量=29.9999999627471",
+      "raw_text": "\\A1;D",
+      "position": [
+        457845.8145926403,
+        3040643.286941112
+      ],
+      "dimension_evidence": {
+        "handle": "8BEC2",
+        "layer": "标注",
+        "x": 457845.8145926403,
+        "y": 3040643.286941112,
+        "z": 0.0,
+        "measurement": 29.9999999627471,
+        "text": "\\A1;D",
+        "dimtype": 160,
+        "block": "*D10213",
+        "display_texts": [
+          {
+            "handle": "8BEF7",
+            "plain": "D",
+            "raw": "D",
+            "position": [
+              457843.5645926403,
+              3040646.286941109
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEC5",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：H；原始测量=199.9999999627471",
+      "raw_text": "\\A1;H",
+      "position": [
+        457845.8145926403,
+        3040689.286941098
+      ],
+      "dimension_evidence": {
+        "handle": "8BEC5",
+        "layer": "标注",
+        "x": 457845.8145926403,
+        "y": 3040689.286941098,
+        "z": 0.0,
+        "measurement": 199.9999999627471,
+        "text": "\\A1;H",
+        "dimtype": 32,
+        "block": "*D10214",
+        "display_texts": [
+          {
+            "handle": "8BF03",
+            "plain": "H",
+            "raw": "H",
+            "position": [
+              457843.5645926403,
+              3040669.286941101
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEC8",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：D；原始测量=30.0",
+      "raw_text": "\\A1;D",
+      "position": [
+        457845.8145926403,
+        3040689.286941098
+      ],
+      "dimension_evidence": {
+        "handle": "8BEC8",
+        "layer": "标注",
+        "x": 457845.8145926403,
+        "y": 3040689.286941098,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": "\\A1;D",
+        "dimtype": 32,
+        "block": "*D10215",
+        "display_texts": [
+          {
+            "handle": "8BF0F",
+            "plain": "D",
+            "raw": "D",
+            "position": [
+              457843.5645926403,
+              3040692.286941098
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BECB",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：覆土深度Ht；原始测量=188.4543515508994",
+      "raw_text": "\\A1;覆土深度Ht",
+      "position": [
+        457845.8145926403,
+        3040695.286941098
+      ],
+      "dimension_evidence": {
+        "handle": "8BECB",
+        "layer": "标注",
+        "x": 457845.8145926403,
+        "y": 3040695.286941098,
+        "z": 0.0,
+        "measurement": 188.4543515508994,
+        "text": "\\A1;覆土深度Ht",
+        "dimtype": 32,
+        "block": "*D10216",
+        "display_texts": [
+          {
+            "handle": "8BF1B",
+            "plain": "覆土深度Ht",
+            "raw": "覆土深度Ht",
+            "position": [
+              457842.9686466944,
+              3040714.132376253
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BECE",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.00000004365575",
+      "raw_text": "",
+      "position": [
+        457971.0617560991,
+        3040686.712342911
+      ],
+      "dimension_evidence": {
+        "handle": "8BECE",
+        "layer": "标注",
+        "x": 457971.0617560991,
+        "y": 3040686.712342911,
+        "z": 0.0,
+        "measurement": 30.00000004365575,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10217",
+        "display_texts": [
+          {
+            "handle": "8BF27",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457968.0617560947,
+              3040688.962342911
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BED1",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=29.9999999627471",
+      "raw_text": "",
+      "position": [
+        457974.7761714249,
+        3040683.286941105
+      ],
+      "dimension_evidence": {
+        "handle": "8BED1",
+        "layer": "标注",
+        "x": 457974.7761714249,
+        "y": 3040683.286941105,
+        "z": 0.0,
+        "measurement": 29.9999999627471,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10218",
+        "display_texts": [
+          {
+            "handle": "8BF33",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457972.5261714249,
+              3040686.286941101
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BED4",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        457974.7438859344,
+        3040649.286941105
+      ],
+      "dimension_evidence": {
+        "handle": "8BED4",
+        "layer": "标注",
+        "x": 457974.7438859344,
+        "y": 3040649.286941105,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10219",
+        "display_texts": [
+          {
+            "handle": "8BF3F",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457972.4938859344,
+              3040652.286941105
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BED7",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        457965.0617560991,
+        3040645.837846763
+      ],
+      "dimension_evidence": {
+        "handle": "8BED7",
+        "layer": "标注",
+        "x": 457965.0617560991,
+        "y": 3040645.837846763,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10220",
+        "display_texts": [
+          {
+            "handle": "8BF4B",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457968.0617560991,
+              3040648.087846763
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEDA",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：B；原始测量=220.0",
+      "raw_text": "\\A1;B",
+      "position": [
+        457927.0617560991,
+        3040623.664132767
+      ],
+      "dimension_evidence": {
+        "handle": "8BEDA",
+        "layer": "标注",
+        "x": 457927.0617560991,
+        "y": 3040623.664132767,
+        "z": 0.0,
+        "measurement": 220.0,
+        "text": "\\A1;B",
+        "dimtype": 32,
+        "block": "*D10221",
+        "display_texts": [
+          {
+            "handle": "8BF57",
+            "plain": "B",
+            "raw": "B",
+            "position": [
+              457949.0617560991,
+              3040625.914132767
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEDD",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：D；原始测量=30.00000001571607",
+      "raw_text": "\\A1;D",
+      "position": [
+        457921.0617560959,
+        3040623.664132767
+      ],
+      "dimension_evidence": {
+        "handle": "8BEDD",
+        "layer": "标注",
+        "x": 457921.0617560959,
+        "y": 3040623.664132767,
+        "z": 0.0,
+        "measurement": 30.00000001571607,
+        "text": "\\A1;D",
+        "dimtype": 32,
+        "block": "*D10222",
+        "display_texts": [
+          {
+            "handle": "8BF63",
+            "plain": "D",
+            "raw": "D",
+            "position": [
+              457924.0617560975,
+              3040625.914132767
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEE0",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        457915.0617560991,
+        3040623.664132767
+      ],
+      "dimension_evidence": {
+        "handle": "8BEE0",
+        "layer": "标注",
+        "x": 457915.0617560991,
+        "y": 3040623.664132767,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10223",
+        "display_texts": [
+          {
+            "handle": "8BF6F",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457918.0617560991,
+              3040625.914132767
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEE3",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：10；原始测量=10.0",
+      "raw_text": "",
+      "position": [
+        457845.8145926403,
+        3040643.286941105
+      ],
+      "dimension_evidence": {
+        "handle": "8BEE3",
+        "layer": "标注",
+        "x": 457845.8145926403,
+        "y": 3040643.286941105,
+        "z": 0.0,
+        "measurement": 10.0,
+        "text": null,
+        "dimtype": 160,
+        "block": "*D10224",
+        "display_texts": [
+          {
+            "handle": "8BF7D",
+            "plain": "10",
+            "raw": "10",
+            "position": [
+              457841.1810786436,
+              3040642.286941105
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEE6",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：D；原始测量=29.99999998544808",
+      "raw_text": "\\A1;D",
+      "position": [
+        457977.0617560961,
+        3040623.664132767
+      ],
+      "dimension_evidence": {
+        "handle": "8BEE6",
+        "layer": "标注",
+        "x": 457977.0617560961,
+        "y": 3040623.664132767,
+        "z": 0.0,
+        "measurement": 29.99999998544808,
+        "text": "\\A1;D",
+        "dimtype": 32,
+        "block": "*D10225",
+        "display_texts": [
+          {
+            "handle": "8BF89",
+            "plain": "D",
+            "raw": "D",
+            "position": [
+              457974.0617560976,
+              3040625.914132767
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8BEE9",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=29.99999999068677",
+      "raw_text": "",
+      "position": [
+        457983.0617560972,
+        3040623.664132767
+      ],
+      "dimension_evidence": {
+        "handle": "8BEE9",
+        "layer": "标注",
+        "x": 457983.0617560972,
+        "y": 3040623.664132767,
+        "z": 0.0,
+        "measurement": 29.99999999068677,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10226",
+        "display_texts": [
+          {
+            "handle": "8BF95",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              457980.0617560981,
+              3040625.914132767
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C3F7",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：998；原始测量=997.9999999998836",
+      "raw_text": "",
+      "position": [
+        458325.9115738114,
+        3040729.645886446
+      ],
+      "dimension_evidence": {
+        "handle": "8C3F7",
+        "layer": "标注",
+        "x": 458325.9115738114,
+        "y": 3040729.645886446,
+        "z": 0.0,
+        "measurement": 997.9999999998836,
+        "text": null,
+        "dimtype": 160,
+        "block": "*D10263",
+        "display_texts": [
+          {
+            "handle": "8C5A6",
+            "plain": "998",
+            "raw": "998",
+            "position": [
+              458226.1115738114,
+              3040731.895886446
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C42D",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：15；原始测量=20.0",
+      "raw_text": "15",
+      "position": [
+        458333.7304846807,
+        3040698.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C42D",
+        "layer": "标注",
+        "x": 458333.7304846807,
+        "y": 3040698.95388419,
+        "z": 0.0,
+        "measurement": 20.0,
+        "text": "15",
+        "dimtype": 32,
+        "block": "*D10264",
+        "display_texts": [
+          {
+            "handle": "8C5B4",
+            "plain": "15",
+            "raw": "15",
+            "position": [
+              458331.4804846807,
+              3040700.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C42E",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：15；原始测量=20.0",
+      "raw_text": "15",
+      "position": [
+        458120.4737341609,
+        3040698.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C42E",
+        "layer": "标注",
+        "x": 458120.4737341609,
+        "y": 3040698.95388419,
+        "z": 0.0,
+        "measurement": 20.0,
+        "text": "15",
+        "dimtype": 32,
+        "block": "*D10265",
+        "display_texts": [
+          {
+            "handle": "8C5C2",
+            "plain": "15",
+            "raw": "15",
+            "position": [
+              458118.2237341609,
+              3040700.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C459",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：15；原始测量=20.0",
+      "raw_text": "15",
+      "position": [
+        458333.7304846807,
+        3040648.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C459",
+        "layer": "标注",
+        "x": 458333.7304846807,
+        "y": 3040648.95388419,
+        "z": 0.0,
+        "measurement": 20.0,
+        "text": "15",
+        "dimtype": 32,
+        "block": "*D10266",
+        "display_texts": [
+          {
+            "handle": "8C5D0",
+            "plain": "15",
+            "raw": "15",
+            "position": [
+              458331.4804846807,
+              3040646.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C45A",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：15；原始测量=20.0",
+      "raw_text": "15",
+      "position": [
+        458120.4737341609,
+        3040648.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C45A",
+        "layer": "标注",
+        "x": 458120.4737341609,
+        "y": 3040648.95388419,
+        "z": 0.0,
+        "measurement": 20.0,
+        "text": "15",
+        "dimtype": 32,
+        "block": "*D10267",
+        "display_texts": [
+          {
+            "handle": "8C5DE",
+            "plain": "15",
+            "raw": "15",
+            "position": [
+              458118.2237341609,
+              3040646.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C45B",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=40.0",
+      "raw_text": "30",
+      "position": [
+        458110.8449205046,
+        3040698.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C45B",
+        "layer": "标注",
+        "x": 458110.8449205046,
+        "y": 3040698.95388419,
+        "z": 0.0,
+        "measurement": 40.0,
+        "text": "30",
+        "dimtype": 32,
+        "block": "*D10268",
+        "display_texts": [
+          {
+            "handle": "8C5EA",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458108.5949205046,
+              3040702.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C45C",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：220；原始测量=250.0",
+      "raw_text": "220",
+      "position": [
+        458110.8449205046,
+        3040648.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C45C",
+        "layer": "标注",
+        "x": 458110.8449205046,
+        "y": 3040648.95388419,
+        "z": 0.0,
+        "measurement": 250.0,
+        "text": "220",
+        "dimtype": 32,
+        "block": "*D10269",
+        "display_texts": [
+          {
+            "handle": "8C5F6",
+            "plain": "220",
+            "raw": "220",
+            "position": [
+              458108.5949205046,
+              3040673.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C45D",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=40.0",
+      "raw_text": "30",
+      "position": [
+        458110.8449205046,
+        3040640.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C45D",
+        "layer": "标注",
+        "x": 458110.8449205046,
+        "y": 3040640.95388419,
+        "z": 0.0,
+        "measurement": 40.0,
+        "text": "30",
+        "dimtype": 32,
+        "block": "*D10270",
+        "display_texts": [
+          {
+            "handle": "8C602",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458108.5949205046,
+              3040644.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C460",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：280；原始测量=330.0",
+      "raw_text": "280",
+      "position": [
+        458341.0379225856,
+        3040640.95388419
+      ],
+      "dimension_evidence": {
+        "handle": "8C460",
+        "layer": "标注",
+        "x": 458341.0379225856,
+        "y": 3040640.95388419,
+        "z": 0.0,
+        "measurement": 330.0,
+        "text": "280",
+        "dimtype": 160,
+        "block": "*D10271",
+        "display_texts": [
+          {
+            "handle": "8C60E",
+            "plain": "280",
+            "raw": "280",
+            "position": [
+              458338.7879225856,
+              3040673.95388419
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C837",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        458450.4501281372,
+        3040625.112586496
+      ],
+      "dimension_evidence": {
+        "handle": "8C837",
+        "layer": "标注",
+        "x": 458450.4501281372,
+        "y": 3040625.112586496,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10283",
+        "display_texts": [
+          {
+            "handle": "8C83E",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458447.4501281372,
+              3040627.362586496
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C846",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：220；原始测量=220.0",
+      "raw_text": "",
+      "position": [
+        458494.4501281372,
+        3040625.112586496
+      ],
+      "dimension_evidence": {
+        "handle": "8C846",
+        "layer": "标注",
+        "x": 458494.4501281372,
+        "y": 3040625.112586496,
+        "z": 0.0,
+        "measurement": 220.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10284",
+        "display_texts": [
+          {
+            "handle": "8C84D",
+            "plain": "220",
+            "raw": "220",
+            "position": [
+              458472.4501281372,
+              3040627.362586496
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C855",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        458500.4501281372,
+        3040625.112586496
+      ],
+      "dimension_evidence": {
+        "handle": "8C855",
+        "layer": "标注",
+        "x": 458500.4501281372,
+        "y": 3040625.112586496,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10285",
+        "display_texts": [
+          {
+            "handle": "8C85C",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458497.4501281372,
+              3040627.362586496
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C864",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：280；原始测量=280.0",
+      "raw_text": "",
+      "position": [
+        458500.4501281372,
+        3040617.358492939
+      ],
+      "dimension_evidence": {
+        "handle": "8C864",
+        "layer": "标注",
+        "x": 458500.4501281372,
+        "y": 3040617.358492939,
+        "z": 0.0,
+        "measurement": 280.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10286",
+        "display_texts": [
+          {
+            "handle": "8C86B",
+            "plain": "280",
+            "raw": "280",
+            "position": [
+              458472.4501281372,
+              3040619.608492939
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C873",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=30.0",
+      "raw_text": "",
+      "position": [
+        458402.6469137093,
+        3040659.63618971
+      ],
+      "dimension_evidence": {
+        "handle": "8C873",
+        "layer": "标注",
+        "x": 458402.6469137093,
+        "y": 3040659.63618971,
+        "z": 0.0,
+        "measurement": 30.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10287",
+        "display_texts": [
+          {
+            "handle": "8C87A",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458400.3969137093,
+              3040656.63618971
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C882",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：200；原始测量=200.0",
+      "raw_text": "",
+      "position": [
+        458402.6469137093,
+        3040699.63618971
+      ],
+      "dimension_evidence": {
+        "handle": "8C882",
+        "layer": "标注",
+        "x": 458402.6469137093,
+        "y": 3040699.63618971,
+        "z": 0.0,
+        "measurement": 200.0,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10288",
+        "display_texts": [
+          {
+            "handle": "8C889",
+            "plain": "200",
+            "raw": "200",
+            "position": [
+              458400.3969137093,
+              3040679.63618971
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C891",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：30；原始测量=29.9999999627471",
+      "raw_text": "",
+      "position": [
+        458402.6469137093,
+        3040699.63618971
+      ],
+      "dimension_evidence": {
+        "handle": "8C891",
+        "layer": "标注",
+        "x": 458402.6469137093,
+        "y": 3040699.63618971,
+        "z": 0.0,
+        "measurement": 29.9999999627471,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10289",
+        "display_texts": [
+          {
+            "handle": "8C898",
+            "plain": "30",
+            "raw": "30",
+            "position": [
+              458400.3969137093,
+              3040702.636189707
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8C8A0",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：260；原始测量=259.9999999627471",
+      "raw_text": "",
+      "position": [
+        458394.927116245,
+        3040653.63618971
+      ],
+      "dimension_evidence": {
+        "handle": "8C8A0",
+        "layer": "标注",
+        "x": 458394.927116245,
+        "y": 3040653.63618971,
+        "z": 0.0,
+        "measurement": 259.9999999627471,
+        "text": null,
+        "dimtype": 32,
+        "block": "*D10290",
+        "display_texts": [
+          {
+            "handle": "8C8A7",
+            "plain": "260",
+            "raw": "260",
+            "position": [
+              458392.677116245,
+              3040679.636189707
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D0E6",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：2；原始测量=2.0",
+      "raw_text": "",
+      "position": [
+        457899.3190824136,
+        3040339.018929746
+      ],
+      "dimension_evidence": {
+        "handle": "8D0E6",
+        "layer": "标注",
+        "x": 457899.3190824136,
+        "y": 3040339.018929746,
+        "z": 0.0,
+        "measurement": 2.0,
+        "text": null,
+        "dimtype": 33,
+        "block": "*D10319",
+        "display_texts": [
+          {
+            "handle": "8D0FE",
+            "plain": "2",
+            "raw": "2",
+            "position": [
+              457898.3190824136,
+              3040343.518929746
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D0E9",
+      "layout": "Model",
+      "layer": "标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：15；原始测量=15.0",
+      "raw_text": "15",
+      "position": [
+        457957.0087655039,
+        3040319.274053952
+      ],
+      "dimension_evidence": {
+        "handle": "8D0E9",
+        "layer": "标注",
+        "x": 457957.0087655039,
+        "y": 3040319.274053952,
+        "z": 0.0,
+        "measurement": 15.0,
+        "text": "15",
+        "dimtype": 32,
+        "block": "*D10320",
+        "display_texts": [
+          {
+            "handle": "8D10A",
+            "plain": "15",
+            "raw": "15",
+            "position": [
+              457954.7587655039,
+              3040326.774053952
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D239",
+      "layout": "Model",
+      "layer": "剖面标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：300mm；原始测量=7500.0",
+      "raw_text": "300mm",
+      "position": [
+        458080.3473942612,
+        3040316.068902337
+      ],
+      "dimension_evidence": {
+        "handle": "8D239",
+        "layer": "剖面标注",
+        "x": 458080.3473942612,
+        "y": 3040316.068902337,
+        "z": 0.0,
+        "measurement": 7500.0,
+        "text": "300mm",
+        "dimtype": 32,
+        "block": "*D10334",
+        "display_texts": [
+          {
+            "handle": "8D24C",
+            "plain": "300mm",
+            "raw": "300mm",
+            "position": [
+              458042.8473942612,
+              3040318.068902337
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D23C",
+      "layout": "Model",
+      "layer": "剖面标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：φ30mm；原始测量=722.8416147409007",
+      "raw_text": "φ30mm",
+      "position": [
+        458046.4616023349,
+        3040337.510184088
+      ],
+      "dimension_evidence": {
+        "handle": "8D23C",
+        "layer": "剖面标注",
+        "x": 458046.4616023349,
+        "y": 3040337.510184088,
+        "z": 0.0,
+        "measurement": 722.8416147409007,
+        "text": "φ30mm",
+        "dimtype": 160,
+        "block": "*D10335",
+        "display_texts": [
+          {
+            "handle": "8D258",
+            "plain": "φ30mm",
+            "raw": "φ30mm",
+            "position": [
+              458042.8473942612,
+              3040341.208144084
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D23F",
+      "layout": "Model",
+      "layer": "剖面标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：8mm；原始测量=200.0",
+      "raw_text": "8mm",
+      "position": [
+        458063.352667556,
+        3040328.306578587
+      ],
+      "dimension_evidence": {
+        "handle": "8D23F",
+        "layer": "剖面标注",
+        "x": 458063.352667556,
+        "y": 3040328.306578587,
+        "z": 0.0,
+        "measurement": 200.0,
+        "text": "8mm",
+        "dimtype": 160,
+        "block": "*D10336",
+        "display_texts": [
+          {
+            "handle": "8D266",
+            "plain": "8mm",
+            "raw": "8mm",
+            "position": [
+              458060.1365327856,
+              3040333.849872115
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "handle": "8D242",
+      "layout": "Model",
+      "layer": "剖面标注",
+      "entity_type": "DIMENSION",
+      "text": "图示标注：8mm；原始测量=250.0",
+      "raw_text": "8mm",
+      "position": [
+        458086.9827089616,
+        3040328.056578587
+      ],
+      "dimension_evidence": {
+        "handle": "8D242",
+        "layer": "剖面标注",
+        "x": 458086.9827089616,
+        "y": 3040328.056578587,
+        "z": 0.0,
+        "measurement": 250.0,
+        "text": "8mm",
+        "dimtype": 160,
+        "block": "*D10337",
+        "display_texts": [
+          {
+            "handle": "8D274",
+            "plain": "8mm",
+            "raw": "8mm",
+            "position": [
+              458084.4431951022,
+              3040334.307237625
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "text_index_includes_dimensions": true,
+  "dimensions": [
+    {
+      "handle": "8BEC2",
+      "layer": "标注",
+      "x": 457845.8145926403,
+      "y": 3040643.286941112,
+      "z": 0.0,
+      "measurement": 29.9999999627471,
+      "text": "\\A1;D",
+      "dimtype": 160,
+      "block": "*D10213",
+      "display_texts": [
+        {
+          "handle": "8BEF7",
+          "plain": "D",
+          "raw": "D",
+          "position": [
+            457843.5645926403,
+            3040646.286941109
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEC5",
+      "layer": "标注",
+      "x": 457845.8145926403,
+      "y": 3040689.286941098,
+      "z": 0.0,
+      "measurement": 199.9999999627471,
+      "text": "\\A1;H",
+      "dimtype": 32,
+      "block": "*D10214",
+      "display_texts": [
+        {
+          "handle": "8BF03",
+          "plain": "H",
+          "raw": "H",
+          "position": [
+            457843.5645926403,
+            3040669.286941101
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEC8",
+      "layer": "标注",
+      "x": 457845.8145926403,
+      "y": 3040689.286941098,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": "\\A1;D",
+      "dimtype": 32,
+      "block": "*D10215",
+      "display_texts": [
+        {
+          "handle": "8BF0F",
+          "plain": "D",
+          "raw": "D",
+          "position": [
+            457843.5645926403,
+            3040692.286941098
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BECB",
+      "layer": "标注",
+      "x": 457845.8145926403,
+      "y": 3040695.286941098,
+      "z": 0.0,
+      "measurement": 188.4543515508994,
+      "text": "\\A1;覆土深度Ht",
+      "dimtype": 32,
+      "block": "*D10216",
+      "display_texts": [
+        {
+          "handle": "8BF1B",
+          "plain": "覆土深度Ht",
+          "raw": "覆土深度Ht",
+          "position": [
+            457842.9686466944,
+            3040714.132376253
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BECE",
+      "layer": "标注",
+      "x": 457971.0617560991,
+      "y": 3040686.712342911,
+      "z": 0.0,
+      "measurement": 30.00000004365575,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10217",
+      "display_texts": [
+        {
+          "handle": "8BF27",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457968.0617560947,
+            3040688.962342911
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BED1",
+      "layer": "标注",
+      "x": 457974.7761714249,
+      "y": 3040683.286941105,
+      "z": 0.0,
+      "measurement": 29.9999999627471,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10218",
+      "display_texts": [
+        {
+          "handle": "8BF33",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457972.5261714249,
+            3040686.286941101
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BED4",
+      "layer": "标注",
+      "x": 457974.7438859344,
+      "y": 3040649.286941105,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10219",
+      "display_texts": [
+        {
+          "handle": "8BF3F",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457972.4938859344,
+            3040652.286941105
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BED7",
+      "layer": "标注",
+      "x": 457965.0617560991,
+      "y": 3040645.837846763,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10220",
+      "display_texts": [
+        {
+          "handle": "8BF4B",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457968.0617560991,
+            3040648.087846763
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEDA",
+      "layer": "标注",
+      "x": 457927.0617560991,
+      "y": 3040623.664132767,
+      "z": 0.0,
+      "measurement": 220.0,
+      "text": "\\A1;B",
+      "dimtype": 32,
+      "block": "*D10221",
+      "display_texts": [
+        {
+          "handle": "8BF57",
+          "plain": "B",
+          "raw": "B",
+          "position": [
+            457949.0617560991,
+            3040625.914132767
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEDD",
+      "layer": "标注",
+      "x": 457921.0617560959,
+      "y": 3040623.664132767,
+      "z": 0.0,
+      "measurement": 30.00000001571607,
+      "text": "\\A1;D",
+      "dimtype": 32,
+      "block": "*D10222",
+      "display_texts": [
+        {
+          "handle": "8BF63",
+          "plain": "D",
+          "raw": "D",
+          "position": [
+            457924.0617560975,
+            3040625.914132767
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEE0",
+      "layer": "标注",
+      "x": 457915.0617560991,
+      "y": 3040623.664132767,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10223",
+      "display_texts": [
+        {
+          "handle": "8BF6F",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457918.0617560991,
+            3040625.914132767
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEE3",
+      "layer": "标注",
+      "x": 457845.8145926403,
+      "y": 3040643.286941105,
+      "z": 0.0,
+      "measurement": 10.0,
+      "text": null,
+      "dimtype": 160,
+      "block": "*D10224",
+      "display_texts": [
+        {
+          "handle": "8BF7D",
+          "plain": "10",
+          "raw": "10",
+          "position": [
+            457841.1810786436,
+            3040642.286941105
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEE6",
+      "layer": "标注",
+      "x": 457977.0617560961,
+      "y": 3040623.664132767,
+      "z": 0.0,
+      "measurement": 29.99999998544808,
+      "text": "\\A1;D",
+      "dimtype": 32,
+      "block": "*D10225",
+      "display_texts": [
+        {
+          "handle": "8BF89",
+          "plain": "D",
+          "raw": "D",
+          "position": [
+            457974.0617560976,
+            3040625.914132767
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8BEE9",
+      "layer": "标注",
+      "x": 457983.0617560972,
+      "y": 3040623.664132767,
+      "z": 0.0,
+      "measurement": 29.99999999068677,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10226",
+      "display_texts": [
+        {
+          "handle": "8BF95",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            457980.0617560981,
+            3040625.914132767
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C3F7",
+      "layer": "标注",
+      "x": 458325.9115738114,
+      "y": 3040729.645886446,
+      "z": 0.0,
+      "measurement": 997.9999999998836,
+      "text": null,
+      "dimtype": 160,
+      "block": "*D10263",
+      "display_texts": [
+        {
+          "handle": "8C5A6",
+          "plain": "998",
+          "raw": "998",
+          "position": [
+            458226.1115738114,
+            3040731.895886446
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C42D",
+      "layer": "标注",
+      "x": 458333.7304846807,
+      "y": 3040698.95388419,
+      "z": 0.0,
+      "measurement": 20.0,
+      "text": "15",
+      "dimtype": 32,
+      "block": "*D10264",
+      "display_texts": [
+        {
+          "handle": "8C5B4",
+          "plain": "15",
+          "raw": "15",
+          "position": [
+            458331.4804846807,
+            3040700.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C42E",
+      "layer": "标注",
+      "x": 458120.4737341609,
+      "y": 3040698.95388419,
+      "z": 0.0,
+      "measurement": 20.0,
+      "text": "15",
+      "dimtype": 32,
+      "block": "*D10265",
+      "display_texts": [
+        {
+          "handle": "8C5C2",
+          "plain": "15",
+          "raw": "15",
+          "position": [
+            458118.2237341609,
+            3040700.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C459",
+      "layer": "标注",
+      "x": 458333.7304846807,
+      "y": 3040648.95388419,
+      "z": 0.0,
+      "measurement": 20.0,
+      "text": "15",
+      "dimtype": 32,
+      "block": "*D10266",
+      "display_texts": [
+        {
+          "handle": "8C5D0",
+          "plain": "15",
+          "raw": "15",
+          "position": [
+            458331.4804846807,
+            3040646.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C45A",
+      "layer": "标注",
+      "x": 458120.4737341609,
+      "y": 3040648.95388419,
+      "z": 0.0,
+      "measurement": 20.0,
+      "text": "15",
+      "dimtype": 32,
+      "block": "*D10267",
+      "display_texts": [
+        {
+          "handle": "8C5DE",
+          "plain": "15",
+          "raw": "15",
+          "position": [
+            458118.2237341609,
+            3040646.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C45B",
+      "layer": "标注",
+      "x": 458110.8449205046,
+      "y": 3040698.95388419,
+      "z": 0.0,
+      "measurement": 40.0,
+      "text": "30",
+      "dimtype": 32,
+      "block": "*D10268",
+      "display_texts": [
+        {
+          "handle": "8C5EA",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458108.5949205046,
+            3040702.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C45C",
+      "layer": "标注",
+      "x": 458110.8449205046,
+      "y": 3040648.95388419,
+      "z": 0.0,
+      "measurement": 250.0,
+      "text": "220",
+      "dimtype": 32,
+      "block": "*D10269",
+      "display_texts": [
+        {
+          "handle": "8C5F6",
+          "plain": "220",
+          "raw": "220",
+          "position": [
+            458108.5949205046,
+            3040673.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C45D",
+      "layer": "标注",
+      "x": 458110.8449205046,
+      "y": 3040640.95388419,
+      "z": 0.0,
+      "measurement": 40.0,
+      "text": "30",
+      "dimtype": 32,
+      "block": "*D10270",
+      "display_texts": [
+        {
+          "handle": "8C602",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458108.5949205046,
+            3040644.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C460",
+      "layer": "标注",
+      "x": 458341.0379225856,
+      "y": 3040640.95388419,
+      "z": 0.0,
+      "measurement": 330.0,
+      "text": "280",
+      "dimtype": 160,
+      "block": "*D10271",
+      "display_texts": [
+        {
+          "handle": "8C60E",
+          "plain": "280",
+          "raw": "280",
+          "position": [
+            458338.7879225856,
+            3040673.95388419
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C837",
+      "layer": "标注",
+      "x": 458450.4501281372,
+      "y": 3040625.112586496,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10283",
+      "display_texts": [
+        {
+          "handle": "8C83E",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458447.4501281372,
+            3040627.362586496
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C846",
+      "layer": "标注",
+      "x": 458494.4501281372,
+      "y": 3040625.112586496,
+      "z": 0.0,
+      "measurement": 220.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10284",
+      "display_texts": [
+        {
+          "handle": "8C84D",
+          "plain": "220",
+          "raw": "220",
+          "position": [
+            458472.4501281372,
+            3040627.362586496
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C855",
+      "layer": "标注",
+      "x": 458500.4501281372,
+      "y": 3040625.112586496,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10285",
+      "display_texts": [
+        {
+          "handle": "8C85C",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458497.4501281372,
+            3040627.362586496
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C864",
+      "layer": "标注",
+      "x": 458500.4501281372,
+      "y": 3040617.358492939,
+      "z": 0.0,
+      "measurement": 280.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10286",
+      "display_texts": [
+        {
+          "handle": "8C86B",
+          "plain": "280",
+          "raw": "280",
+          "position": [
+            458472.4501281372,
+            3040619.608492939
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C873",
+      "layer": "标注",
+      "x": 458402.6469137093,
+      "y": 3040659.63618971,
+      "z": 0.0,
+      "measurement": 30.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10287",
+      "display_texts": [
+        {
+          "handle": "8C87A",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458400.3969137093,
+            3040656.63618971
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C882",
+      "layer": "标注",
+      "x": 458402.6469137093,
+      "y": 3040699.63618971,
+      "z": 0.0,
+      "measurement": 200.0,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10288",
+      "display_texts": [
+        {
+          "handle": "8C889",
+          "plain": "200",
+          "raw": "200",
+          "position": [
+            458400.3969137093,
+            3040679.63618971
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C891",
+      "layer": "标注",
+      "x": 458402.6469137093,
+      "y": 3040699.63618971,
+      "z": 0.0,
+      "measurement": 29.9999999627471,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10289",
+      "display_texts": [
+        {
+          "handle": "8C898",
+          "plain": "30",
+          "raw": "30",
+          "position": [
+            458400.3969137093,
+            3040702.636189707
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8C8A0",
+      "layer": "标注",
+      "x": 458394.927116245,
+      "y": 3040653.63618971,
+      "z": 0.0,
+      "measurement": 259.9999999627471,
+      "text": null,
+      "dimtype": 32,
+      "block": "*D10290",
+      "display_texts": [
+        {
+          "handle": "8C8A7",
+          "plain": "260",
+          "raw": "260",
+          "position": [
+            458392.677116245,
+            3040679.636189707
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D0E6",
+      "layer": "标注",
+      "x": 457899.3190824136,
+      "y": 3040339.018929746,
+      "z": 0.0,
+      "measurement": 2.0,
+      "text": null,
+      "dimtype": 33,
+      "block": "*D10319",
+      "display_texts": [
+        {
+          "handle": "8D0FE",
+          "plain": "2",
+          "raw": "2",
+          "position": [
+            457898.3190824136,
+            3040343.518929746
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D0E9",
+      "layer": "标注",
+      "x": 457957.0087655039,
+      "y": 3040319.274053952,
+      "z": 0.0,
+      "measurement": 15.0,
+      "text": "15",
+      "dimtype": 32,
+      "block": "*D10320",
+      "display_texts": [
+        {
+          "handle": "8D10A",
+          "plain": "15",
+          "raw": "15",
+          "position": [
+            457954.7587655039,
+            3040326.774053952
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D239",
+      "layer": "剖面标注",
+      "x": 458080.3473942612,
+      "y": 3040316.068902337,
+      "z": 0.0,
+      "measurement": 7500.0,
+      "text": "300mm",
+      "dimtype": 32,
+      "block": "*D10334",
+      "display_texts": [
+        {
+          "handle": "8D24C",
+          "plain": "300mm",
+          "raw": "300mm",
+          "position": [
+            458042.8473942612,
+            3040318.068902337
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D23C",
+      "layer": "剖面标注",
+      "x": 458046.4616023349,
+      "y": 3040337.510184088,
+      "z": 0.0,
+      "measurement": 722.8416147409007,
+      "text": "φ30mm",
+      "dimtype": 160,
+      "block": "*D10335",
+      "display_texts": [
+        {
+          "handle": "8D258",
+          "plain": "φ30mm",
+          "raw": "φ30mm",
+          "position": [
+            458042.8473942612,
+            3040341.208144084
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D23F",
+      "layer": "剖面标注",
+      "x": 458063.352667556,
+      "y": 3040328.306578587,
+      "z": 0.0,
+      "measurement": 200.0,
+      "text": "8mm",
+      "dimtype": 160,
+      "block": "*D10336",
+      "display_texts": [
+        {
+          "handle": "8D266",
+          "plain": "8mm",
+          "raw": "8mm",
+          "position": [
+            458060.1365327856,
+            3040333.849872115
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "8D242",
+      "layer": "剖面标注",
+      "x": 458086.9827089616,
+      "y": 3040328.056578587,
+      "z": 0.0,
+      "measurement": 250.0,
+      "text": "8mm",
+      "dimtype": 160,
+      "block": "*D10337",
+      "display_texts": [
+        {
+          "handle": "8D274",
+          "plain": "8mm",
+          "raw": "8mm",
+          "position": [
+            458084.4431951022,
+            3040334.307237625
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "file": "横断面图+算量/SCD41059-SG-48-0022龙灌（施）7-5-2-2石河分干渠暗渠结构钢筋图2023.05.dxf",
+    "bytes": 9654480,
+    "sha256": "068cb450190e5d7978499c8ea474212f9dacd37c71431df441857e32be35d024",
+    "dxf_version": "AC1027",
+    "insunits": 0,
+    "entity_counts": {
+      "POINT": 3,
+      "HATCH": 47,
+      "CIRCLE": 79,
+      "LWPOLYLINE": 164,
+      "LINE": 263,
+      "TEXT": 265,
+      "INSERT": 28,
+      "SOLID": 20,
+      "MTEXT": 19,
+      "DIMENSION": 37,
+      "ELLIPSE": 8,
+      "ARC": 5,
+      "WIPEOUT": 1
+    },
+    "layers": {
+      "挖方": 1,
+      "DIM": 1,
+      "钢筋": 144,
+      "图框": 3,
+      "细线": 192,
+      "标注": 195,
+      "标注 李琦韵": 1,
+      "dxpm": 1,
+      "结构线": 13,
+      "引水-建轴": 1,
+      "结构H": 8,
+      "0": 128,
+      "xinzengbiaozhu": 77,
+      "文字": 3,
+      "9": 42,
+      "REIN": 8,
+      "高程标尺": 3,
+      "结构": 97,
+      "填充": 2,
+      "1": 7,
+      "8111": 2,
+      "标注等细线": 2,
+      "文字掩盖": 1,
+      "剖面标注": 4,
+      "标题": 2,
+      "图层1": 1
+    },
+    "text_count": 284,
+    "dimension_count": 37,
+    "insert_count": 28
+  },
+  "review_file": "review/pipe_culvert.json"
+}

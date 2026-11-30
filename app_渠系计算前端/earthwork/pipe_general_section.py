@@ -7,7 +7,7 @@ from copy import deepcopy
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
-    QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from 土石方计算.services.pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M, PIPE_BACKFILL_HEIGHT_PATH
@@ -20,9 +20,10 @@ from 土石方计算.services.section_scheme_bindings import _digest, _get, _sam
 from 土石方计算.services.special_pipe_materials import _number
 
 from .pipe_section_comparison import PipeSectionComparison
+from .theme import set_role, set_state
 from .pipe_section_form import (
     LEFT as _LEFT, RIGHT as _RIGHT, SLOPES as _SLOPES,
-    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, focus_parameter,
+    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, focus_parameter, section_label,
 )
 
 
@@ -148,25 +149,10 @@ class PipeGeneralSectionWidget(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         card = QFrame()
         card.setObjectName("pipeGeneralSectionCard")
-        card.setStyleSheet("""
-            #pipeGeneralSectionCard {background:#FFFFFF;border:0;}
-            #pipeGeneralSectionCard QLabel {background:transparent;color:#18212E;}
-            #pipeGeneralSectionCard QComboBox,#pipeGeneralSectionCard QLineEdit {
-                min-height:22px;padding:0 8px;border:1px solid #DDE3EB;border-radius:5px;background:white;}
-            #pipeGeneralSectionCard QLineEdit:focus {border-color:#3346A2;}
-            #pipeGeneralSectionCard QPushButton {
-                min-height:29px;padding:0 11px;border:1px solid #DDE3EB;border-radius:5px;background:#FFFFFF;color:#18212E;}
-            #pipeGeneralSectionCard QPushButton:hover {background:#F7F8FB;}
-            #pipeGeneralSectionCard QPushButton[primary="true"]:enabled {background:#3346A2;color:white;border-color:#3346A2;}
-            #pipeGeneralSectionCard QPushButton:disabled {background:#F7F8FB;color:#6E7788;}
-        """)
         outer.addWidget(card)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 11, 18, 11)
         layout.setSpacing(8)
-        heading = QLabel("一般施工段")
-        heading.setStyleSheet("font-size:18px;font-weight:600;color:#18212E;")
-        layout.addWidget(heading)
         top = QHBoxLayout()
         self.scope_label = QLabel("一般段范围")
         self.scope = QComboBox()
@@ -197,8 +183,13 @@ class PipeGeneralSectionWidget(QWidget):
         row.addWidget(self.comparison, 1)
 
         side = QWidget()
-        side.setMinimumWidth(210)
-        side.setMaximumWidth(290)
+        self.parameter_scroll = set_role(QScrollArea(), "editorScroll")
+        self.parameter_scroll.setFrameShape(QFrame.NoFrame)
+        self.parameter_scroll.setWidgetResizable(True)
+        self.parameter_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.parameter_scroll.setMinimumWidth(230)
+        self.parameter_scroll.setMaximumWidth(285)
+        self.parameter_scroll.setWidget(side)
         side.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         details = QVBoxLayout(side)
         details.setContentsMargins(0, 0, 0, 0)
@@ -214,19 +205,19 @@ class PipeGeneralSectionWidget(QWidget):
         self.error.hide()
         details.addWidget(self.error)
         actions = QHBoxLayout()
-        self.cancel_button = QPushButton("取消修改")
+        self.cancel_button = QPushButton("放弃修改")
         self.cancel_button.clicked.connect(self._cancel)
-        self.save_button = QPushButton("保存参数")
-        self.save_button.setProperty("primary", True)
+        self.save_button = QPushButton("应用修改")
+        set_role(self.save_button, "primary")
         self.save_button.setToolTip("将修改应用到所列一般施工段范围。")
         self.save_button.clicked.connect(self._save)
+        actions.addStretch(1)
         actions.addWidget(self.cancel_button)
         actions.addWidget(self.save_button)
-        actions.addStretch(1)
-        details.addLayout(actions)
         details.addStretch(1)
-        row.addWidget(side)
+        row.addWidget(self.parameter_scroll)
         layout.addWidget(self.body, 1)
+        layout.addLayout(actions)
         self.body.hide()
 
     def set_live_inputs(self, inputs, *, member_sets=None):
@@ -282,6 +273,8 @@ class PipeGeneralSectionWidget(QWidget):
         self.error.hide()
         self.empty.setVisible(group is None)
         self.body.setVisible(group is not None)
+        self.save_button.setVisible(group is not None)
+        self.cancel_button.setVisible(group is not None)
         if group is None:
             return
         self.comparison.set_source(group["scheme"], self._inputs.get("input_files", ()))
@@ -327,9 +320,14 @@ class PipeGeneralSectionWidget(QWidget):
         add_form_value(form, "断面方案", _scheme_title(group["scheme"]))
         fields = {}
         diameters = {}
-        for path, label in self._edit_labels.items():
+        ordered = sorted(self._edit_labels.items(), key=lambda row: not row[0].endswith(_PIPE_SIZES))
+        first_outside = _pipe_fields(part)[0][0] + _OD
+        form.addRow(section_label("管体尺寸（mm）"))
+        for path, label in ordered:
             if path in {_COUNT, _SPACING, _FINISH} or path in _FINISH_FIELDS:
                 continue
+            if path == first_outside:
+                form.addRow(section_label("沟槽与构造（m）"))
             fields[path] = add_numeric_parameter(form, path, label, values.get(path, self._original_text(path)))
             if path.endswith(_OD):
                 fields[path].setToolTip("填写已知施工外径。改动公称直径或施工壁厚时，可重新按公式确定外径。")
@@ -491,6 +489,8 @@ class PipeGeneralSectionWidget(QWidget):
         if group is None:
             return
         raw = self._raw_changes()
+        for path, edit in self.edits.items():
+            set_state(edit, "ewDirty", path in raw)
         error = ""
         try:
             updates = self._changes(raw)
@@ -590,6 +590,8 @@ class PipeGeneralSectionWidget(QWidget):
                 if self._group() is not group:
                     raise ValueError(_CHANGED_SCOPE)
                 raw = self._raw_changes(fields)
+                for path, edit in fields.items():
+                    set_state(edit, "ewDirty", path in raw)
                 updates = self._changes(raw)
                 self._render(updates, view=dialog.view, diameters=diameters)
             except ValueError as failure:
@@ -606,6 +608,21 @@ class PipeGeneralSectionWidget(QWidget):
         dialog.open()
 
     def first_unapplied_edit(self, *, include_scope=False, overlapping=None, member_scope=None):
+        edit = next(self._unapplied_edits(overlapping, member_scope), None)
+        if edit is not None:
+            member, members, _ = edit
+            return (member, members) if include_scope else member
+
+    def unapplied_member_keys(self):
+        return {span[0][:2] for _, _, group in self._unapplied_edits() for span in group["spans"]}
+
+    def select_unapplied_group(self, member, members):
+        for owner, scope, group in self._unapplied_edits(member_scope=[member]):
+            if owner == member and scope == members:
+                self.scope.setCurrentIndex(self.scope.findData(group["id"]))
+                return
+
+    def _unapplied_edits(self, overlapping=None, member_scope=None):
         scopes = {}
         span_keys = {span[0] for span in overlapping or ()}
         scope_members = set(member_scope) if member_scope is not None else None
@@ -632,8 +649,7 @@ class PipeGeneralSectionWidget(QWidget):
                                  and not any(span[0] in span_keys for span in group["spans"])):
                 continue
             if draft["values"].keys() & _editable_fields(group["asset"]).keys():
-                return (member, members) if include_scope else member
-        return None
+                yield member, members, group
 
     def export_drafts(self):
         return deepcopy(self._drafts)

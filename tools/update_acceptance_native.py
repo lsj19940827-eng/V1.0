@@ -396,6 +396,22 @@ def synthetic_install(root, version):
     return app, before, full, patch
 
 
+def restore_previous_siphon_data(app, previous):
+    """Model preserved user files in an official distribution that ships no cases."""
+    if not previous or any(app.glob("data/siphon_cases/*.siphon.json")) or any(
+            app.glob("_internal/data/siphon_cases/*.siphon.json")):
+        return None
+    hashes = {}
+    for relative, content in previous["files"].items():
+        destination = app / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(content)
+        hashes[relative] = hashlib.sha256(content).hexdigest()
+    return {"source": previous["source"], "executable_sha256": previous["executable_sha256"],
+            "file_hashes": hashes}
+
+
 def local_acceptance(request, report, probe):
     from tools.update_acceptance_saved_data import save_formal_case
 
@@ -407,6 +423,7 @@ def local_acceptance(request, report, probe):
     helper = candidate / "CanalHydraulicCalcUpdater.exe"
     cases = report["cases"]
     installs = []
+    previous_siphon = None
     for source, snapshot in request["baselines"].items():
         app = extract_package(baseline_package(snapshot, cache), work / ("base-" + source))
         _, source_programs = gate.zip_programs(baseline_package(snapshot, cache), allow_runtime=True)
@@ -416,7 +433,12 @@ def local_acceptance(request, report, probe):
                      "正式旧版实际程序字节与源 manifest 不一致")
         verify_programs(app, source_programs)
         seed_license(app)
+        seed = restore_previous_siphon_data(app, previous_siphon)
         saved = save_formal_case(probe, app, source, work / ("save-" + source))
+        if seed:
+            gate.require(seed["file_hashes"].get(saved["path"]) == saved["before_sha256"],
+                         "正式旧版未打开从已验证安装保留的工况")
+            saved["restored_user_data"] = seed
         before = preserved_data(app)
         gate.require("license.lic" in before and any(p.endswith("/siphon_autosave.json") for p in before)
                      and saved["path"] in before, "正式旧版未生成工况和自动保存资料，或缺少授权文件")
@@ -429,6 +451,11 @@ def local_acceptance(request, report, probe):
         data_proof = verify_data(app, before)
         verify_programs(app, request["programs"])
         main = start_main(probe, app, request["version"])
+        previous_siphon = {
+            "source": source, "executable_sha256": saved["executable_sha256"],
+            "files": {p: content for p, content in before.items()
+                      if p == saved["path"] or p.endswith("/siphon_autosave.json")},
+        }
         installs.append({"source": source, "installer": result, "main": main, "saved_case": saved,
                          "user_data_files": len(before), "user_data_hashes": data_proof,
                          "old_helper_sha256": updater._sha256_file(str(work / ("install-" + source) / "CanalHydraulicCalcUpdater.exe")),

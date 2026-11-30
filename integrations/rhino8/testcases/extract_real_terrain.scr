@@ -1,0 +1,3 @@
+(load "D:/V1.0/integrations/rhino8/testcases/extract_real_terrain.lsp")
+_.QUIT
+_Y

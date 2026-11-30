@@ -70,6 +70,33 @@ def test_detail_summary_and_formatted_copy_include_the_same_transition_lengths(a
         _dispose(app, detail)
 
 
+def test_default_dialog_height_shows_all_five_detail_rows(app):
+    boundaries = [0, 1768.525, 1968.779, 2306.941, 2488.952, 7548.243]
+    structures = [
+        ('', '有压管道'),
+        ('陈家咀', '定向钻'),
+        ('', '有压管道'),
+        ('干坝村', '定向钻'),
+        ('', '有压管道'),
+    ]
+    records = [
+        {'name': name, 'structure_type': structure_type, 'length': end - start,
+         'start_station': start, 'end_station': end}
+        for (name, structure_type), start, end in zip(structures, boundaries, boundaries[1:])
+    ]
+    dialog = BuildingLengthDialog(None, records, boundaries[-1], station_prefix='透分支')
+    try:
+        dialog.show()
+        assert dialog.detail_table.rowCount() == 5
+        for index, table in enumerate((dialog.detail_table, dialog.summary_table)):
+            dialog.tab_widget.setCurrentIndex(index)
+            app.processEvents()
+            assert table.viewport().height() >= table.verticalHeader().length()
+            assert table.verticalScrollBar().maximum() == 0
+    finally:
+        _dispose(app, dialog)
+
+
 def test_displayed_lengths_close_to_displayed_stations_and_summary(app):
     boundaries = [0.0004, 0.0008, 1.0002, 1000.0005]
     records = [{'name': f'明渠{i}', 'structure_type': '明渠-矩形', 'length': b - a,

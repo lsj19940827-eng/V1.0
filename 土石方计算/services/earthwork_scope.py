@@ -95,8 +95,17 @@ def trenchless_exclusion(asset, *, route_id=None):
               "original_asset_snapshot": deepcopy(asset)}
     if route_id is not None:
         result["route_id"] = route_id
+    original = result["original_asset_snapshot"]
     if TRENCHLESS_SECTION_OVERRIDE in asset:
-        result[TRENCHLESS_SECTION_OVERRIDE] = result["original_asset_snapshot"].pop(TRENCHLESS_SECTION_OVERRIDE)
+        options = original.pop(TRENCHLESS_SECTION_OVERRIDE)
+        result[TRENCHLESS_SECTION_OVERRIDE] = options
+        source_range = options.get("source_station_range") if isinstance(options, dict) else None
+        if isinstance(source_range, (list, tuple)) and len(source_range) == 2:
+            original["station_start"], original["station_end"] = source_range
+    if asset.get("trenchless_route_profile") and asset.get("profile_import_mapping"):
+        for field in ("trenchless_route_profile", "profile_import_mapping", "profile_source_file"):
+            if field in original:
+                result[field] = original.pop(field)
     return serializable_trenchless_facts(result)
 
 
@@ -230,7 +239,7 @@ def _number(value):
     return number if math.isfinite(number) else None
 
 
-def trenchless_edit_key(record_or_row):
+def trenchless_edit_key(record_or_row, *, allow_incomplete=False):
     """Identify one source span by explicit route, method and exact chainages."""
     route = record_or_row.get("route_id")
     identifier = record_or_row.get("source_identity") or record_or_row.get("asset_id")
@@ -238,7 +247,7 @@ def trenchless_edit_key(record_or_row):
         return None
     start = _number(record_or_row.get("station_start", record_or_row.get("start_mc")))
     end = _number(record_or_row.get("station_end", record_or_row.get("end_mc")))
-    if start is None or end is None or end <= start:
+    if not allow_incomplete and (start is None or end is None or end <= start):
         return None
     method = _record_method(record_or_row)
     if method not in ("顶管", "定向钻"):
@@ -280,16 +289,36 @@ def _with_bore_options(record, options):
     return updated
 
 
-def update_trenchless_section(inputs, key, *, bore_diameter_override_m, radial_clearance_m):
+def update_trenchless_section(inputs, key, *, bore_diameter_override_m, radial_clearance_m,
+                             nominal_override_m=None, station_range=None):
     """Save bore options to the exact live span, using its archive only if needed."""
     clearance, override = _bore_options(radial_clearance_m, bore_diameter_override_m)
     if not isinstance(key, tuple) or len(key) != 5:
         raise ConstructionInputError("本施工段缺少稳定的线路或区段标识。")
     options = {}
+    if nominal_override_m is not None:
+        nominal = _number(nominal_override_m)
+        if nominal is None or nominal <= 0:
+            raise ConstructionInputError("公称直径须为有限正数。")
+        options["nominal_diameter_m"] = nominal
+    if station_range is not None:
+        start, end = map(_number, station_range)
+        if start is None or end is None or end <= start:
+            raise ConstructionInputError("终点桩号须大于起点桩号。")
     if clearance != TRENCHLESS_RADIAL_CLEARANCE_M:
         options["radial_clearance_m"] = clearance
     if override is not None:
         options["bore_diameter_override_m"] = override
+
+    def apply(record):
+        previous = record.get(TRENCHLESS_SECTION_OVERRIDE) or {}
+        changes = dict(options)
+        if "source_station_range" in previous:
+            changes["source_station_range"] = previous["source_station_range"]
+        elif station_range is not None:
+            changes["source_station_range"] = list(key[3:])
+        updated = _with_bore_options(record, changes)
+        return {**updated, "station_start": start, "station_end": end} if station_range is not None else updated
 
     networks = inputs.get("networks") if "networks" in inputs else [inputs]
     for network_index in reversed(range(len(networks or ()))):
@@ -303,9 +332,9 @@ def update_trenchless_section(inputs, key, *, bore_diameter_override_m, radial_c
             if (str(asset.get("source_identity") or asset.get("asset_id")) != key[1]
                     or not asset.get("enabled", True) or asset.get("calculation_deferred")
                     or asset.get("pipe_profile_choice") == "pending_gap"
-                    or trenchless_edit_key({**asset, "route_id": route}) != key):
+                    or trenchless_edit_key({**asset, "route_id": route}, allow_incomplete=True) != key):
                 continue
-            updated = _with_bore_options(asset, options)
+            updated = apply(asset)
             if updated is asset:
                 return inputs
             assets = list(assets)
@@ -320,9 +349,9 @@ def update_trenchless_section(inputs, key, *, bore_diameter_override_m, radial_c
     records = inputs.get("excluded", ())
     for index in reversed(range(len(records))):
         record = records[index]
-        if trenchless_edit_key(record) != key or not is_trenchless_exclusion(record):
+        if trenchless_edit_key(record, allow_incomplete=True) != key or not is_trenchless_exclusion(record):
             continue
-        updated = _with_bore_options(record, options)
+        updated = apply(record)
         if updated is record:
             return inputs
         records = list(records)
@@ -379,25 +408,43 @@ def trenchless_source_nominal_diameter(source):
     return _nominal_diameter(original) or _nominal_diameter(source)
 
 
-def _bore_length(source, start, end):
-    from .design_profiles import profile_spatial_length
-
+def trenchless_design_profile(record, start=None, end=None):
+    """Find the actual crossing profile in the adopted record or its source snapshot."""
+    from .design_profiles import normalize_design_profile
+    source = record.get("original_asset_snapshot") or record
     construction = source.get("construction") or {}
     is_assumed = (construction.get("burial_mode") == "cover_depth"
         or source.get("axis_source") == "terrain_and_user_cover_depth"
         or source.get("longitudinal_is_example") or source.get("test_only"))
+    candidates = []
+    if record is not source:
+        candidates.append(record.get("trenchless_route_profile"))
+    if source.get("profile_import_mapping") and "original_asset_snapshot" not in record:
+        candidates.append(source.get("trenchless_route_profile"))
     if not is_assumed:
-        for owner in (source, source.get("original_fields") or {},
-                      {"design_profile":source.get("trenchless_route_profile")}):
-            if any(owner.get(key) for key in ("design_profile", "raw_profile_polyline", "longitudinal_nodes",
-                                              "profile_points")):
-                try:
-                    length = _number(profile_spatial_length(owner, start, end))
-                    if length is not None and length > 0:
-                        return length, "design_profile_spatial"
-                except (ValueError, TypeError, KeyError):
-                    # Incomplete legacy design lines cannot supply the bore length.
-                    continue
+        candidates.extend((source, source.get("original_fields"), source.get("trenchless_route_profile")))
+    for candidate in candidates:
+        if candidate:
+            try:
+                profile = normalize_design_profile(candidate)
+            except (ValueError, TypeError, KeyError):
+                continue
+            if ((start is None or profile["station_start"] <= start + 1e-7)
+                    and (end is None or profile["station_end"] >= end - 1e-7)):
+                return profile
+    return None
+
+
+def _bore_length(source, start, end):
+    from .design_profiles import profile_spatial_length
+    profile = trenchless_design_profile(source, start, end)
+    if profile is not None:
+        try:
+            length = _number(profile_spatial_length(profile, start, end))
+        except ValueError:
+            length = None
+        if length is not None and length > 0:
+            return length, "design_profile_spatial"
     length = _number(end-start)
     return length, "plan_chainage" if length is not None else None
 
@@ -424,7 +471,7 @@ def trenchless_excavation_quantities(records, open_cut_volume=0., *, policy=TREN
         diameter = _legacy_source_diameter(source) if legacy else trenchless_source_nominal_diameter(source)
         length, length_basis = (None, None)
         if start is not None and end is not None and end > start:
-            length, length_basis = _bore_length(source, start, end)
+            length, length_basis = _bore_length(record if editable else source, start, end)
         override = None
         clearance = TRENCHLESS_RADIAL_CLEARANCE_M
         issue = None
@@ -433,6 +480,10 @@ def trenchless_excavation_quantities(records, open_cut_volume=0., *, policy=TREN
                 config = record.get(TRENCHLESS_SECTION_OVERRIDE, {})
                 if not isinstance(config, dict):
                     raise ConstructionInputError("开挖直径和单侧预留设置无效。")
+                if "nominal_diameter_m" in config:
+                    diameter = _number(config["nominal_diameter_m"])
+                    if diameter is None or diameter <= 0:
+                        raise ConstructionInputError("公称直径须为有限正数。")
                 clearance, override = _bore_options(config.get("radial_clearance_m"),
                                                      config.get("bore_diameter_override_m"))
                 bore_diameter, area, volume = trenchless_bore_values(diameter, length, clearance, override)

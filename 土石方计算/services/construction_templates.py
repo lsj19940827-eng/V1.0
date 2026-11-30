@@ -79,7 +79,11 @@ def _offset_open_profile(inner, wall, base):
             raise ConstructionInputError("相邻衬砌边平行，无法确定外轮廓")
         delta = [p[0]-q[0], p[1]-q[1]]
         t = (delta[0]*direction[1]-delta[1]*direction[0])/denom
-        outer.append([q[0]+t*previous[0], q[1]+t*previous[1]])
+        # Keep a horizontal crest on its exact specified elevation. A rounded
+        # intersection creates a thin cap that collapses at project elevations.
+        x = p[0] if direction[0] == 0 else q[0]+t*previous[0]
+        z = p[1] if direction[1] == 0 else q[1]+t*previous[1]
+        outer.append([x, z])
     ring = _close(outer)
     _validate_ring(ring, "衬砌外包")
     return ring

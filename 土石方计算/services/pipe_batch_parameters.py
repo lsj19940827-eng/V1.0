@@ -7,10 +7,14 @@ from copy import deepcopy
 from .earthwork_scope import trenchless_method
 from .pipe_special_segments import is_special_pipe_object
 from .section_scheme_bindings import _digest, _get, _root, _route, _set
-from .special_pipe_materials import KEY, _number, _positioned_material, _special, list_special_material_groups
+from .special_pipe_materials import (
+    KEY, _number, _positioned_material, _special, list_special_material_groups, validate_length_material_rows,
+)
 
 
 BATCH_FIELDS = {
+    "nominal_mm": ("公称直径 DN（mm）", ("section.nominal_diameter_m",)),
+    "wall_mm": ("施工壁厚（mm）", ("section.construction_wall_thickness_m",)),
     "working_space": ("单侧施工工作面宽度（左右各，m）",
                       ("construction.working_space_left", "construction.working_space_right")),
     "manual_backfill_height": ("人工夯实至管顶以上（m）",
@@ -102,6 +106,13 @@ def _rebind_materials(before, result, changed, widths):
     for key in old_ids:
         del config["groups"][key]
     config["groups"].update(replacements)
+    if any(saved["mode"] == "length" and saved["rows"] for saved in replacements.values()):
+        for group in list_special_material_groups(result):
+            if group["group_id"] in replacements and group["mode"] == "length" and group["rows"]:
+                try:
+                    config["groups"][group["group_id"]]["rows"] = validate_length_material_rows(group, group["rows"])
+                except ValueError as error:
+                    raise ValueError(f"{group['name']}的特殊施工段不适用本次参数：{error}") from error
 
 
 def apply_pipe_batch_parameters(inputs, selected, values):
@@ -111,20 +122,42 @@ def apply_pipe_batch_parameters(inputs, selected, values):
     selected = set(selected)
     if not selected:
         raise ValueError("请勾选要应用施工参数的对象。")
-    fields = {}
+    from .pipe_dimensions import construction_pipe_dimension_values
+    from .pipe_general_section import edited_general_section, _validate_update
+
+    fields, dimensions = {}, {}
     for key,value in values.items():
         if key not in BATCH_FIELDS:
             raise ValueError("请选择表内的施工参数。")
         label, paths = BATCH_FIELDS[key]
-        numeric = _number(value,label)
-        fields.update({path:numeric for path in paths})
+        numeric = _number(value, label, positive=key == "nominal_mm")
+        if key in {"nominal_mm", "wall_mm"}:
+            dimensions[paths[0].removeprefix("section.")] = numeric / 1000
+        else:
+            fields.update({path:numeric for path in paths})
     result = deepcopy(inputs)
     objects = pipe_batch_objects(result)
     if not selected.issubset(objects):
         raise ValueError("工程对象的埋管范围已变化，请重新选择。")
-    changed, width_changed = set(), set()
+    changed, material_changed = set(), set()
     for key in selected:
         for part in objects[key][1]:
+            if dimensions:
+                rows = (part.get("section") or {}).get("pipes") or []
+                edits = {}
+                for index, sizes in enumerate(construction_pipe_dimension_values(part), 1):
+                    prefix = f"section.pipes[{index}]." if rows else "section."
+                    edits.update({prefix + name: value for name, value in dimensions.items()
+                                  if sizes[name] != value or (sizes["has_legacy_outer_diameter"]
+                                                              and name == "construction_wall_thickness_m")})
+                if edits:
+                    updated = edited_general_section(part, edits)
+                    _validate_update(updated, edits)
+                    updated["geometry_sections"] = []
+                    part.clear()
+                    part.update(updated)
+                    changed.add(key)
+                    material_changed.add(key)
             for path,value in fields.items():
                 if _get(part,path)==value:
                     continue
@@ -133,9 +166,10 @@ def apply_pipe_batch_parameters(inputs, selected, values):
                 part.setdefault("parameter_sources",{})[path]="用户覆盖：批量施工参数设置"
                 changed.add(key)
                 if path in BATCH_FIELDS["working_space"][1]:
-                    width_changed.add(key)
+                    material_changed.add(key)
     if not changed:
         return None
-    if result.get(KEY) and width_changed:
-        _rebind_materials(inputs,result,width_changed,{p:fields[p] for p in BATCH_FIELDS["working_space"][1]})
+    if result.get(KEY) and material_changed:
+        widths = {p: fields[p] for p in BATCH_FIELDS["working_space"][1] if p in fields}
+        _rebind_materials(inputs, result, material_changed, widths)
     return result

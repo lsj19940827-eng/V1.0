@@ -42,6 +42,10 @@ if _calc_dir not in sys.path:
 
 import 推求水面线.utils  # noqa: F401  # 建立顶层 utils 兼容别名，避免打包环境同名包冲突
 from 推求水面线.utils.numeric_precision import format_display_number, format_input_number, station_millimetres
+from 推求水面线.shared.section_lining import (
+    TUNNEL_LINING_OVERRIDES_VERSION,
+    tunnel_lining_overrides_from_cache,
+)
 from 推求水面线.core.length_statistics import (
     displayed_length, summarize_length_records, validate_length_records,
 )
@@ -16117,6 +16121,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             },
             "custom_struct_thickness": dict(getattr(self, "_custom_struct_thickness", {}) or {}),
             "custom_rock_lining": dict(getattr(self, "_custom_rock_lining", {}) or {}),
+            "tunnel_lining_overrides_version": TUNNEL_LINING_OVERRIDES_VERSION,
             "custom_tunnel_unified": dict(getattr(self, "_custom_tunnel_unified", {}) or {}),
         }
         
@@ -16389,8 +16394,9 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
 
             struct_t = extra.get("custom_struct_thickness", {})
             self._custom_struct_thickness = dict(struct_t) if isinstance(struct_t, dict) else {}
-            rock_lining = extra.get("custom_rock_lining", {})
-            self._custom_rock_lining = dict(rock_lining) if isinstance(rock_lining, dict) else {}
+            self._custom_rock_lining = tunnel_lining_overrides_from_cache(extra)
+            if "rock_lining" in self._custom_struct_thickness:
+                self._custom_struct_thickness["rock_lining"] = self._custom_rock_lining
             tunnel_unified = extra.get("custom_tunnel_unified", {})
             self._custom_tunnel_unified = dict(tunnel_unified) if isinstance(tunnel_unified, dict) else {}
             

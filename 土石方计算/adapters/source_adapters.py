@@ -216,6 +216,12 @@ def adapt_profile_nodes(nodes, *, source=None) -> dict:
                     section["u_side_angle_degrees"] = degrees(atan(section["inner_side_slope"]))
         elif "圆拱" in shape and params.get("theta_deg") is not None:
             section["arch_angle_degrees"] = finite_number(params["theta_deg"], "theta_deg")
+        if shape == "明渠-复式梯形":
+            for name, field in (("B2", "inner_width"), ("B1", "compound_bench_width"),
+                                ("h1", "compound_lower_height"), ("m1", "compound_upper_slope"),
+                                ("m2", "compound_lower_slope"), ("m3", "compound_right_slope")):
+                if params.get(name) is not None:
+                    section[field] = finite_number(params[name], name)
         if raw.get("structure_height") is not None and float(raw["structure_height"]) > 0:
             section["inner_height"] = finite_number(raw["structure_height"], "structure_height")
         section.update(deepcopy(raw.get("section") or {}))

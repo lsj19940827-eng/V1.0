@@ -106,10 +106,10 @@ class SiphonProfilesDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
         self.apply_button = buttons.button(QDialogButtonBox.Apply)
-        self.apply_button.setText("应用设置")
+        self.apply_button.setText("应用修改")
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.accept)
-        buttons.button(QDialogButtonBox.Cancel).setText("关闭")
+        buttons.button(QDialogButtonBox.Cancel).setText("放弃修改")
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.table.currentCellChanged.connect(self._load_selection)

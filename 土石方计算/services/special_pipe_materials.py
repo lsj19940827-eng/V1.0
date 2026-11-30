@@ -232,7 +232,7 @@ def list_special_material_groups(inputs, *, include_pipe_scopes=False):
     whole_pipe_axes = {}
     for members in pipe_objects_by_scope(source).values():
         identities = tuple(dict.fromkeys((_route(owner), _root(part)) for owner, part in members))
-        axis = _continuous_pipe_axis_length(exclusions, members, axis_lengths)
+        axis = _continuous_pipe_axis_length(exclusions, members, axis_lengths, source["networks"])
         pipe_scopes.append((members, identities, axis))
         overlapping = axis[0] is not None and any(
             float(after["station_start"]) < float(before["station_end"]) - 1e-6
@@ -326,8 +326,9 @@ def _continuous_pipe_material_groups(groups, configured, pipe_scopes, exclusions
     return result
 
 
-def _continuous_pipe_axis_length(exclusions, members, axis_lengths):
+def _continuous_pipe_axis_length(exclusions, members, axis_lengths, networks, *, station_bounds=None):
     from .earthwork_scope import _bore_length, _number as _station_number, trenchless_intersections
+    from .pipe_construction_objects import pipe_station_bounds
 
     try:
         lengths = [axis_lengths[id(part)] for _, part in members if part.get("pipe_profile_choice") != "pending_gap"]
@@ -336,22 +337,29 @@ def _continuous_pipe_axis_length(exclusions, members, axis_lengths):
     if not lengths:
         return None, None
     uses_plan = False
-    for (owner, before), (_, after) in zip(members, members[1:]):
-        cursor, stop = _station_number(before.get("station_end")), _station_number(after.get("station_start"))
-        if cursor is None or stop is None:
-            return None, None
+    if any(_station_number(part.get(key)) is None for _, part in members for key in ("station_start", "station_end")):
+        return None, None
+    first, last = station_bounds or pipe_station_bounds(networks, members, exclusions)
+    head_owner, head = members[0]
+    tail_owner, tail = max(members, key=lambda member: float(member[1]["station_end"]))
+    gaps = [(head_owner, first, head["station_start"])]
+    gaps.extend((owner, before["station_end"], after["station_start"])
+                for (owner, before), (_, after) in zip(members, members[1:]))
+    gaps.append((tail_owner, tail["station_end"], last))
+    for owner, cursor, stop in gaps:
+        cursor, stop = float(cursor), float(stop)
         if stop <= cursor + 1e-6:
             continue
         candidates = [(left, right, record) for record in exclusions
                       for left, right in trenchless_intersections([record], owner, cursor, stop)]
         candidates.sort(key=lambda hit: (hit[0], -hit[1]))
         for left, right, record in candidates:
+            if left > cursor + 1e-6:
+                return None, None
             left = max(left, cursor)
             if right <= left + 1e-6:
                 continue
-            original = record.get("original_asset_snapshot") or record
-            length, basis = _bore_length({**original, "trenchless_route_profile": record.get("trenchless_route_profile")},
-                                        left, right)
+            length, basis = _bore_length(record, left, right)
             lengths.append(length)
             uses_plan |= basis == "plan_chainage"
             cursor = right

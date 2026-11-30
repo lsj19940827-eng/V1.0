@@ -17,6 +17,7 @@ from 土石方计算.io.concise_quantities import connection_estimate_note
 from 土石方计算.services.transition_connections import connection_needs_settings, transition_section_defaults
 
 from .channel_size_calculator import RectangularChannelCalculator
+from .draft_prompt import confirm_draft_leave
 
 _STATUS_LABELS = {
     "ready": "可采用", "needs_parameters": "参数待明确", "applied": "已采用",
@@ -56,7 +57,7 @@ _SECTION_FIELDS = {
 }
 _LINING_LABELS = {
     "base_thickness": "底板厚 m", "u_bottom_thickness": "底弧厚 m",
-    "wall_thickness": "圆涵壁厚 m", "wall_thickness_left": "左墙衬砌厚 m",
+    "wall_thickness": "圆涵壁厚 mm", "wall_thickness_left": "左墙衬砌厚 m",
     "wall_thickness_right": "右墙衬砌厚 m", "roof_thickness": "顶板或拱衬厚 m",
 }
 _SIDE_FIELDS = ("wall_thickness_left", "wall_thickness_right")
@@ -146,8 +147,11 @@ class TransitionConnectionsDialog(QDialog):
         self.updated_inputs = None
         self.report = None
         self.candidates = deepcopy(inputs.get("transition_candidates") or [])
+        self.focus_id = candidate_id if any(c.get("candidate_id") == candidate_id for c in self.candidates) else None
         self._estimates = {item["asset_id"]: item for item in inputs.get("connector_estimates", [])}
         self._basis = _candidate_basis(self.candidates)
+        self._default_draft = None
+        self._discarded = False
         self._applied_rows = set()
         self._unmatched_draft = None
         self._manual_rows = set()
@@ -181,6 +185,10 @@ class TransitionConnectionsDialog(QDialog):
             "选择一行可核对断面、尺寸和高程。")
         introduction.setWordWrap(True)
         layout.addWidget(introduction)
+        self.draft_label = QLabel("当前有未应用修改")
+        self.draft_label.setStyleSheet("color:#9f5715;font-weight:600;")
+        self.draft_label.hide()
+        layout.addWidget(self.draft_label)
         self.summary_label = QLabel()
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
@@ -216,7 +224,8 @@ class TransitionConnectionsDialog(QDialog):
         self.manual_profile_button.clicked.connect(self._enable_manual_profile)
         actions.addWidget(self.manual_profile_button)
         actions.addStretch()
-        actions.addWidget(QLabel("圆涵外径 D（m）"))
+        diameter_label = QLabel("圆涵外径 D（m）")
+        actions.addWidget(diameter_label)
         self.batch_diameter = QLineEdit()
         self.batch_diameter.setPlaceholderText("明确设计直径")
         self.batch_diameter.setMaximumWidth(140)
@@ -246,6 +255,7 @@ class TransitionConnectionsDialog(QDialog):
         parameter_area.addWidget(self.parameters, 1)
         self.calculator = RectangularChannelCalculator()
         self.calculator.dimensions_applied.connect(self._use_channel_dimensions)
+        self.calculator.inputs_edited.connect(self._refresh_draft_label)
         self._calculator_row = None
         parameter_area.addWidget(self.calculator)
         layout.addLayout(parameter_area)
@@ -260,25 +270,73 @@ class TransitionConnectionsDialog(QDialog):
         layout.addWidget(self.status_label)
         buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
         self.apply_button = buttons.button(QDialogButtonBox.Apply)
-        self.apply_button.setText("应用所选连接段")
+        self.apply_button.setText("应用修改")
+        self.apply_button.setToolTip("采用所有已勾选连接段")
         self.apply_button.clicked.connect(self.apply)
         self.apply_current_button = buttons.addButton("应用当前连接", QDialogButtonBox.ActionRole)
         self.apply_current_button.clicked.connect(self._apply_current)
-        buttons.button(QDialogButtonBox.Cancel).setText("关闭（未应用设置保留为草稿）")
-        buttons.rejected.connect(self.reject)
+        self.discard_button = buttons.button(QDialogButtonBox.Cancel)
+        self.discard_button.setText("放弃修改")
+        buttons.rejected.connect(self._discard)
         layout.addWidget(buttons)
 
         self.table.itemChanged.connect(self._refresh_status)
         self.table.itemSelectionChanged.connect(self._refresh_details)
         self.batch_diameter.textChanged.connect(self._refresh_status)
-        self.restore_draft_state(draft_state)
         self._refresh_status()
         if self.candidates:
             row = next((index for index, candidate in enumerate(self.candidates)
                         if candidate.get("candidate_id") == candidate_id), 0)
             self.table.selectRow(row)
             self.table.scrollToItem(self.table.item(row, 1))
+            if self.focus_id:
+                for other in range(self.table.rowCount()):
+                    self.table.setRowHidden(other, other != row)
+                self.table.setColumnHidden(0, True)
+                self.table.setMinimumHeight(96)
+                self.table.setMaximumHeight(125)
+                for control in (self.summary_label, self.apply_button, self.select_ready_button,
+                                self.clear_button, self.batch_button, self.batch_diameter, diameter_label):
+                    control.hide()
+                candidate = self.candidates[row]
+                self.setWindowTitle(candidate.get("name") or "连接段设置")
+                adjacent = " → ".join(str(kind) for kind in candidate.get("source_types", ()) if kind)
+                introduction.setText("　".join(filter(None, (self.windowTitle(), adjacent))))
+                self.apply_current_button.setText("应用修改")
+                self.resize(1080, 570)
         self._refresh_details()
+        default_draft = self.draft_state()
+        self._calculator_row = None
+        self.restore_draft_state(draft_state)
+        self._refresh_details()
+        self._default_draft = default_draft
+        self._refresh_status()
+
+    def _has_draft(self):
+        if self._default_draft is None or self._discarded:
+            return False
+        state = self.draft_state()
+        if self.focus_id:
+            return state["rows"].get(self.focus_id) != self._default_draft["rows"].get(self.focus_id)
+        return (state["rows"] != self._default_draft["rows"] or
+                state["batch_diameter"] != self._default_draft["batch_diameter"])
+
+    def _discard(self):
+        self._discarded = True
+        super().reject()
+
+    def reject(self):
+        if not self.isModal() or not self._has_draft():
+            super().reject()
+            return
+        decision = confirm_draft_leave(self, "连接段参数有未应用修改。")
+        if decision == "apply":
+            if self.focus_id:
+                self._apply_current()
+            else:
+                self.apply()
+        elif decision == "discard":
+            self._discard()
 
     def _closed_candidate(self, candidate):
         return not connection_needs_settings(candidate)
@@ -498,6 +556,8 @@ class TransitionConnectionsDialog(QDialog):
         values = {key: _text(section.get(key, _DIMENSIONS[key][1])) for key in _SECTION_FIELDS.get(shape, ())}
         values.update({key: _text(section.get(key, section.get("wall_thickness") if key in _SIDE_FIELDS else None))
                        for key in _lining_fields(shape)})
+        if shape == "circular_culvert" and (wall := _number(section.get("wall_thickness"))) is not None:
+            values["wall_thickness"] = _text(1000 * wall)
         values.update({key: _text(construction.get(key, default)) for key, (_, default) in _COVER_FIELDS.items()})
         target = construction.get("target_mode")
         values["target_mode"] = "cover_above_terrain" if target in {"cover_above_terrain", "finished_profile"} else "restore_terrain"
@@ -641,7 +701,7 @@ class TransitionConnectionsDialog(QDialog):
                     condition = "大于零" if shape in _CLOSED_SECTIONS else "大于等于零"
                     raise ValueError(f"{_LINING_LABELS[key]}须{condition}")
                 if key in edits:
-                    lining[key] = value
+                    lining[key] = value / 1000. if key == "wall_thickness" else value
         if shape == "circular_culvert":
             diameter = _number(self.table.item(row, 6).text())
             if diameter is None or diameter <= 0:
@@ -741,10 +801,16 @@ class TransitionConnectionsDialog(QDialog):
                 item.setText(status)
                 reasons = "；".join(candidate.get("reasons") or [])
                 item.setToolTip(status + ("\n源资料提示：" + reasons if reasons else ""))
+        self._refresh_draft_label()
+
+    def _refresh_draft_label(self):
+        self.draft_label.setVisible(self._has_draft())
 
     def _refresh_details(self):
         lines = []
         for row, candidate in enumerate(self.candidates):
+            if self.focus_id and self.focus_id != candidate.get("candidate_id"):
+                continue
             if not self._closed_candidate(candidate) and (candidate.get("reasons") or not self._can_select(candidate, row)):
                 reasons = "；".join(candidate.get("reasons") or []) or "缺少可靠源高程，待补设计资料。"
                 lines.append(f"源资料提示｜{candidate.get('name') or candidate.get('candidate_id')}：{reasons}")
@@ -768,17 +834,23 @@ class TransitionConnectionsDialog(QDialog):
         self._refresh_parameters()
 
     def draft_state(self):
-        self._save_calculator_values()
-        candidates = self.updated_inputs.get("transition_candidates", ()) if self.updated_inputs is not None else self.candidates
-        return {"version": 1, "basis": _candidate_basis(candidates), "batch_diameter": self.batch_diameter.text(),
+        if self._discarded and not self.focus_id:
+            return None
+        settings = deepcopy(self._row_settings)
+        if self._calculator_row is not None:
+            settings.setdefault(self._calculator_row[0], {})["calculator"] = self.calculator.values()
+        basis = (_candidate_basis(self.updated_inputs.get("transition_candidates", ()))
+                 if self.updated_inputs is not None else self._basis)
+        return {"version": 1, "wall_thickness_unit": "mm", "basis": basis, "batch_diameter": self.batch_diameter.text(),
                 "rows": {str(candidate.get("candidate_id")): {
                     "selected": self.table.item(row, 0).checkState() == Qt.Checked,
                     "section_type": self._section_choices[row].currentData(),
                     "diameter": self.table.item(row, 6).text(),
-                    "settings": deepcopy(self._row_settings.get(row) or {}),
+                    "settings": {key: value for key, value in settings.get(row, {}).items() if value},
                     "replace_existing": row in self._replacement_rows,
                     "manual_profile": row in self._manual_rows,
-                } for row, candidate in enumerate(self.candidates) if row not in self._applied_rows},
+                } for row, candidate in enumerate(self.candidates) if row not in self._applied_rows
+                    and not (self._discarded and candidate.get("candidate_id") == self.focus_id)},
                 **({"unmatched_prior": deepcopy(self._unmatched_draft)} if self._unmatched_draft else {})}
 
     def restore_draft_state(self, state):
@@ -799,6 +871,9 @@ class TransitionConnectionsDialog(QDialog):
             if not self._can_select(candidate, row):
                 continue
             self._row_settings[row] = deepcopy(saved.get("settings") or {})
+            culvert = self._row_settings[row].get("circular_culvert") or {}
+            if state.get("wall_thickness_unit", "m") == "m" and (wall := _number(culvert.get("wall_thickness"))) is not None:
+                culvert["wall_thickness"] = _text(1000 * wall)
             self._enable_row(row)
             self.table.item(row, 0).setCheckState(Qt.Checked if saved.get("selected") else Qt.Unchecked)
             self.table.item(row, 6).setText(str(saved.get("diameter", "")))

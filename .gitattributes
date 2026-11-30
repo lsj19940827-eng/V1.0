@@ -1,0 +1,3 @@
+# The terrain reader build manifest hashes these files byte for byte.
+/tools/terrain_mesh_reader/Program.cs text eol=lf
+/tools/terrain_mesh_reader/bin/LICENSE-Rhino3dm.txt text eol=lf

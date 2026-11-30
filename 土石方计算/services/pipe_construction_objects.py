@@ -6,7 +6,7 @@ from collections import defaultdict
 from .batch_cover_profiles import is_pressure_cover_asset
 from .construction_rules import is_circular_culvert
 from .earthwork_scope import (
-    _number, trenchless_exclusions, trenchless_method, trenchless_range_covered,
+    _number, trenchless_exclusions, trenchless_intersections, trenchless_method, trenchless_range_covered,
 )
 from .imported_design_profiles import _route_fingerprint, _route_namespace
 from .section_scheme_bindings import _root, _route
@@ -16,8 +16,8 @@ from .siphon_axis_choices import is_siphon_axis_asset
 _UNNAMED_PIPE = {"", "-", "—", "/", "未命名", "有压管道", "管道"}
 
 
-def _construction_object(asset):
-    return (asset.get("enabled", True) and asset.get("kind") != "tunnel"
+def _construction_object(asset, *, include_disabled=False):
+    return ((include_disabled or asset.get("enabled", True)) and asset.get("kind") != "tunnel"
             and (is_pressure_cover_asset(asset) or is_circular_culvert(asset))
             and not trenchless_method(asset))
 
@@ -60,6 +60,46 @@ def _linked(previous, following, exclusions):
 def construction_objects(inputs):
     """Map each display key to its source (network, asset) members in station order."""
     return _group_objects(inputs, _construction_object)
+
+
+def pipe_station_bounds(networks, members, exclusions):
+    """Include adjoining terminal bores unless they connect to an unselected pipe."""
+    head_owner, head = min(members, key=lambda member: float(member[1]["station_start"]))
+    tail_owner, tail = max(members, key=lambda member: float(member[1]["station_end"]))
+    first, last = float(head["station_start"]), float(tail["station_end"])
+    if not exclusions:
+        return first, last
+    bounds = [first, last]
+    selected = {(_route(owner), part.get("asset_id")) for owner, part in members}
+    for side, (owner, station) in enumerate(((head_owner, first), (tail_owner, last))):
+        intervals = trenchless_intersections(exclusions, owner,
+                                             float("-inf") if side == 0 else station,
+                                             station if side == 0 else float("inf"))
+        connected = []
+        for left, right in intervals:
+            if connected and left <= connected[-1][1] + 1e-7:
+                connected[-1] = connected[-1][0], max(connected[-1][1], right)
+            else:
+                connected.append((left, right))
+        boundary = next((pair[side] for pair in connected if pair[0] - 1e-7 <= station <= pair[1] + 1e-7), station)
+        if boundary == station:
+            continue
+        route_key = _source_route_key(owner, _route(owner))
+
+        def joins_other_pipe(network, part):
+            if (_route(network), part.get("asset_id")) in selected or not _construction_object(part, include_disabled=True):
+                return False
+            start, end = _number(part.get("station_start")), _number(part.get("station_end"))
+            if start is None or end is None:
+                return False
+            if side == 0:
+                return start < station - 1e-7 and end >= boundary - 1e-7
+            return end > station + 1e-7 and start <= boundary + 1e-7
+
+        if not any(joins_other_pipe(network, part) for network in networks
+                   if _source_route_key(network, _route(network)) == route_key for part in network.get("assets", ())):
+            bounds[side] = boundary
+    return tuple(bounds)
 
 
 def pipe_objects_by_scope(inputs):

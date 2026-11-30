@@ -59,7 +59,11 @@ from 有压管道设计 import (
 )
 from 推求水面线.utils.pressure_pipe_common import normalize_pressure_pipe_material_key as _normalize_shared_pressure_pipe_material_key
 from 推求水面线.utils.numeric_precision import format_display_number
-from 推求水面线.shared.section_lining import SECTION_SUMMARY_LINING_DEFAULTS
+from 推求水面线.shared.section_lining import (
+    ROCK_LINING_DEFAULT,
+    SECTION_SUMMARY_LINING_DEFAULTS,
+    tunnel_lining_options,
+)
 
 try:
     from 推求水面线.core.pressure_pipe_calc import calc_total_head_loss as _calc_pressure_pipe_total_head_loss
@@ -89,12 +93,7 @@ def _segment_name(idx: int) -> str:
     return f"第{idx}流量段"
 
 # 隧洞围岩分类
-ROCK_CLASSES = ["III类", "IV类", "V类"]
-ROCK_LINING_DEFAULT = {
-    "III类": {"t0": 0.35, "t": 0.30},
-    "IV类":  {"t0": 0.40, "t": 0.40},
-    "V类":   {"t0": 0.50, "t": 0.50},
-}
+ROCK_CLASSES = list(ROCK_LINING_DEFAULT)
 
 _CULVERT_STRUCTURE_TYPE_ALIASES = {
     "暗涵": "暗涵-矩形",
@@ -1296,9 +1295,6 @@ def compute_tunnel(segments: List[Dict],
     unified=True:  按最大流量段设计统一断面，各段分别求水深
     unified=False: 各流量段独立设计断面尺寸
     """
-    if rock_lining is None:
-        rock_lining = ROCK_LINING_DEFAULT
-
     override_map = {
         "Q": "Q", "Q_inc": "Q_inc", "slope_inv": "slope_inv", "n": "n",
         "B": "B", "H_straight": "H_straight", "R_arch": "R_arch",
@@ -1326,6 +1322,7 @@ def compute_tunnel(segments: List[Dict],
             out_d = calculate_horseshoe_outputs(B, H_total, theta_rad, h_d, n, slope)
             V_d = out_d["V"]
 
+        lining = tunnel_lining_options(seg.get("channel_level"), Q, rock_lining)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {
@@ -1338,8 +1335,7 @@ def compute_tunnel(segments: List[Dict],
                 "B":          round(B, 2),
                 "H_straight": round(H_straight, 2),
                 "R_arch":     round(R_arch, 3),
-                "t0":         rock_lining[rc]["t0"],
-                "t":          rock_lining[rc]["t"],
+                **lining[rc],
                 "H1":         round(h_d, 2) if ok_d else "",
                 "H2":         round(h_i, 2) if use_increase and ok_i else "",
                 "V":          round(V_d, 2) if V_d > 0 else "",
@@ -1351,13 +1347,14 @@ def compute_tunnel(segments: List[Dict],
 
     def _empty_rows_for_seg(seg):
         use_increase = _normalize_use_increase(seg.get("use_increase"), True)
+        lining = tunnel_lining_options(seg.get("channel_level"), seg["Q"], rock_lining)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {"name": seg["name"], "Q": seg["Q"], "Q_inc": "",
                    "rock_class": rc, "slope_inv": seg["slope_inv"],
                    "n": seg.get("n", 0.014),
                    "B": "", "H_straight": "", "R_arch": "",
-                   "t0": rock_lining[rc]["t0"], "t": rock_lining[rc]["t"],
+                   **lining[rc],
                    "H1": "", "H2": "", "V": "", "use_increase": use_increase}
             _apply_overrides(row, seg, override_map)
             seg_rows.append(_blank_increase_fields(row))
@@ -1458,9 +1455,6 @@ def compute_tunnel_circular(segments: List[Dict],
     unified=True:  按最大流量段设计统一断面，各段分别求水深
     unified=False: 各流量段独立设计断面尺寸
     """
-    if rock_lining is None:
-        rock_lining = ROCK_LINING_DEFAULT
-
     from 隧洞设计 import solve_water_depth_circular, calculate_circular_outputs
 
     override_map = {
@@ -1488,6 +1482,7 @@ def compute_tunnel_circular(segments: List[Dict],
             out_d = calculate_circular_outputs(D, h_d, n, slope)
             V_d = out_d["V"]
 
+        lining = tunnel_lining_options(seg.get("channel_level"), Q, rock_lining, curved_invert=True)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {
@@ -1498,8 +1493,7 @@ def compute_tunnel_circular(segments: List[Dict],
                 "slope_inv":  slope_inv,
                 "n":          n,
                 "D":          round(D, 2),
-                "t0":         rock_lining[rc]["t0"],
-                "t":          rock_lining[rc]["t"],
+                **lining[rc],
                 "H1":         round(h_d, 2) if ok_d else "",
                 "H2":         round(h_i, 2) if use_increase and ok_i else "",
                 "V":          round(V_d, 2) if V_d > 0 else "",
@@ -1511,12 +1505,13 @@ def compute_tunnel_circular(segments: List[Dict],
 
     def _empty_rows_for_seg(seg):
         use_increase = _normalize_use_increase(seg.get("use_increase"), True)
+        lining = tunnel_lining_options(seg.get("channel_level"), seg["Q"], rock_lining, curved_invert=True)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {"name": seg["name"], "Q": seg["Q"], "Q_inc": "",
                    "rock_class": rc, "slope_inv": seg["slope_inv"],
                    "n": seg.get("n", 0.014),
-                   "D": "", "t0": rock_lining[rc]["t0"], "t": rock_lining[rc]["t"],
+                   "D": "", **lining[rc],
                    "H1": "", "H2": "", "V": "", "use_increase": use_increase}
             _apply_overrides(row, seg, override_map)
             seg_rows.append(_blank_increase_fields(row))
@@ -1590,9 +1585,6 @@ def compute_tunnel_flat_bottom_circular(
     unified=True: 仅在段内未锁定 D/B 时按最大流量段统一取值。
     unified=False: 各流量段沿用各自 D/B。
     """
-    if rock_lining is None:
-        rock_lining = ROCK_LINING_DEFAULT
-
     override_map = {
         "Q": "Q", "Q_inc": "Q_inc", "slope_inv": "slope_inv", "n": "n",
         "D": "D", "B": "B", "H_total": "H_total", "H1": "H1", "H2": "H2", "V": "V",
@@ -1626,6 +1618,7 @@ def compute_tunnel_flat_bottom_circular(
             out_d = calculate_flat_bottom_circular_outputs(D, B, h_d, n, slope)
             V_d = out_d["V"]
 
+        lining = tunnel_lining_options(seg.get("channel_level"), Q, rock_lining)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {
@@ -1638,8 +1631,7 @@ def compute_tunnel_flat_bottom_circular(
                 "D": round(D, 2),
                 "B": round(B, 2),
                 "H_total": round(H_total, 2),
-                "t0": rock_lining[rc]["t0"],
-                "t": rock_lining[rc]["t"],
+                **lining[rc],
                 "H1": round(h_d, 2) if ok_d else "",
                 "H2": round(h_i, 2) if use_increase and ok_i else "",
                 "V": round(V_d, 2) if V_d > 0 else "",
@@ -1651,6 +1643,7 @@ def compute_tunnel_flat_bottom_circular(
 
     def _empty_rows_for_seg(seg):
         use_increase = _normalize_use_increase(seg.get("use_increase"), True)
+        lining = tunnel_lining_options(seg.get("channel_level"), seg["Q"], rock_lining)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {
@@ -1663,8 +1656,7 @@ def compute_tunnel_flat_bottom_circular(
                 "D": "",
                 "B": "",
                 "H_total": "",
-                "t0": rock_lining[rc]["t0"],
-                "t": rock_lining[rc]["t"],
+                **lining[rc],
                 "H1": "",
                 "H2": "",
                 "V": "",
@@ -1730,9 +1722,6 @@ def compute_tunnel_horseshoe(segments: List[Dict],
     unified=True:  按最大流量段设计统一断面，各段分别求水深
     unified=False: 各流量段独立设计断面尺寸
     """
-    if rock_lining is None:
-        rock_lining = ROCK_LINING_DEFAULT
-
     from 隧洞设计 import (
         quick_calculate_horseshoe_std,
         solve_water_depth_horseshoe_std,
@@ -1766,6 +1755,7 @@ def compute_tunnel_horseshoe(segments: List[Dict],
             out_d = calculate_horseshoe_std_outputs(section_type, R, h_d, n, slope)
             V_d = out_d["V"]
 
+        lining = tunnel_lining_options(seg.get("channel_level"), Q, rock_lining, curved_invert=True)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {
@@ -1776,8 +1766,7 @@ def compute_tunnel_horseshoe(segments: List[Dict],
                 "slope_inv":  slope_inv,
                 "n":          n,
                 "R":          round(R, 2),
-                "t0":         rock_lining[rc]["t0"],
-                "t":          rock_lining[rc]["t"],
+                **lining[rc],
                 "H1":         round(h_d, 2) if ok_d else "",
                 "H2":         round(h_i, 2) if use_increase and ok_i else "",
                 "V":          round(V_d, 2) if V_d > 0 else "",
@@ -1789,12 +1778,13 @@ def compute_tunnel_horseshoe(segments: List[Dict],
 
     def _empty_rows_for_seg(seg):
         use_increase = _normalize_use_increase(seg.get("use_increase"), True)
+        lining = tunnel_lining_options(seg.get("channel_level"), seg["Q"], rock_lining, curved_invert=True)
         seg_rows = []
         for rc in ROCK_CLASSES:
             row = {"name": seg["name"], "Q": seg["Q"], "Q_inc": "",
                    "rock_class": rc, "slope_inv": seg["slope_inv"],
                    "n": seg.get("n", 0.014),
-                   "R": "", "t0": rock_lining[rc]["t0"], "t": rock_lining[rc]["t"],
+                   "R": "", **lining[rc],
                    "H1": "", "H2": "", "V": "", "use_increase": use_increase}
             _apply_overrides(row, seg, override_map)
             seg_rows.append(_blank_increase_fields(row))

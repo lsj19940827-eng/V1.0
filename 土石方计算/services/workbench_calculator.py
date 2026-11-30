@@ -10,18 +10,20 @@ from shapely.geometry import LineString, mapping
 
 from .contracts import ConstructionInputError
 from .workbench_diagnostics import TerrainSourceChanged
-from .construction_rules import normalize_construction_inputs
+from .construction_rules import effective_construction, normalize_construction_inputs
 from .earthwork_scope import (trenchless_exclusion, trenchless_method, require_disjoint_trenchless_ranges,
                               trenchless_excavation_quantities, trenchless_exclusions, current_exclusion_records,
                               serializable_trenchless_facts, is_trenchless_exclusion, trenchless_live_route_id)
 from .network_alignment import NetworkAlignment
 from .network_project import serialize_network, calculate_network_request
 from .network_section_calculator import (calculate_network_sections, _Sections, _profile,
-                                        _net_section, _split_backfill, polygon_metrics, _section_structure_fields,
+                                        _net_section, _partition_section_earthwork, polygon_metrics, _section_structure_fields,
                                         BACKFILL_VOLUME_KEYS,
                                         section_result_publishable, trenchless_only_result)
 from .independent_project import input_hash, terrain_identity
 from .sluice_gate import GATE_QUANTITY_METHOD, is_sluice_gate, workbench_gate_quantities
+from .topsoil_quantities import (TOPSOIL_STRIPPING_POLICY, topsoil_stripping_depth, topsoil_stripping_ranges,
+                                topsoil_stripping_thickness)
 from .workbench_scope import AssetDataPending, DEFERRED_FIELD, DEFERRED_SCOPE, missing_construction_fields, tunnel_deferrals
 
 SUPPORTED={"trapezoidal_channel","compound_trapezoidal_channel","rectangular_channel","u_channel","rectangular_culvert",
@@ -137,6 +139,9 @@ def prepare_workbench_inputs(tin, inputs, *, include_independent_pits=False, col
         route_id=str(raw.get("route_id",raw.get("network_id",raw.get("name",f"route-{ni+1}"))))
         originals=[]
         for original in raw.get("assets", []):
+            if original.get("kind") == "aqueduct" and original.get("quantity_scope_notes"):
+                from .construction_defaults import refresh_aqueduct_component_note
+                refresh_aqueduct_component_note(original)
             if is_sluice_gate(original):
                 has_gates |= bool(original.get("enabled", True))
                 continue
@@ -314,7 +319,8 @@ def calculate_workbench(tin, workbench_inputs, *, accuracy=None, cancelled=None,
     from .drawing_bindings import validate_active_bindings
     from .slope_support_quantities import calculate_slope_support_quantities
     from .unmeasured_terrain_scope import AUTOMATIC_TERRAIN_GAP_CODE
-    from .workbench_automatic_ranges import prepare_workbench_automatic_ranges, unmeasured_only_result
+    from .workbench_automatic_ranges import prepare_workbench_automatic_ranges, restore_workbench_automatic_ranges, unmeasured_only_result
+    workbench_inputs = restore_workbench_automatic_ranges(workbench_inputs)
     # Reject malformed schedule data before the expensive terrain/section run.
     # Missing cross-slope construction remains an explicit partial-scope issue.
     calculate_slope_support_quantities(workbench_inputs)
@@ -323,9 +329,11 @@ def calculate_workbench(tin, workbench_inputs, *, accuracy=None, cancelled=None,
     validate_active_bindings(workbench_inputs,raise_on_error=True)
     from .section_scheme_bindings import validate_section_scheme_bindings
     validate_section_scheme_bindings(workbench_inputs,raise_on_error=True)
-    if workbench_inputs.get("special_pipe_materials"):
+    from .workbench_scope import measurable_schedules
+    schedule_inputs = measurable_schedules(workbench_inputs, require_complete_owners=True)
+    if schedule_inputs.get("special_pipe_materials"):
         from .special_pipe_materials import validate_special_pipe_materials
-        validate_special_pipe_materials(workbench_inputs,raise_on_error=True)
+        validate_special_pipe_materials(schedule_inputs,raise_on_error=True)
     if cancelled and cancelled():raise ConstructionInputError("计算已取消，未发布成果")
     # Recalculation uses the current measurement contract. Saved settings must
     # not reactivate refinement or deduct overlaps between independent cuts.
@@ -435,6 +443,13 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
         if file_sha256(identity["path"], cancelled=cancelled)!=identity["source_sha256"]:
             raise TerrainSourceChanged("计算期间源地形改变，须重新读取")
     _restore_record_coordinates(payload, network["assets"])
+    if "topsoil_stripping_volume" in payload:
+        line_names = {}
+        for number, route in enumerate(source["networks"], 1):
+            route_id = str(route.get("route_id", route.get("network_id", route.get("name", f"route-{number}"))))
+            line_names[route_id] = route.get("name") or route.get("route_name") or route_id
+        payload["topsoil_stripping_ranges"] = topsoil_stripping_ranges(payload["segments"], network["assets"], line_names)
+        payload["topsoil_stripping_policy"] = TOPSOIL_STRIPPING_POLICY
     bore = trenchless_excavation_quantities(excluded, payload["excavation_volume"])
     payload.update(bore)
     from .aqueduct_components import quantity_rule_items, quantity_scope_issues
@@ -500,7 +515,9 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
                 scope_issues.append({"asset_id":asset["asset_id"],"name":asset.get("name"),
                     "message":message, "status":"not_counted", "scheme_id":scheme.get("scheme_id")})
     from .slope_support_quantities import calculate_slope_support_quantities
-    support_schedule=calculate_slope_support_quantities(source)
+    from .workbench_scope import measurable_schedules
+    schedule_inputs = measurable_schedules(source, issues=scope_issues)
+    support_schedule=calculate_slope_support_quantities(schedule_inputs)
     quantity_items.extend(support_schedule["quantity_items"])
     scope_issues.extend(support_schedule["scope_issues"])
     scope_issues.extend({"asset_id":row["asset_id"], "name":row["name"], "status":"pending",
@@ -515,11 +532,11 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
     from .unmeasured_terrain_scope import AUTOMATIC_TERRAIN_GAP_CODE
     terrain_gaps = any(row.get("code")==AUTOMATIC_TERRAIN_GAP_CODE for row in excluded)
     payload["quantity_scope_complete"]=not scope_issues and not terrain_gaps
-    if source.get("special_pipe_materials"):
+    if schedule_inputs.get("special_pipe_materials"):
         from .special_pipe_materials import (
             build_special_material_baseline_inputs, apply_special_material_quantities,
         )
-        reference_inputs,changed=build_special_material_baseline_inputs(source)
+        reference_inputs,changed=build_special_material_baseline_inputs(schedule_inputs)
         reference_payload=None
         if changed:
             if cancelled and cancelled():raise ConstructionInputError("计算已取消，未发布成果")
@@ -533,7 +550,7 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
                 cancelled=cancelled,progress=reference_progress,
                 split_tunnel_exposure=split_tunnel_exposure,
                 include_independent_pits=include_independent_pits)
-        payload=apply_special_material_quantities(source,payload,baseline_payload=reference_payload)
+        payload=apply_special_material_quantities(schedule_inputs,payload,baseline_payload=reference_payload)
         quantity_items=payload.get("quantity_items",[])
     payload["all_concrete_volume"]=math.fsum(float(item["quantity"]) for item in quantity_items
         if item.get("unit")=="m3" and ("concrete" in str(item.get("material","")).lower()
@@ -554,8 +571,16 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
     no_terrain_kind = "not_required_for_sluice_gate_only" if result.validation.get("sluice_gate_only") else "not_required_for_trenchless_only"
     snapshot={"workbench":source,"accuracy":settings,"calculation_method":"sections","calculation_contract":COMPUTATION_CONTRACT,
               "terrain_choice":terrain_choice(tin,identity) if tin is not None else {"kind":no_terrain_kind}}
+    if settings.get("overlap_policy") == "independent_sections" and any(p.get("associated_pier_occupancy") for p in source.get("pits", [])):
+        from .workbench_identity import AQUEDUCT_PIER_EARTHWORK_POLICY
+        if ((payload.get("validation") or {}).get("retained_actual_sampling_reassessed")
+                and (payload.get("inputs") or {}).get("aqueduct_pier_earthwork_policy") != AQUEDUCT_PIER_EARTHWORK_POLICY):
+            raise ConstructionInputError("排架柱的地下土方按所属基础基坑计量，请重新剖切断面")
+        snapshot["aqueduct_pier_earthwork_policy"] = AQUEDUCT_PIER_EARTHWORK_POLICY
     if all(key in payload for key in BACKFILL_VOLUME_KEYS):
         snapshot["backfill_partition_policy"] = "pipe_outer_crown_height_v1"
+    if "topsoil_stripping_policy" in payload:
+        snapshot["topsoil_stripping_policy"] = TOPSOIL_STRIPPING_POLICY
     from .workbench_identity import ENCASEMENT_SIDE_POLICY, measured_encasement_has_left_override
     if measured_encasement_has_left_override(source, payload["sections"]):
         if (payload.get("validation") or {}).get("retained_actual_sampling_reassessed"):
@@ -664,10 +689,20 @@ def reassess_workbench_sampling(tin,workbench_inputs,sampling,*,sampling_accurac
             if not math.isclose(by_id[asset["asset_id"]][key],asset[key],abs_tol=1e-8,rel_tol=0.):
                 raise ConstructionInputError("实际采样对象桩号与输入不一致")
     quantities=sampling["quantities"]
+    if "topsoil_stripping_volume" not in quantities:
+        for asset in network["assets"]:
+            if by_id[asset["asset_id"]].get("excavation_volume", 0.) > 0.:
+                construction = effective_construction(asset)
+                thickness = topsoil_stripping_thickness(asset, construction)
+                if topsoil_stripping_depth(thickness, construction):
+                    raise ConstructionInputError("明挖埋管采用当前表土剥离及回填口径，须重新算量后另存")
+    optional_totals = {key: None for key in (*BACKFILL_VOLUME_KEYS, "topsoil_stripping_volume", "topsoil_backfill_deduction_volume")}
+    optional_totals.update(ordinary_excavation_volume="excavation_volume", backfill_before_topsoil_volume="backfill_volume")
     for key,value in quantities.items():
         if not key.endswith("_volume"):
             continue
-        amounts = (r.get(key, 0.) for r in by_id.values()) if key in BACKFILL_VOLUME_KEYS else (r[key] for r in by_id.values())
+        amounts = ((row.get(key, row.get(optional_totals[key], 0.)) for row in by_id.values())
+                   if key in optional_totals else (row[key] for row in by_id.values()))
         if not math.isclose(value,math.fsum(amounts),rel_tol=1e-10,abs_tol=1e-6):
             raise ConstructionInputError("实际采样分项与汇总不一致："+key)
     history=deepcopy(sampling["convergence_history"])
@@ -712,10 +747,21 @@ def query_workbench_section(tin,workbench_inputs,asset_id,station,side="right",a
     from .network_section_projection import Catalog
     from .workbench_diagnostics import restore_workbench_error
     from .section_scheme_bindings import validate_section_scheme_bindings
-    from .workbench_automatic_ranges import prepare_workbench_automatic_ranges, skipped_workbench_section
+    from .workbench_automatic_ranges import REVIEW_RANGE_FIELDS, prepare_workbench_automatic_ranges, skipped_workbench_section
     skipped=skipped_workbench_section(workbench_inputs,asset_id,float(station),side)
     if skipped is not None:
-        return skipped
+        field = REVIEW_RANGE_FIELDS.get(skipped.get("skip_code"))
+        if tin is None or not field or skipped.get("review_section") is not None:
+            return skipped
+        row = skipped["excluded_range"]
+        original = next((entry for entry in workbench_inputs[field].get("source_assets", [])
+                         if entry["source_asset_ref"] == row.get("source_asset_ref")), None)
+        route = next((entry for entry in workbench_inputs.get("networks", [])
+                      if str(entry.get("network_id") or entry.get("route_id")) == str(row["network_id"])), None)
+        if not original or not route:
+            return skipped
+        asset_id = original["asset"]["asset_id"]
+        workbench_inputs = {**workbench_inputs, "networks": [{**route, "assets": [original["asset"]]}]}
     settings={**DEFAULT_ACCURACY,**dict(accuracy or {}),"overlap_policy":"independent_sections"}
     selected_identity = None
     # Independent cuts do not depend on unfinished parameters of other assets.
@@ -786,25 +832,41 @@ def query_workbench_section(tin,workbench_inputs,asset_id,station,side="right",a
     catalog=Catalog(network["alignment"],assets,origin,{item["asset_id"]:width for item in assets})
     evaluator.catalog=catalog
     part=catalog.parts[catalog.part_at(a["asset_id"],internal,side)]
+    from .unmeasured_terrain_ranges import review_unmeasured_section
+    def with_survey_cut(record):
+        if record.get("review_section") is None:
+            if record["skip_code"] == "tunnel_exposed":
+                record["review_section"] = evaluator.workbench_exact(part, internal, side, tunnel_review=True)
+            elif record["skip_code"] == "survey_terrain_unmeasured":
+                record["review_section"] = review_unmeasured_section(evaluator, catalog, a, internal, side)
+        return record
+    if skipped is not None:
+        return with_survey_cut(skipped)
     try:
         value=evaluator.exact(part,internal,side)
         net,diag=_net_section(evaluator,value,{},settings["lateral_step"])
     except ValueError as error:
         from .unmeasured_terrain_ranges import is_unmeasured_terrain_error
+        scoped = None
         if is_unmeasured_terrain_error(error):
-            scoped=prepare_workbench_automatic_ranges(tin,source,settings)
-            skipped=skipped_workbench_section(scoped,asset_id,float(station),side)
+            scoped = prepare_workbench_automatic_ranges(tin, source, settings)
+        elif getattr(error, "code", "") == "tunnel_exposed":
+            from .tunnel_exposure import find_tunnel_exposure
+            from .tunnel_exposure_scope import apply_tunnel_exposure
+            ranges = find_tunnel_exposure(tin, network, settings)
+            scoped, _ = apply_tunnel_exposure(source, ranges)
+        if scoped is not None:
+            skipped = skipped_workbench_section(scoped, asset_id, float(station), side)
             if skipped is not None:
-                return skipped
+                return with_survey_cut(skipped)
         restore_workbench_error(error,assets,coordinate_basis="internal",asset_id=a["asset_id"],station=internal,side=side)
         raise
     from .component_quantities import section_components
     from .layered_excavation import layer_config
     configurations=[layer_config(item.get("construction",{})) for item in assets]
-    if any(config is not None for config in configurations):
-        from .network_section_calculator import _layer_section
-        net,_=_layer_section(value,net,value.get("effective_asset",a)["construction"],include_unclassified=any(config is None for config in configurations))
-    net = _split_backfill(value, net)
+    net,_ = _partition_section_earthwork(value, net, effective_construction(value.get("effective_asset", a)),
+        layered=any(config is not None for config in configurations),
+        include_unclassified=any(config is None for config in configurations))
     value["quantity_components"]=section_components(a,value,net,{r:polygon_metrics(g,value["curvature"]) for r,g in net.items()})
     record={"section_id":f"view-{a['asset_id']}-{float(station).hex()}-{side}","asset_id":a["asset_id"],
             "station":float(station),"side":side,"route_id":a["route_id"],"view_only":True,

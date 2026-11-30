@@ -15,19 +15,22 @@ import uuid
 
 import numpy as np
 from PySide6.QtCore import Qt,Signal
-from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,
+from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,
     QComboBox,QFileDialog,QTableWidget,QTableWidgetItem,QHeaderView,
-    QDoubleSpinBox,QSlider,QMessageBox,QMenu,QDialog,QDialogButtonBox,
+    QDoubleSpinBox,QSlider,QMenu,QDialog,QDialogButtonBox,
     QFormLayout,QCheckBox,QInputDialog,QGroupBox)
 from qfluentwidgets import InfoBar, InfoBarPosition
 
+from app_渠系计算前端.styles import file_action_prompt, fluent_info
 from app_渠系计算前端.task_runner import TaskRunner
 from 土石方计算.services.workbench_diagnostics import TerrainSourceChanged, TerrainUnavailable
 from .project_state import source_channel_name
 from .section_preparation import construction_field_label, route_identity
 from .terrain_plan import TerrainPlanMixin
 from .workbench_parameters import AssetParameterDialog,LAYERED_EXCAVATION_FIELDS,layered_excavation_applicable
+from 土石方计算.services.topsoil_quantities import TOPSOIL_STRIPPING_THICKNESS_KEY, topsoil_stripping_applicable
 from .workbench_results import WorkbenchResultsMixin
+from .theme import style_axes, style_legend
 from .workbench_workflow import WorkbenchWorkflowMixin
 
 
@@ -134,10 +137,9 @@ def _water_project_inputs(snapshot):
     for issue in inputs.get("diagnostics", []):
         if issue.get("code") == "no_design_sources":
             raise ValueError(issue["message"])
-    settings = panel.get("project_settings") or {}
-    name = settings.get("channel_name") or settings.get("project_name")
+    name = source_channel_name(panel)
     if name:
-        inputs["project_name"] = str(name) + str(settings.get("channel_level") or "")
+        inputs["project_name"] = name
     return panel, inputs
 
 
@@ -172,7 +174,8 @@ def display_text(text):
            "section.pipe_spacing":"管间净距","construction.bedding_thickness":"垫层厚度","construction.bedding_extension":"垫层外伸",
            "construction.target_mode":"施工完成面方式","construction.installation_mode":"管道敷设方式",
            "construction.excavation_base_mode":"开挖底面方式","construction.cover_depth":"管顶埋深",
-           "construction.excavation_layer_mode":"简化分层开挖方式","construction.overburden_thickness":"覆盖层竖直厚度"}
+           "construction.excavation_layer_mode":"简化分层开挖方式","construction.overburden_thickness":"覆盖层竖直厚度",
+           "construction.topsoil_stripping_thickness_m":"表土剥离厚度"}
     for side,label in (("left","左侧"),("right","右侧"),("front","前侧"),("back","后侧")):
         for prefix,name in (("working_space_","施工工作面"),("excavation_slope_","开挖坡比"),("excavation_stages_","开挖分级与马道"),("overburden_slope_","覆盖层开挖坡比"),("bedrock_slope_","基岩开挖坡比"),("bank_top_width_","平台宽度"),("bank_slope_","填筑坡比"),("bank_stages_","填筑分级与马道")):
             names["construction."+prefix+side]=label+name
@@ -197,6 +200,8 @@ def copied_construction(candidate,item,scope):
     prospective.setdefault("construction",{}).update(construction)
     if not layered_excavation_applicable(prospective):
         for key in LAYERED_EXCAVATION_FIELDS:construction.pop(key,None)
+    if not topsoil_stripping_applicable(prospective):
+        construction.pop(TOPSOIL_STRIPPING_THICKNESS_KEY, None)
     return construction
 
 
@@ -296,11 +301,15 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
         self.figure = Figure(figsize=(8, 5), layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setFocusPolicy(Qt.StrongFocus)
+        self.result_tabs.currentChanged.connect(
+            lambda index: self.canvas.setFocus() if index == 1 and self.result_tabs.isVisible() else None)
         review.addWidget(self.canvas, 1)
         self.result_browse_controls = QWidget()
         browse = QHBoxLayout(self.result_browse_controls)
         browse.setContentsMargins(0, 0, 0, 0)
         self.previous = QPushButton("上一断面")
+        self.previous.setToolTip("上一断面（←）")
         self.previous.clicked.connect(lambda: self.slider.setValue(self.slider.value()-1))
         browse.addWidget(self.previous)
         self.slider = QSlider(Qt.Horizontal)
@@ -308,6 +317,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.slider.valueChanged.connect(self._browse_changed)
         browse.addWidget(self.slider, 1)
         self.next = QPushButton("下一断面")
+        self.next.setToolTip("下一断面（→）")
         self.next.clicked.connect(lambda: self.slider.setValue(self.slider.value()+1))
         browse.addWidget(self.next)
         self.station_spin = QDoubleSpinBox()
@@ -321,14 +331,17 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         review.addWidget(self.result_browse_controls)
         self.section_label = QLabel("计算或打开已保存成果后，可逐桩查看断面。")
         self.section_label.setWordWrap(True)
-        review.addWidget(self.section_label)
+        review_note = QHBoxLayout()
+        review_note.addWidget(self.section_label, 1)
+        self.review_area_chips = {}
+        from .theme import set_role
+        for role in ("excavation", "topsoil_stripping", "backfill", "embankment"):
+            chip = self.review_area_chips[role] = set_role(QLabel(), "chip")
+            chip.hide()
+            review_note.addWidget(chip)
+        review.addLayout(review_note)
         self._terrain_options={"conflict_policy":"points_priority","duplicate_point_policy":"max","contour_crossing_policy":"release_conflicting_segments"};self._draw()
         self._refresh_workflow()
-
-    @staticmethod
-    def _style_step_button(button,background,hover,*,foreground="#FFFFFF",border=None):
-        button.setMinimumHeight(42)
-        button.setStyleSheet(f"QPushButton {{background:{background};color:{foreground};border:1px solid {border or background};border-radius:6px;padding:8px 16px;font-weight:600;}} QPushButton:hover {{background:{hover};}} QPushButton:disabled {{background:#EDF0F4;color:#8B96A5;border-color:#DCE2E9;}}")
 
     @staticmethod
     def _structure_key(asset):
@@ -414,6 +427,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         from .transition_connections_dialog import TransitionConnectionsDialog
         dialog=TransitionConnectionsDialog(self._inputs,self,draft_state=self._connection_draft_state,
                                            candidate_id=candidate_id)
+        self._active_connection_dialog = dialog
         try:
             accepted=dialog.exec()==QDialog.Accepted
             draft=getattr(dialog,"draft_state",None)
@@ -427,6 +441,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             if self._section_workspace is not None:self._ensure_section_workspace()
             self._log("连接段设置已应用，计量对象与对应断面已更新。")
         finally:
+            self._active_connection_dialog = None
             dialog.deleteLater()
 
     def _refresh_structure_filter(self):
@@ -445,9 +460,6 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def _refresh_workflow(self):
         if not hasattr(self,"workflow_hint") or not hasattr(self,"structure_filter"):return
         self._refresh_terrain_source_label()
-        name = str(self._source_channel_name or self._inputs.get("project_name") or "")
-        self.workbench_project_name.setText(name)
-        self.workbench_project_name.setVisible(bool(name))
         from 土石方计算.services.earthwork_scope import trenchless_exclusions
         from 土石方计算.services.sluice_gate import is_sluice_gate
         from 土石方计算.services.workbench_automatic_ranges import has_workbench_automatic_ranges
@@ -622,7 +634,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 self._show_operation_notice(notice, exc)
             else:
                 self._log(str(exc))
-                QMessageBox.warning(self, "土石方算量", display_text(exc))
+                fluent_info(QApplication.activeModalWidget() or self.window(), "挖填工程量", display_text(exc))
         return False
 
     def _show_operation_notice(self, title, message):
@@ -681,8 +693,6 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                           position=InfoBarPosition.TOP, duration=8000)
             return
         if not imported:
-            InfoBar.warning("暂未读取", "请先处理未应用修改。", parent=self.workflow_stack.currentWidget(),
-                            position=InfoBarPosition.TOP, duration=8000)
             return
         self._notify_design_loaded("已读取项目文件中保存的水面线成果。" if self._read_saved_water else "")
 
@@ -778,10 +788,13 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                         route,str(asset["source_identity"]),shape))
             return keys
         prior_keys,current_keys=source_keys(previous_inputs),source_keys(inputs)
-        prior_name,current_name=previous_inputs.get("project_name") or "",inputs.get("project_name") or ""
-        same_project=(self._source_hash == current_source_hash or
-            (bool(prior_keys and current_keys and prior_keys.intersection(current_keys))
-             and prior_name==current_name and (bool(current_name) or prior_keys==current_keys)))
+        prior_name = previous_inputs.get("project_name") or self._source_channel_name or ""
+        current_name = inputs.get("project_name") or ""
+        if prior_keys and current_keys:
+            same_project = (prior_name == current_name and bool(prior_keys.intersection(current_keys))
+                            and (bool(current_name) or prior_keys == current_keys))
+        else:
+            same_project = prior_name == current_name and self._source_hash == current_source_hash
         if not same_project:
             self.pipe_general.reset_context()
             self.pipe_segments.reset_context()
@@ -804,7 +817,6 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             for item in connection_report["pending_review"]:
                 self._log(item["message"])
         inputs = estimate_workbench_project_connections(inputs, snapshot, estimate_circular=False)
-
         from 土石方计算.services.pipe_dimensions import (
             adopted_construction_diameter_fields, is_pipe_asset, normalize_pipe_dimensions,
         )
@@ -1553,8 +1565,20 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                             item["construction"]["target_mode"]="restore_terrain"
                 keys=("wall_thickness_left","wall_thickness_right","wall_thickness","base_thickness","roof_thickness")
                 if scope=="type":keys+=("inner_chamfers","material_grade","material_specs","component_specs")
-                if item.get("kind")==candidate.get("kind")=="tunnel":
+                tunnel_pair=item.get("kind")==candidate.get("kind")=="tunnel"
+                lining_mode=candidate.get("tunnel_lining_selection_mode")
+                rock=candidate.get("section",{}).get("rock_class")
+                option=(candidate.get("source_tunnel_lining_options") or {}).get(rock)
+                own_option=(item.get("source_tunnel_lining_options") or {}).get(rock)
+                flow_rule="source_tunnel_lining_varies_by_rock" in item or "source_tunnel_lining_varies_by_rock" in candidate
+                use_source_lining=(tunnel_pair and lining_mode=="source_library"
+                                   and option and own_option and (flow_rule or own_option==option))
+                keep_own_lining=(item is not asset and (lining_mode=="source_default"
+                    or (lining_mode=="source_library" and flow_rule and not use_source_lining)))
+                if tunnel_pair:
                     keys+=("lining_thickness","shotcrete_thickness","shotcrete_grade")
+                if keep_own_lining or (use_source_lining and flow_rule):
+                    keys=tuple(key for key in keys if key not in {"base_thickness","lining_thickness"})
                 # Absolute stations and member elevations belong only to the
                 # edited object, even when common construction is copied.
                 if item is asset:
@@ -1572,17 +1596,16 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     path="construction."+key
                     item.setdefault("parameter_sources",{})[path]="用户覆盖：批量施工参数设置"
                     item.setdefault("drawing_user_overrides",{})[path]=copy.deepcopy(value)
-                if item.get("kind")==candidate.get("kind")=="tunnel":
-                    rock=candidate.get("section",{}).get("rock_class")
-                    option=(candidate.get("source_tunnel_lining_options") or {}).get(rock)
-                    own_option=(item.get("source_tunnel_lining_options") or {}).get(rock)
-                    if (candidate.get("tunnel_lining_selection_mode")=="source_library"
-                            and option and own_option==option):
+                if tunnel_pair and not keep_own_lining:
+                    if use_source_lining:
                         from 土石方计算.services.tunnel_source_parameters import apply_tunnel_lining_option
                         apply_tunnel_lining_option(item,rock)
+                        if flow_rule:
+                            for path in ("section.base_thickness", "section.lining_thickness"):
+                                (item.get("drawing_user_overrides") or {}).pop(path,None)
                     else:
                         item.setdefault("section",{}).pop("rock_class",None)
-                        item["tunnel_lining_selection_mode"]="manual"
+                        item["tunnel_lining_selection_mode"]="source_default" if lining_mode=="source_default" else "manual"
                         item["source_tunnel_lining_selection_required"]=False
                     for field in ("missing_fields","source_missing_fields"):
                         if field in item:item[field]=[path for path in item[field] if path!="section.rock_class"]
@@ -1917,15 +1940,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     @staticmethod
     def _cover_bore_series(bores):
-        from 土石方计算.services.design_profiles import evaluate_profile, normalize_design_profile, profile_break_stations
+        from 土石方计算.services.design_profiles import evaluate_profile, profile_break_stations
+        from 土石方计算.services.earthwork_scope import trenchless_design_profile
 
         for bore, intervals in bores:
-            raw = bore.get("trenchless_route_profile")
-            if raw is None:
-                continue
-            try:
-                profile = normalize_design_profile(raw)
-            except (ValueError, TypeError, KeyError):
+            profile = trenchless_design_profile(bore)
+            if profile is None:
                 continue
             knots = profile_break_stations(profile)
             for left, right in intervals:
@@ -2151,8 +2171,11 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 draft.update(group_candidate=updated,group_report=group_report)
             return clipped,edited
         def confirm():
-            try:draft["accepted"]=read_candidate()
-            except (ValueError,TypeError,OSError) as exc:QMessageBox.warning(dialog,"纵断面需要核对",str(exc));return
+            try:
+                draft["accepted"] = read_candidate()
+            except (ValueError, TypeError, OSError) as exc:
+                fluent_info(dialog, "纵断面需要核对", str(exc))
+                return
             dialog.accept()
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(confirm);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
         if dialog.exec()!=QDialog.Accepted:return
@@ -2560,7 +2583,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             if section.get("preview_kind")=="unburied_pipe":
                 self.section_label.setText(f"位置 {section['station']:.3f}m　"+section["message"])
             else:
-                areas=section.get("roles",{});self.section_label.setText(f"{index+1}/{len(self._records)}　位置 {section['station']:.3f}m　"+"；".join(f"{name}{areas.get(role,{}).get('area',0):.3f}m²" for role,name in (("excavation","挖"),("backfill","回填"),("embankment","填筑"))))
+                areas=section.get("roles",{})
+                self.section_label.setText(f"{index+1}/{len(self._records)}　位置 {section['station']:.3f} m")
                 if section.get("geology",{}).get("mode")=="surface_thickness":
                     self.section_label.setText(self.section_label.text()+"；"+"；".join(f"{name}{areas.get(role,{}).get('area',0):.3f}m²" for role,name in (("overburden","覆盖层挖方"),("bedrock","基岩挖方")))+f"；简化分层厚度{section['geology']['thickness']:g}m（竖直）")
             if section.get("view_only"):
@@ -2632,7 +2656,20 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def _show_skipped_section(self,section):
         self._query_view=None
         self._records=[]
+        self._skipped_review_section=section.get("review_section")
+        self._skipped_range_record=section.get("excluded_range")
         self._skipped_section_message=section["message"]
+        if self._result is not None and self._skipped_range_record and self._skipped_range_record.get("code") in {
+                "survey_terrain_unmeasured", "tunnel_exposed"}:
+            from 土石方计算.io.unsupported_range_tables import skipped_range_building_name
+            row = self._skipped_range_record
+            name = skipped_range_building_name(row, (self._result or {}).get("inputs", {}).get("workbench", self._inputs))
+            title = " · ".join(filter(None, (row.get("route_name") or row.get("network_name"), name)))
+            self.result_review_picker.blockSignals(True)
+            self.result_review_picker.setPlaceholderText(title or "未计区段")
+            self.result_review_picker.setCurrentIndex(-1)
+            self.result_review_picker.blockSignals(False)
+            self.result_review_display.refresh()
         self.slider.setRange(0,0)
         self._browse_changed(0,draw=False)
         self.section_label.setText(section["message"])
@@ -2654,22 +2691,48 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 matches.append((row, asset))
         return matches[0] if len(matches) == 1 else None
 
+    def _query_range_section(self, skipped, query_id, station):
+        from 土石方计算.services.workbench_automatic_ranges import REVIEW_RANGE_FIELDS
+        if skipped.get("review_section") or skipped.get("skip_code") not in REVIEW_RANGE_FIELDS:
+            self._show_skipped_section(skipped)
+            return
+        inputs = self._inputs
+        frozen = copy.deepcopy(inputs)
+        request, accuracy = self._terrain_request(), self._accuracy()
+        current_row = self.table.currentRow()
+        def work(token):
+            from 土石方计算.services.workbench_calculator import query_workbench_section
+            tin = self._ensure_tin(token, request)
+            return tin, query_workbench_section(tin, frozen, query_id, station, accuracy=accuracy)
+        def done(value):
+            if (self._inputs is inputs and self._valid and self.table.currentRow() == current_row
+                    and self.station_spin.value() == station):
+                self._accept_tin(value[0])
+                self._show_skipped_section(value[1])
+        self._submit_task(work, title="断面复核", message=f"正在剖切桩号 {station:.3f} m 的实测地形。",
+                          on_success=done, on_error=self._view_failed)
+
     def query_station(self):
+        from 土石方计算.services.workbench_automatic_ranges import skipped_workbench_section
+        station = self.station_spin.value()
+        active = getattr(self, "_skipped_range_record", None) if self._skipped_section_message else None
+        if self._valid and active and active.get("source_asset_id"):
+            query_id = f"{active['route_id']}::{active['source_asset_id']}"
+            skipped = skipped_workbench_section(self._inputs, query_id, station, "right")
+            if skipped:
+                return self._query_range_section(skipped, query_id, station)
         network,asset=self.selected_asset();station=self.station_spin.value()
         measured_id = self._measured_asset_id(network, asset)
         route = self._result_route_id(network)
         query_id = f"{route}::{asset['asset_id']}" if network is not None else measured_id
         if self._valid and network is not None:
-            from 土石方计算.services.workbench_automatic_ranges import skipped_workbench_section
             for origin in ("automatic_unsupported_pipe_origin", "automatic_tunnel_exposure_origin", "automatic_terrain_gap_origin"):
                 source = (asset.get(origin) or {}).get("source_asset_id")
                 if source and (skipped := skipped_workbench_section(self._inputs, f"{route}::{source}", station, "right")):
-                    self._show_skipped_section(skipped)
-                    return
+                    return self._query_range_section(skipped, f"{route}::{source}", station)
             skipped = skipped_workbench_section(self._inputs, query_id, station, "right")
             if skipped:
-                self._show_skipped_section(skipped)
-                return
+                return self._query_range_section(skipped, query_id, station)
         if network is not None:
             start, end = asset.get("station_start"), asset.get("station_end")
             if start is not None and end is not None:
@@ -2773,20 +2836,63 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def _draw(self,*_):
         if not hasattr(self,"figure"):return
-        self.figure.clear();axes=self.figure.add_subplot();axes.set_facecolor("#FAFCFE")
+        self._sync_review_area_chips()
+        self.figure.clear()
+        axes = self.figure.add_subplot()
+        style_axes(axes)
         view=self.view_combo.currentData()
         if view=="profile":self._draw_profile(axes)
+        elif self._skipped_section_message and getattr(self, "_skipped_review_section", None):
+            from 土石方计算.io.workbench_drawings import ground_parts
+            section = self._skipped_review_section
+            for i, line in enumerate(ground_parts(section)):
+                axes.plot(*line.T, color="#593F26", label="实测地面" if i == 0 else None)
+            edges = np.asarray(section.get("survey_edges") or [])
+            if len(edges):
+                axes.scatter(*edges.T, color="#593F26", s=20, label="实测边界")
+            for i, profile in enumerate(section.get("structure_profiles", [])):
+                axes.plot(*np.asarray(profile).T, color="#405366", label="结构断面" if i == 0 else None)
+            trace = np.asarray(section.get("slope_trace") or [])
+            if len(trace):
+                axes.plot(*trace.T, "--", color="#B7533A", label="设计放坡线")
+            drawn = set()
+            for guide in section.get("design_slope_guides", []):
+                filling = guide["kind"] == "fill"
+                label = "设计填坡" if filling else "设计挖坡"
+                axes.plot(*np.asarray(guide["points"]).T, "--", color="#39714E" if filling else "#B7533A",
+                          label=label if label not in drawn else None)
+                drawn.add(label)
+            for i, outline in enumerate(section.get("tunnel_outlines", [])):
+                axes.plot(*np.asarray(outline).T, color="#297779", label="洞挖轮廓" if i==0 else None)
+            axes.plot(0., section["design_elevation"], "+", color="#297779", label="设计基准高程")
+            if not any(h is not None for _, h in section.get("ground_points", [])):
+                axes.text(.02, .03, "此横断面无实测地面", transform=axes.transAxes, fontfamily="Microsoft YaHei")
+            title = "隧洞露顶复核" if section.get("kind") == "tunnel_exposure" else "缺测区段复核"
+            axes.set_title(f"{title} · {section['station']:.3f} m", fontfamily="Microsoft YaHei")
+            axes.set_xlabel("横向偏距 (m)", fontfamily="Microsoft YaHei")
+            axes.set_ylabel("绝对高程 (m)", fontfamily="Microsoft YaHei")
+            axes.set_aspect("equal", adjustable="datalim")
+            axes.ticklabel_format(style="plain", useOffset=False)
+            style_legend(axes)
         elif self._records:
             from 土石方计算.io.workbench_drawings import geometry_items,ground_parts,section_limits,construction_lines,component_lines,interface_parts,NAMES
             from matplotlib.patches import PathPatch
             from matplotlib.path import Path as MPath
             from .section_scheme_view import pipe_cut_note
-            s=self._records[min(self.slider.value(),len(self._records)-1)];palette={"excavation":"#D86C55","overburden":"#C98C4B","bedrock":"#A45E6B","backfill":"#E7BC50","embankment":"#73A9D4","concrete":"#929BA4","bedding":"#B695CD","construction":"#2A8D83","net_void":"#333D49","outer":"#333D49"}
+            s=self._records[min(self.slider.value(),len(self._records)-1)]
+            palette = {
+                "excavation": "#D5A587", "ordinary_excavation": "#D5A587", "overburden": "#C7A782",
+                "bedrock": "#AD8F91", "backfill": "#D8BAA3", "embankment": "#A5C5CB",
+                "concrete": "#A9BDC9", "bedding": "#E0C480", "construction": "#467C70",
+                "net_void": "#28485B", "outer": "#28485B", "topsoil_stripping": "#95B091",
+                "topsoil_backfill_deduction": "#8A779C",
+            }
             used=set()
             for role,poly,fill in geometry_items(s):
                 from shapely.geometry.polygon import orient
                 poly=orient(poly,sign=1.)
-                group="quantities" if role in ("excavation","overburden","bedrock","backfill","embankment") else "construction" if role=="construction" else "structure"
+                group="quantities" if role in ("excavation","overburden","bedrock","backfill","embankment",
+                    "ordinary_excavation","topsoil_stripping","topsoil_backfill_deduction") else "construction" if role=="construction" else "structure"
                 if not self.layers[group].isChecked():continue
                 if fill:
                     verts=[];codes=[]
@@ -2794,7 +2900,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                         coords=list(ring.coords);verts.extend(coords);codes.extend([MPath.MOVETO]+[MPath.LINETO]*(len(coords)-2)+[MPath.CLOSEPOLY])
                     patch=PathPatch(MPath(verts,codes),facecolor=palette.get(role,"#CCC"),edgecolor=palette.get(role,"#666"),alpha=.35,label=NAMES.get(role,role) if role not in used else None);axes.add_patch(patch)
                 else:
-                    p=np.asarray(poly.exterior.coords);axes.plot(p[:,0],p[:,1],color=palette.get(role,"#444"),lw=1.3,ls="--" if role=="construction" else "-",label=NAMES.get(role,role) if role not in used else None)
+                    p=np.asarray(poly.exterior.coords);axes.plot(p[:,0],p[:,1],color=palette.get(role,"#444"),lw=1.3,ls="--" if role in ("construction","topsoil_backfill_deduction") else "-",label=NAMES.get(role,role) if role not in used else None)
                 used.add(role)
             if self.layers["structure"].isChecked():
                 for role,line in component_lines(s):
@@ -2814,7 +2920,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             pipes = structure.get("pipes") or []
             title = "结构预览（未计土方/基础）" if preview else "横断面"
             test = s.get("test_only") if preview else (self._result or {}).get("test_only")
-            caption = pipe_cut_note(pipes)
+            caption = " · ".join(filter(None, ((s.get("terrain_case") or {}).get("label"), pipe_cut_note(pipes))))
             axes.axvline(0,color="#BBC5CF",lw=.7,ls=":")
             axes.set_aspect("equal",adjustable="box")
             axes.set_title(f"{'TEST ' if test else ''}{title} {s['station']:.3f}m" + ("\n" + caption if caption else ""),
@@ -2834,7 +2940,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 axes.text(.01,.02,f"{dimension}宽{r-l:.3f}m，高{t-b:.3f}m",transform=axes.transAxes,fontfamily="Microsoft YaHei",fontsize=8,bbox={"facecolor":"white","edgecolor":"none","alpha":.8})
             axes.set_xlabel("横向偏距 (m)　面对桩号增大方向：左负、右正",fontfamily="Microsoft YaHei");axes.set_ylabel("绝对高程 (m)",fontfamily="Microsoft YaHei")
             axes.ticklabel_format(style="plain",useOffset=False)
-            if used or self.layers["ground"].isChecked():axes.legend(prop={"family":"Microsoft YaHei","size":8},loc="best")
+            if axes.get_legend_handles_labels()[0]:
+                style_legend(axes)
         else:
             from 土石方计算.services.unburied_preview import is_unburied_pipe
             try:unburied=is_unburied_pipe(self.selected_asset()[1])
@@ -2845,12 +2952,14 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 ("点击“查看此桩”显示真实管道结构\n明管/架空段未计土方/基础" if unburied else
                  "当前建筑物没有已计量横断面。" if self._result is not None else "导入地形与渠道成果后查看\n施工参数、结构和挖填断面"))
             axes.text(.5,.5,message,transform=axes.transAxes,ha="center",va="center",fontfamily="Microsoft YaHei",color="#778493")
-        axes.grid(alpha=.15);self.canvas.draw_idle()
+            axes.set_axis_off()
+        self.canvas.draw_idle()
 
     def _draw_profile(self,axes):
         from 土石方计算.services.unburied_preview import is_unburied_pipe,preview_identity
         if self._skipped_section_message and self.result_review_picker.currentIndex() < 0:
-            axes.text(.5,.5,self._skipped_section_message,transform=axes.transAxes,ha="center",fontfamily="Microsoft YaHei")
+            axes.text(.5,.5,self._skipped_section_message,transform=axes.transAxes,ha="center",fontfamily="Microsoft YaHei", wrap=True)
+            axes.set_axis_off()
             return
         if self._viewing_historical_result():
             network, asset = None, {}
@@ -2864,25 +2973,42 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             preview=getattr(self,"_unburied_profile",{})
             values=preview.get("records",[]) if preview.get("project_id")==self.project_id and preview.get("identity")==preview_identity(network,asset) else []
             axes.set_title("真实管轴及结构预览（未计土方/基础）",fontfamily="Microsoft YaHei")
-            if not values:axes.text(.5,.5,"点击“生成结构纵断面”查看真实管轴及结构高程",transform=axes.transAxes,ha="center",fontfamily="Microsoft YaHei")
-        if values:
-            values=sorted(values,key=lambda s:s["station"]);stations=[s["station"] for s in values]
-            from 土石方计算.io.workbench_drawings import longitudinal_values
-            profiles=[longitudinal_values(s) for s in values]
-            names={"design_base":"设计高程基准","ground":"轴线原地面","outer_top":"结构外顶","outer_bottom":"结构外底","bedding_bottom":"垫层底","construction_floor":"施工槽底","finished":"轴线完成面"}
-            keys=list(names)+sorted(set(k for row in profiles for k in row if k.startswith("pipe_")))
-            for key in keys:
-                heights=[np.nan if row.get(key) is None else row[key] for row in profiles]
-                if not np.isfinite(heights).any():continue
-                name=names.get(key)
-                if name is None:
-                    _,index,level=key.split("_");name=f"管{index}"+{"axis":"管轴","top":"外管顶","bottom":"外管底","ground":"正上方地面"}[level]
-                style=":" if "bottom" in key or key=="construction_floor" else "--" if "axis" in key or key=="outer_top" else "-." if key=="finished" else "-"
-                from 土石方计算.services.pipe_axis_continuity import disconnected_series
-                xs,ys=disconnected_series([{ "station":s["station"],"height":height} for s,height in zip(values,heights)],"height")
-                axes.plot(xs,ys,label=name,ls=style,lw=1.2)
-            axes.legend(prop={"family":"Microsoft YaHei","size":8},ncol=2)
-        axes.set_xlabel("桩号/切片位置 (m)",fontfamily="Microsoft YaHei");axes.set_ylabel("高程 (m)",fontfamily="Microsoft YaHei");axes.ticklabel_format(style="plain",useOffset=False)
+        if not values:
+            message = "点击“生成结构纵断面”查看真实管轴及结构高程" if unburied else "所选范围暂无可绘制的纵断面"
+            axes.text(.5, .5, message, transform=axes.transAxes, ha="center",
+                      color="#5B6B7F", fontfamily="Microsoft YaHei")
+            axes.set_axis_off()
+            return
+        from 土石方计算.io.workbench_drawings import longitudinal_values
+        from 土石方计算.services.pipe_axis_continuity import disconnected_series
+        values = sorted(values, key=lambda record: record["station"])
+        profiles = [longitudinal_values(record) for record in values]
+        lines = {
+            "design_base": ("设计高程基准", "#477997", "-"), "ground": ("轴线原地面", "#806146", "-"),
+            "outer_top": ("结构外顶", "#547389", "--"), "outer_bottom": ("结构外底", "#446175", ":"),
+            "bedding_bottom": ("垫层底", "#997432", ":"), "construction_floor": ("施工槽底", "#467C70", ":"),
+            "finished": ("轴线完成面", "#637E58", "-."),
+        }
+        pipe_lines = {"axis": ("管轴", "--"), "top": ("外管顶", "-"),
+                      "bottom": ("外管底", ":"), "ground": ("正上方地面", "-.")}
+        pipe_colors = ("#427D91", "#8B6F96", "#938247", "#56806F", "#9C6858")
+        for key in sorted({key for row in profiles for key in row if key.startswith("pipe_")}):
+            _, index, level = key.split("_")
+            label, style = pipe_lines[level]
+            color = pipe_colors[(int(index) - 1) % len(pipe_colors)]
+            lines[key] = (f"管{index}{label}", color, style)
+        for key, (label, color, style) in lines.items():
+            heights = [np.nan if row.get(key) is None else row[key] for row in profiles]
+            if not np.isfinite(heights).any():
+                continue
+            samples = [{"station": record["station"], "height": height} for record, height in zip(values, heights)]
+            xs, ys = disconnected_series(samples, "height")
+            axes.plot(xs, ys, label=label, ls=style, lw=1.2, color=color)
+        if axes.get_legend_handles_labels()[0]:
+            style_legend(axes, ncol=2)
+        axes.set_xlabel("桩号/切片位置 (m)", fontfamily="Microsoft YaHei")
+        axes.set_ylabel("高程 (m)", fontfamily="Microsoft YaHei")
+        axes.ticklabel_format(style="plain", useOffset=False)
 
     def drawing_settings(self):
         dialog=QDialog(self);dialog.setWindowTitle("DXF出图设置");form=QFormLayout(dialog)
@@ -2965,9 +3091,10 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             return str(chosen)
         target = chosen.with_suffix(suffix)
         if filesystem_path(target).exists():
-            answer = QMessageBox.question(self, "替换已有成果", f"所选格式对应的文件已存在：\n{target}\n要替换这份文件吗？",
-                                          QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if answer != QMessageBox.Yes:
+            prompt = file_action_prompt(
+                self, "替换已有成果", f"所选格式对应的文件已存在：\n{target}\n要替换这份文件吗？", "替换", "取消"
+            )
+            if prompt.exec() != QDialog.Accepted:
                 return None
         return str(target)
 
@@ -3051,6 +3178,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def to_project_dict(self,*,include_result=True):
         terrain = {"path": self.terrain_path.text(), **copy.deepcopy(self._terrain_identity)}
+        active_connection = getattr(self, "_active_connection_dialog", None)
+        connection_draft = active_connection.draft_state() if active_connection else self._connection_draft_state
         recovery_path = ""
         result = self._result or {}
         if self._valid and result.get("terrain_deferred_reason") and (result.get("validation") or {}).get("trenchless_only"):
@@ -3072,8 +3201,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                             "workbench_view":self._saved_workbench_view(),"workbench_object":self._workbench_object,
                             "route_profile_group":self._channel_profile_key if self.section_views.currentWidget() is self.route_profile_page else None,
                             "pipe_exact_profile":self.section_views.currentWidget() is self.pipe_profile_page and self._pipe_exact_profile,
+                            "pipe_whole_object":self._pipe_whole_object,
                             "pipe_construction_object":self._pipe_key if self.section_views.currentWidget() is self.pipe_page else None,
-                            "connection_draft":copy.deepcopy(self._connection_draft_state),"selected_asset":self.table.currentRow(),"section_index":self.slider.value(),"view":self.view_combo.currentData(),"query_station":self.station_spin.value(),"query_view":self._saved_query_view(),"source_channel_name":self._source_channel_name,"saved_water_centerline":copy.deepcopy(self._saved_water_centerline),"terrain_recovery_path":recovery_path},"legacy_payload":copy.deepcopy(self._legacy_payload)}
+                            "connection_draft":copy.deepcopy(connection_draft),"selected_asset":self.table.currentRow(),"section_index":self.slider.value(),"view":self.view_combo.currentData(),"query_station":self.station_spin.value(),"query_view":self._saved_query_view(),"source_channel_name":self._source_channel_name,"saved_water_centerline":copy.deepcopy(self._saved_water_centerline),"terrain_recovery_path":recovery_path},"legacy_payload":copy.deepcopy(self._legacy_payload)}
 
     def _saved_inputs_match_result(self):
         recorded=(self._result.get("inputs") or {}).get("workbench")
@@ -3188,10 +3318,16 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             self._navigate_workflow(step, prepare=False)
         finally:
             self._restoring=False;self._terrain_import_failed=False;self._refresh_workflow();self._draw()
-            self._restore_workflow_editor(data.get("ui_state") or {})
+            self._resolving_draft = True
+            try:
+                self._restore_workflow_editor(data.get("ui_state") or {})
+            finally:
+                self._resolving_draft = False
 
     def shutdown(self,*_,**__):
         self._dispose_section_workspace()
         self._shutting_down=True;self.feedback.stop();self.runner.invalidate();self._terrain_display_pending=None
+        self._coverage_pending = None
+        self.coverage_runner.invalidate()
         self.terrain_display_runner.invalidate()
         self.map_terrain_runner.invalidate()

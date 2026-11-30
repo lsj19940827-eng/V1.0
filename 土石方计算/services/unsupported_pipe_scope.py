@@ -37,6 +37,7 @@ class _RangeScopePolicy:
     excluded_label: str
     reason: str
     terrain_gaps: bool = False
+    classified_ranges: bool = False
 
 
 _PIPE_SCOPE = _RangeScopePolicy(
@@ -103,6 +104,28 @@ def _complement(start, end, ranges, policy):
     return answer
 
 
+def _classified_cuts(rows, start, end, policy):
+    """Merge overlaps of the same cause while retaining adjacent distinct causes."""
+    answer = []
+    for row in sorted(rows, key=lambda r: r["station_start"]):
+        a, b = max(start, row["station_start"]), min(end, row["station_end"])
+        if b <= a + _EPS:
+            continue
+        detail = {"reason": row.get("reason") or policy.reason}
+        if row.get("review_section"):
+            detail["review_section"] = deepcopy(row["review_section"])
+        if answer and a <= answer[-1][1]+_EPS:
+            old_a, old_b, previous = answer[-1]
+            if previous["reason"] == detail["reason"]:
+                answer[-1] = (old_a, max(b, old_b), previous)
+                continue
+            if a < old_b-_EPS:
+                raise ValueError(f"{policy.label}存在成因不同的重叠区间")
+            a = old_b
+        answer.append((a, b, detail))
+    return answer
+
+
 def _clip_asset(asset, start, end, policy, *, identifier=None):
     part=deepcopy(asset)
     changed=abs(start-float(asset["station_start"]))>_EPS or abs(end-float(asset["station_end"]))>_EPS
@@ -140,6 +163,8 @@ def _scope_record(record, policy):
         "station_end","length_m","code","reason","scope_status","policy")
     if policy.terrain_gaps:
         keys+=("parent_asset_id","source_original_asset_id","original_asset_id","route_name","source_type","kind")
+        if "review_section" in record:
+            keys+=("review_section",)
     return {k:record.get(k) for k in keys}
 
 
@@ -322,6 +347,7 @@ def apply_detected_exclusions(inputs, detected_ranges, *, _policy=_PIPE_SCOPE):
         assets=[]
         for index,original in enumerate(network.get("assets",[])):
             selected=[]
+            details=[]
             for i,row in enumerate(rows):
                 route=row.get("network_id") or row.get("route_id")
                 if row.get("asset_id")!=original["asset_id"]:continue
@@ -331,6 +357,7 @@ def apply_detected_exclusions(inputs, detected_ranges, *, _policy=_PIPE_SCOPE):
                 from .earthwork_scope import trenchless_method
                 if trenchless_method(original):continue
                 selected.append((row["station_start"],row["station_end"]))
+                details.append(row)
             cuts=_merge(selected,original["station_start"],original["station_end"],_policy)
             if not cuts:assets.append(original);continue
             origin=_origin_key(network,original)
@@ -341,7 +368,9 @@ def apply_detected_exclusions(inputs, detected_ranges, *, _policy=_PIPE_SCOPE):
                 part[_policy.origin]={"policy":_policy.key,"source_asset_ref":origin,
                     "source_asset_id":original["asset_id"],"network_id":_network_key(network)}
                 assets.append(part)
-            for a,b in cuts:
+            exclusions = (_classified_cuts(details, original["station_start"], original["station_end"], _policy)
+                          if _policy.classified_ranges else [(a, b, {}) for a, b in cuts])
+            for a,b,detail in exclusions:
                 record={"asset_id":f"{_root(original)}:{_policy.excluded_label}:{_digest([origin,a,b])[:16]}",
                     "network_id":_network_key(network),"route_id":_route(network),
                     "source_asset_id":original["asset_id"],"source_asset_ref":origin,
@@ -355,6 +384,7 @@ def apply_detected_exclusions(inputs, detected_ranges, *, _policy=_PIPE_SCOPE):
                         parent_asset_id=_root(original),
                         source_original_asset_id=original.get("source_original_asset_id"),
                         original_asset_id=original.get("original_asset_id"))
+                    record.update(detail)
                 else:
                     witnesses=[row for row in rows if row.get("asset_id")==original["asset_id"]
                         and ((row.get("network_id") or row.get("route_id")) is None

@@ -227,6 +227,50 @@ class TestVolumeEdgeCases:
 
 class TestComparisonTable:
 
+    def test_endpoint_average_is_not_independent(self):
+        result = VolumeCalculator().compute_all(
+            [make_section(0, 10), make_section(10, 20)], make_straight_alignment())
+        table = VolumeCalculator.comparison_table(result)
+        assert table["prismatoid_source"] == "endpoint_average"
+        assert table["prismatoid_independent"] is False
+
+    def test_actual_midpoint_and_fill_summary(self):
+        calc = VolumeCalculator()
+        result = calc.compute_prismatoid_precise(
+            [make_section(0, 10, 1), make_section(12, 10, 3)],
+            [make_section(6, 40, 8)], make_straight_alignment())
+        assert result.total_excavation_avg == pytest.approx(120)
+        assert result.total_excavation_prismatoid == pytest.approx(360)
+        table = calc.comparison_table(result)
+        assert table["avg_section_fill"] == pytest.approx(24)
+        assert table["prismatoid_fill"] == pytest.approx(72)
+        assert table["prismatoid_source"] == "actual_mid_sections"
+        assert table["prismatoid_independent"] is True
+
+    def test_midpoint_chainage_must_match(self):
+        with pytest.raises(ValueError, match="中点断面桩号不匹配"):
+            VolumeCalculator().compute_prismatoid_precise(
+                [make_section(0, 10), make_section(12, 10)],
+                [make_section(5, 10)], make_straight_alignment())
+
+    def test_missing_section_cannot_bridge_interval(self):
+        sections = [make_section(0, 10), make_section(5, 10), make_section(10, 10)]
+        sections[1].area_result = None
+        with pytest.raises(ValueError, match="不能跳过区间"):
+            VolumeCalculator().compute_all(sections, make_straight_alignment())
+
+    @pytest.mark.parametrize("stations", [[0, 0], [0, float("nan")], [0, float("inf")]])
+    def test_invalid_chainages_rejected(self, stations):
+        with pytest.raises(ValueError, match="桩号"):
+            VolumeCalculator().compute_all(
+                [make_section(s, 10) for s in stations], make_straight_alignment())
+
+    @pytest.mark.parametrize("area", [-1, float("nan"), float("inf")])
+    def test_invalid_areas_rejected(self, area):
+        with pytest.raises(ValueError, match="面积必须"):
+            VolumeCalculator().compute_all(
+                [make_section(0, area), make_section(10, 10)], make_straight_alignment())
+
     def test_comparison_table_keys(self):
         sec_a = make_section(0.0, exc_area=10.0)
         sec_b = make_section(100.0, exc_area=20.0)

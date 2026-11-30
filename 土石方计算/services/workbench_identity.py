@@ -6,11 +6,15 @@ import json
 import struct
 import numpy as np
 
+from .topsoil_quantities import (TOPSOIL_ROLES, TOPSOIL_STRIPPING_POLICY,
+                                topsoil_stripping_depth, topsoil_stripping_thickness)
+
 COMPUTATION_CONTRACT="workbench_engineering_sections_4.12_automatic_unsupported_ranges"
 _PREVIOUS_CONTRACT="workbench_engineering_sections_4.11_trenchless_bore"
 _CURRENT_COMPATIBLE_CONTRACTS={COMPUTATION_CONTRACT,_PREVIOUS_CONTRACT,
     "workbench_engineering_sections_4.10_special_pipe_material_lengths"}
 ENCASEMENT_SIDE_POLICY = "explicit_left_and_right_encasement_v1"
+AQUEDUCT_PIER_EARTHWORK_POLICY = "associated_pier_excavated_in_foundation_pit_v1"
 
 
 def measured_encasement_has_left_override(source, sections):
@@ -54,6 +58,27 @@ def _uses_bedding_slope_closure(asset):
             and seat.get("side_boundary_mode","excavation")=="excavation")
 
 
+def _measured_topsoil_source(source, sections):
+    owners = {}
+    for index, network in enumerate(source.get("networks", ()), 1):
+        route = str(network.get("route_id", network.get("network_id", network.get("name", f"route-{index}"))))
+        owners.update(((route, asset["asset_id"]), asset) for asset in network.get("assets", ()) if "asset_id" in asset)
+    for section in sections:
+        if not ((section.get("roles") or {}).get("excavation") or {}).get("area", 0.):
+            continue
+        asset = section.get("effective_asset") or owners.get((str(section.get("route_id")),
+            section.get("original_asset_id") or section.get("asset_id")))
+        if not asset:
+            continue
+        try:
+            thickness = topsoil_stripping_thickness(asset)
+            if topsoil_stripping_depth(thickness, asset.get("construction") or {}):
+                return True
+        except ValueError:
+            return True
+    return False
+
+
 def result_contract_is_current(payload):
     """Keep unaffected saved results without relabelling their contract/hash.
 
@@ -69,11 +94,22 @@ def result_contract_is_current(payload):
     if recorded!=snapshot.get("calculation_contract"):
         return False
     source=snapshot.get("workbench") or {}
+    if (any(p.get("associated_pier_occupancy") for p in source.get("pits", []))
+            and snapshot.get("aqueduct_pier_earthwork_policy") != AQUEDUCT_PIER_EARTHWORK_POLICY):
+        return False
     from .sluice_gate import gate_quantities_match_snapshot
     if not gate_quantities_match_snapshot(payload, source):
         return False
     if (snapshot.get("encasement_side_policy") != ENCASEMENT_SIDE_POLICY
             and measured_encasement_has_left_override(source, payload.get("sections") or ())):
+        return False
+    topsoil_policy = payload.get("topsoil_stripping_policy")
+    if topsoil_policy is not None or "topsoil_stripping_policy" in snapshot:
+        if (topsoil_policy != TOPSOIL_STRIPPING_POLICY or snapshot.get("topsoil_stripping_policy") != topsoil_policy
+                or not isinstance(payload.get("topsoil_stripping_ranges"), list)
+                or any(role + "_volume" not in payload for role in TOPSOIL_ROLES)):
+            return False
+    elif _measured_topsoil_source(source, payload.get("sections") or ()):
         return False
     from .tunnel_exposure_scope import TUNNEL_EXPOSED_FIELD, restore_tunnel_exposure, tunnel_scope_matches_snapshot
     exclusions = payload.get("excluded_assets") or []
@@ -134,9 +170,13 @@ def result_contract_is_current(payload):
         # not a valid recalculation. Soil geometry remains independently saved.
         if source.get("special_pipe_materials"):
             from .section_scheme_bindings import _digest
+            from .workbench_scope import measurable_schedules
             try:
+                config = measurable_schedules(source).get("special_pipe_materials")
+                if not config:
+                    return not payload.get("special_pipe_materials_policy")
                 return (payload.get("special_pipe_materials_policy")=="special_pipe_materials_1.0"
-                    and payload.get("special_pipe_materials_input_hash")==_digest(source["special_pipe_materials"]))
+                    and payload.get("special_pipe_materials_input_hash")==_digest(config))
             except (ValueError,TypeError):
                 return False
         return True
@@ -243,13 +283,24 @@ def source_project_hash(snapshot):
         from app_渠系计算前端.batch.schema import INPUT_HEADERS
         if list(headers) != INPUT_HEADERS:
             value["original_ip_headers"] = list(headers)
-    library=(panel.get("extra_caches") or {}).get("custom_rock_lining") or {}
     source_nodes=calculated or panel.get("nodes") or []
-    has_tunnel=any(isinstance(node,dict) and any(token in str(node.get("structure_type") or
-        node.get("section_type") or "").lower() for token in ("隧洞","tunnel")) for node in source_nodes)
-    if library and has_tunnel:
-        value["tunnel_lining_library"]=_source_design_value(library)
-    saved_lining = (panel.get("extra_caches") or {}).get("custom_struct_thickness")
+    extra_caches = panel.get("extra_caches") or {}
+    library = extra_caches.get("custom_rock_lining") or {}
+    tunnel_nodes = [node for node in source_nodes if isinstance(node, dict)
+                    and any(token in str(node.get("structure_type") or
+                        node.get("section_type") or "").lower() for token in ("隧洞", "tunnel"))]
+    if library and tunnel_nodes:
+        from 推求水面线.shared.section_lining import (
+            tunnel_lining_overrides_from_cache, tunnel_secondary_lining_defaults,
+        )
+        from .tunnel_source_parameters import tunnel_lining_source_context
+
+        if any(tunnel_secondary_lining_defaults(*tunnel_lining_source_context(node, panel))
+               for node in tunnel_nodes):
+            library = tunnel_lining_overrides_from_cache(extra_caches)
+        if library:
+            value["tunnel_lining_library"] = _source_design_value(library)
+    saved_lining = extra_caches.get("custom_struct_thickness")
     if saved_lining:
         from 推求水面线.shared.section_lining import SECTION_SUMMARY_LINING_TYPES, gate_reference_lining
 

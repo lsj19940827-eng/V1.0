@@ -48,12 +48,18 @@ TYPE_ITEMS = {
 
 
 class SlopeSupportDialog(QDialog):
-    def __init__(self, inputs, parent=None, *, initial_type="A"):
+    def __init__(self, inputs, parent=None, *, initial_type="A", owner=None):
         super().__init__(parent)
         self.setWindowTitle("边坡支护数量 · 按类型和长度")
         self.resize(1160, 810)
         self.updated_inputs = deepcopy(inputs)
-        self.rows = deepcopy(inputs.get("slope_support_rows", []))
+        self.owner = tuple(owner) if owner else None
+        self._other_rows = []
+        self.rows = []
+        for row in deepcopy(inputs.get("slope_support_rows", [])):
+            scope = row.get("route_id"), row.get("asset_id")
+            visible = self.owner is None or scope in ((None, None), self.owner, (self.owner[0], None))
+            (self.rows if visible else self._other_rows).append(row)
         self.templates = deepcopy(inputs.get("slope_support_templates", []))
         self._editing_id = None
         self._loading = False
@@ -64,8 +70,9 @@ class SlopeSupportDialog(QDialog):
         split = QSplitter()
         root.addWidget(split, 1)
         left = QWidget(); left_layout = QVBoxLayout(left)
-        self.rows_table = QTableWidget(0, 4)
-        self.rows_table.setHorizontalHeaderLabels(["名称", "类型", "单侧长度m", "侧数"])
+        self.rows_table = QTableWidget(0, 5)
+        self.rows_table.setHorizontalHeaderLabels(["名称", "类型", "单侧长度m", "侧数", "计量归属"])
+        self.rows_table.setColumnHidden(4, self.owner is None)
         self.rows_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.rows_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.rows_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
@@ -86,6 +93,8 @@ class SlopeSupportDialog(QDialog):
         form.addRow("支护类型", self.type_choice)
         self.template_choice = QComboBox(); form.addRow("复用模板", self.template_choice)
         self.name_edit = QLineEdit(); form.addRow("记录名称", self.name_edit)
+        self.assign_owner = QCheckBox("将本条支护归属当前渠道")
+        form.addRow(self.assign_owner)
         self.length_edit = QLineEdit(); self.length_edit.setPlaceholderText("必填，m")
         form.addRow("单侧沿线长度（m）", self.length_edit)
         self.side_choice = QComboBox(); self.side_choice.addItem("单侧 / 已汇总总长", 1); self.side_choice.addItem("相同构造的左右两侧", 2)
@@ -115,8 +124,8 @@ class SlopeSupportDialog(QDialog):
         self.error = QLabel(); self.error.setWordWrap(True); self.error.setStyleSheet("color:#A63E2F")
         root.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("采用清单并返回看板")
-        buttons.button(QDialogButtonBox.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.Ok).setText("应用修改")
+        buttons.button(QDialogButtonBox.Cancel).setText("放弃修改")
         buttons.accepted.connect(self._finish); buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
         self.type_choice.currentIndexChanged.connect(self._type_changed)
@@ -178,6 +187,8 @@ class SlopeSupportDialog(QDialog):
 
     def _new_row(self):
         self._editing_id = None; self.rows_table.clearSelection(); self.rows_table.setCurrentCell(-1, -1)
+        self.assign_owner.setChecked(False)
+        self.assign_owner.hide()
         self.name_edit.clear(); self.length_edit.clear(); self.template_name.clear()
         self.side_choice.setCurrentIndex(0); self._type_changed(); self.error.clear()
 
@@ -205,6 +216,12 @@ class SlopeSupportDialog(QDialog):
             "type": self.type_choice.currentData(), "name": self.name_edit.text().strip() or self.type_choice.currentText(),
             "length_m": self._number(self.length_edit.text().strip(), "支护长度", positive=True),
             "side_count": self.side_choice.currentData(), "parameters": parameters, "per_m_items": items}
+        previous = next((item for item in self.rows if item["id"] == row["id"]), None)
+        if previous:
+            row = {**previous, **row}
+            row.pop("template_id", None)
+        if self.owner and (not previous or self.assign_owner.isChecked()):
+            row["route_id"], row["asset_id"] = self.owner
         if self.template_choice.currentData(): row["template_id"] = self.template_choice.currentData()
         return row
 
@@ -218,6 +235,9 @@ class SlopeSupportDialog(QDialog):
         except (ValueError, TypeError) as error:
             self.error.setText(str(error)); return False
         self.rows = proposed; self._editing_id = row["id"]
+        if row.get("asset_id"):
+            self.assign_owner.setChecked(False)
+            self.assign_owner.hide()
         self.error.setText("本条已保存；清单中的缺项仍会明确列出。")
         self._refresh_rows(); return True
 
@@ -239,6 +259,8 @@ class SlopeSupportDialog(QDialog):
     def _select_row(self, index, _column=0):
         row = self.rows[index]; self._loading = True
         self._editing_id = row["id"]
+        self.assign_owner.setChecked(False)
+        self.assign_owner.setVisible(self.owner is not None and not row.get("asset_id"))
         self.type_choice.setCurrentIndex(self.type_choice.findData(row["type"]))
         self._refresh_templates(); self.template_choice.setCurrentIndex(max(0, self.template_choice.findData(row.get("template_id"))))
         template = next((t for t in self.templates if t["id"] == row.get("template_id")), {})
@@ -262,7 +284,8 @@ class SlopeSupportDialog(QDialog):
     def _refresh_rows(self):
         self.rows_table.setRowCount(len(self.rows))
         for i, row in enumerate(self.rows):
-            for j, value in enumerate((row.get("name", ""), row["type"], row["length_m"], row.get("side_count", 1))):
+            scope = "当前渠道" if row.get("asset_id") else "本线路" if row.get("route_id") else "全工程"
+            for j, value in enumerate((row.get("name", ""), row["type"], row["length_m"], row.get("side_count", 1), scope)):
                 self.rows_table.setItem(i, j, QTableWidgetItem(str(value)))
         try:
             report = calculate_slope_support_quantities({"slope_support_rows": self.rows, "slope_support_templates": self.templates})
@@ -281,6 +304,9 @@ class SlopeSupportDialog(QDialog):
         try:
             calculate_slope_support_quantities({"slope_support_rows": self.rows, "slope_support_templates": self.templates})
         except (ValueError, TypeError) as error: self.error.setText(str(error)); return
-        self.updated_inputs["slope_support_rows"] = deepcopy(self.rows)
+        rows = {row["id"]: row for row in (*self.rows, *self._other_rows)}
+        ordered = [rows.pop(row["id"]) for row in self.updated_inputs.get("slope_support_rows", ())
+                   if row["id"] in rows]
+        self.updated_inputs["slope_support_rows"] = deepcopy([*ordered, *rows.values()])
         self.updated_inputs["slope_support_templates"] = deepcopy(self.templates)
         self.accept()

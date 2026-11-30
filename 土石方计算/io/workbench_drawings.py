@@ -23,6 +23,8 @@ COLORS = {"ground":8,"outer":7,"net_void":7,"concrete":8,"bedding":6,
 NAMES.update(pipe_wall="非混凝土管壁",lining="管道内衬")
 NAMES.update(overburden="覆盖层开挖（简化）",bedrock="基岩开挖（简化）",interface="简化基覆界面")
 COLORS.update(overburden=30,bedrock=1,interface=3)
+NAMES.update(ordinary_excavation="普通开挖",topsoil_stripping="表土剥离",topsoil_backfill_deduction="回填扣减范围")
+COLORS.update(ordinary_excavation=1,topsoil_stripping=94,topsoil_backfill_deduction=182)
 SECTION_HATCH_PAPER_SPACING_MM = 0.5
 ANSI31_ISO_SPACING = 3.175
 PLAN_BOUNDARY_LAYERS={"excavation":"开挖开口线","embankment":"填筑边界线","combined":"挖填联合包络线"}
@@ -84,7 +86,8 @@ def layered_scope_note(payload):
     if unlayered is None:
         all_ids={str(row["asset_id"]) for row in payload.get("rows",payload.get("assets",[]))}
         unlayered=sorted(all_ids-set(map(str,layered)))
-    note="简化基覆界面按原地面高程减去用户输入的竖直覆盖层厚度；覆盖层和基岩开挖为天然开挖子项，不重复累加。"
+    subtotal="普通开挖" if payload.get("topsoil_stripping_volume") else "天然开挖"
+    note=f"简化基覆界面按原地面高程减去用户输入的竖直覆盖层厚度。覆盖层和基岩开挖为{subtotal}子项，不重复累加。"
     if layered:note+=f"分层范围：已设置{len(layered)}个对象，详见分项工程量。"
     if unlayered:note+=f"另有{len(unlayered)}个未分层对象；两层小计仅覆盖已设分层对象。"
     return note
@@ -191,10 +194,17 @@ def polygons(data):
 
 def geometry_items(section):
     """Areas retain holes; outlines never become fictitious solid material."""
-    excavation_roles=("overburden","bedrock") if _is_layered(section) else ("excavation",)
-    for role in (*excavation_roles,"backfill","embankment"):
-        for poly in polygons(section.get("roles",{}).get(role,{}).get("geometry")):
+    regions=section.get("roles",{})
+    has_topsoil=(regions.get("topsoil_stripping") or {}).get("area",0)>0
+    if _is_layered(section):
+        excavation_roles=("overburden","bedrock")
+    else:
+        excavation_roles=("ordinary_excavation",) if has_topsoil else ("excavation",)
+    for role in (*excavation_roles,"topsoil_stripping","backfill","embankment"):
+        for poly in polygons(regions.get(role,{}).get("geometry")):
             yield role,poly,True
+    for poly in polygons(regions.get("topsoil_backfill_deduction",{}).get("geometry")):
+        yield "topsoil_backfill_deduction",poly,False
     structure=section.get("structure_geometry",{})
     for role,data in structure.get("materials",{}).items():
         mapped=role if role in NAMES else "concrete"
@@ -590,11 +600,11 @@ def _caption(section,payload,row,asset,ratio,detail=False):
             nominal=pipe.get("nominal_diameter_m",definition.get("nominal_diameter_m"))
             if isinstance(nominal,(int,float)):prefix+=f" DN{nominal*1000:g}"
             if pipe.get("earthwork_envelope_only",definition.get("earthwork_envelope_only")):
-                lines.append(f"{prefix}：施工外径{pipe['outer_diameter']:.3f}m；轴▽{pipe['axis_elevation']:.3f}；仅外包络，管壁及内衬未计")
+                lines.append(f"{prefix}：施工外径{pipe['outer_diameter']:.3f}m；轴▽{pipe['axis_elevation']:.3f}；仅计管外土方（不计管材）")
             else:
-                lines.append(f"{prefix}：外径{pipe['outer_diameter']:.3f}m；内径{pipe['inner_diameter']:.3f}m；壁厚{pipe['wall_thickness']:.3f}m；轴▽{pipe['axis_elevation']:.3f}")
+                lines.append(f"{prefix}：外径{pipe['outer_diameter']:.3f}m；内径{pipe['inner_diameter']:.3f}m；壁厚{pipe['wall_thickness']*1000:g}mm；轴▽{pipe['axis_elevation']:.3f}")
     elif envelope_only:
-        lines.append("仅外包络，管壁及内衬未计")
+        lines.append("仅计管外土方（不计管材）")
     seat=construction.get("pipe_seat") or construction.get("pipe_support") or {}
     if seat.get("enabled",True) and seat.get("material_role")=="bedding":
         angle=float(seat.get("support_angle",seat.get("angle",120.)))
@@ -708,7 +718,7 @@ def _excluded_scope_sheets(doc,payload,pw,ph):
         method=item.get("construction_method","")
         bore=bore_quantities.get((item.get("route_id"),item.get("asset_id"),start,end))
         status=f"洞挖 {bore:.3f}m³，明挖及回填未计" if bore is not None else "未计挖填"
-        if item.get("scope_status")=="automatic_deferred":
+        if item.get("scope_status") in {"automatic_deferred", "automatic_excluded_interval"}:
             status += "，"+item.get("reason", "")
         paragraphs.append(f"{i}. {item.get('name',original.get('name',item.get('asset_id','')))} {span} {method}：{status}")
     for paragraph in paragraphs:
@@ -1440,7 +1450,12 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
     details.extend(material_views);expected_holes+=material_holes
     profile_audit=_longitudinal(doc,payload,pw,ph,scale=scale) if include_profile else []
     plan_audit=_plan(doc,payload,pw,ph,model_origin=(x+1000.,0.)) if include_plan else {}
-    excluded_audit={} if concise else _excluded_scope_sheets(doc,payload,pw,ph)
+    if concise:
+        from ..services.tunnel_exposure_scope import TUNNEL_EXPOSED_CODE
+        exposed = [row for row in payload.get("excluded_assets", []) if row.get("code") == TUNNEL_EXPOSED_CODE]
+        excluded_audit = _excluded_scope_sheets(doc, {**payload, "excluded_assets": exposed}, pw, ph) if exposed else {}
+    else:
+        excluded_audit = _excluded_scope_sheets(doc,payload,pw,ph)
     supplementary_audit=_supplementary_quantity_sheets(doc,payload,pw,ph)
     if "Layout1" in doc.layouts and len(doc.layouts)>2:doc.layouts.delete("Layout1")
     try:doc.layouts.set_active_layout("横断面001");doc.header["$TILEMODE"]=0
@@ -2481,10 +2496,11 @@ def _supplementary_export_tables(payload):
                 for index,pipe in enumerate(section.get("pipes") or [section],1):
                     nominal=pipe.get("nominal_diameter_m",section.get("nominal_diameter_m"))
                     envelope=pipe.get("earthwork_envelope_only",section.get("earthwork_envelope_only"))
+                    wall = pipe.get("wall_thickness", section.get("wall_thickness"))
                     diameters.append([rid,asset.get("asset_id"),asset.get("name"),index,
                         None if nominal is None else float(nominal)*1000,
                         pipe.get("hydraulic_inner_diameter_m",section.get("hydraulic_inner_diameter_m")),
-                        pipe.get("outer_diameter",section.get("outer_diameter")),pipe.get("wall_thickness",section.get("wall_thickness")),
+                        pipe.get("outer_diameter",section.get("outer_diameter")),None if wall is None else float(wall)*1000,
                         pipe.get("diameter_basis",section.get("diameter_basis")),
                         "管壁/内衬材料未计" if envelope else "按明确构造计量",_cell_value(asset.get("quantity_scope_notes",[]))])
     if frames:
@@ -2494,8 +2510,8 @@ def _supplementary_export_tables(payload):
     foundations=_foundation_export_table(payload)
     if foundations:tables.append(foundations)
     if diameters:
-        tables.append(("管道直径依据",["线路","对象编号","名称","第几根管","公称DN","来源水力D(m)",
-            "采用施工占位径m","明确壁厚m","直径采用依据","管材计量范围","范围说明"],diameters))
+        tables.append(("管道直径依据",["线路","对象编号","名称","第几根管","公称DN(mm)","来源水力D(m)",
+            "施工外径m","实际壁厚mm","直径采用依据","管材计量范围","范围说明"],diameters))
     tables.extend(_special_material_export_tables(payload))
     return tables
 

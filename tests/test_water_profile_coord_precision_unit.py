@@ -1007,7 +1007,7 @@ def test_build_nodes_from_table_preserves_unnamed_pressure_pipe_display_loss_wit
 
 
 @isolated_imports
-def test_build_nodes_from_table_preserves_explicit_zero_turn_radius_for_pressure_pipe():
+def test_build_nodes_from_table_defaults_zero_turn_radius_for_pressure_pipe():
     module = _load_panel_module()
     panel = _make_basic_panel(module)
     module.CALCULATOR_AVAILABLE = True
@@ -1053,8 +1053,9 @@ def test_build_nodes_from_table_preserves_explicit_zero_turn_radius_for_pressure
     nodes = module.WaterProfilePanel._build_nodes_from_table(panel)
 
     assert len(nodes) == 2
-    assert nodes[1].turn_radius == 0.0
-    assert getattr(nodes[1], "turn_radius_is_explicit", False) is True
+    assert nodes[1].turn_radius == pytest.approx(3.6)
+    assert getattr(nodes[1], "turn_radius_is_explicit", False) is False
+    assert nodes[1].turn_radius_source == "default_3d"
 
 
 @isolated_imports
@@ -1923,7 +1924,7 @@ def test_recalculate_geometry_impl_ignores_stale_in_out_before_geometry_for_spec
 
 
 @isolated_imports
-def test_apply_pressure_pipe_turn_radius_payload_skips_explicit_zero_rows_without_force_override():
+def test_apply_pressure_pipe_turn_radius_payload_can_replace_default_zero_rows_without_force_override():
     module = _load_panel_module()
     panel = _make_basic_panel(module)
 
@@ -1943,8 +1944,8 @@ def test_apply_pressure_pipe_turn_radius_payload_skips_explicit_zero_rows_withou
         {"组1": {"turn_R": 12.0, "force_override": False}},
     )
 
-    assert result["changed_cells"] == 0
-    assert panel.node_table.item(0, 7).text() == "0"
+    assert result["changed_cells"] == 1
+    assert panel.node_table.item(0, 7).text() == "12.00"
 
 
 @isolated_imports

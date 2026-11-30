@@ -125,7 +125,10 @@ def _range_rows(payload, label, code, *, channel_name=""):
         if route and line in duplicate_names:
             line = f"{line}（{route}）"
         name = skipped_range_building_name(item, inputs)
-        rows.append((route, source, [line, name, start, end, end - start]))
+        row = [line, name, start, end, end-start]
+        if code == AUTOMATIC_TERRAIN_GAP_CODE:
+            row.append(item.get("reason") or label)
+        rows.append((route, source, row))
     rows.sort(key=lambda item: (item[0], item[2][2], item[2][3], item[1]))
     return [row for _route, _source, row in rows]
 
@@ -144,16 +147,18 @@ def _append_range_sheet(workbook, title, rows, audit_prefix):
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
     sheet = workbook.create_sheet(title)
-    sheet.append(HEADERS)
+    headers = (*HEADERS, "原因") if len(rows[0]) > len(HEADERS) else HEADERS
+    sheet.append(headers)
     for row in rows:
         sheet.append(row)
-        for cell in sheet[sheet.max_row][:2]:
-            cell.data_type = "s"
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
     total_row = len(rows) + 2
     formula = f"=SUM(E2:E{total_row - 1})"
     sheet.append(["合计", None, None, None, formula])
     sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = f"A1:E{total_row - 1}"
+    sheet.auto_filter.ref = f"A1:{sheet.cell(1, len(headers)).column_letter}{total_row - 1}"
     sheet.sheet_view.showGridLines = False
     sheet.print_title_rows = "1:1"
     sheet.page_setup.orientation = "landscape"
@@ -163,6 +168,8 @@ def _append_range_sheet(workbook, title, rows, audit_prefix):
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     for column, width in zip("ABCDE", (30, 38, 20, 20, 20)):
         sheet.column_dimensions[column].width = width
+    if len(headers) > 5:
+        sheet.column_dimensions["F"].width = 48
     sheet.row_dimensions[1].height = 28
     for cell in sheet[1]:
         cell.font = Font(name="微软雅黑", size=11, bold=True, color="FFFFFF")
@@ -173,7 +180,7 @@ def _append_range_sheet(workbook, title, rows, audit_prefix):
         for cell in row:
             cell.font = Font(name="微软雅黑", size=11, bold=cell.row == total_row)
             cell.alignment = Alignment(vertical="center", wrap_text=cell.column <= 2)
-            if cell.column >= 3:
+            if 3 <= cell.column <= 5:
                 cell.number_format = "#,##0.000"
             if cell.row == total_row:
                 cell.border = Border(top=Side(style="thin", color="7F9DB9"))
@@ -248,7 +255,9 @@ def _verify_range_sheet(sheet, formulas, title, table):
     for actual, expected in zip(rows, table["rows"]):
         if list(actual[:2]) != expected[:2]:
             raise ValueError(title + "保存回读线路或建筑物改变")
-        for value, target in zip(actual[2:], expected[2:]):
+        if list(actual[5:]) != expected[5:]:
+            raise ValueError(title + "保存回读原因改变")
+        for value, target in zip(actual[2:5], expected[2:5]):
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isclose(value, target, rel_tol=1e-14, abs_tol=1e-10):
                 raise ValueError(title + "保存回读桩号或长度改变")
     actual_total = sheet.cell(table["total_row"], 5).value

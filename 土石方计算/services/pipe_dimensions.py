@@ -13,7 +13,8 @@ from .contracts import ConstructionInputError
 DN_ENVELOPE_BASIS = "nominal_dn_construction_envelope"
 CONSTRUCTION_WALL = "construction_wall_thickness_m"
 MATERIAL_OUTER = "material_outer_diameter_m"
-CONSTRUCTION_DIAMETER_SOURCE = "施工占位：公称直径＋2×施工壁厚"
+CONSTRUCTION_DIAMETER_SOURCE = "施工外径按公称直径加两倍施工壁厚计算"
+FORMULA_DIAMETER_SOURCES = (CONSTRUCTION_DIAMETER_SOURCE, "施工占位：公称直径＋2×施工壁厚")
 _SCOPE_PREFIX = "管道尺寸计量范围："
 
 
@@ -47,7 +48,7 @@ def _construction_outer(nominal, wall):
         raise ConstructionInputError("公称直径须为正的有限数")
     outer = float(nominal) + 2 * thickness
     if not math.isfinite(outer):
-        raise ConstructionInputError("施工占用直径须为有限数")
+        raise ConstructionInputError("施工外径须为有限数")
     return outer
 
 
@@ -196,7 +197,7 @@ def normalize_pipe_dimensions(asset):
                 row["outer_diameter"] = outer
                 row["dn_envelope_diameter_m"] = outer
                 row["diameter_basis"] = DN_ENVELOPE_BASIS
-                sources[path] = "施工占位：采用本工程公称直径DN；未推定真实管壁及产品外径"
+                sources[path] = "施工外径采用本工程公称直径 DN"
             else:
                 row["outer_diameter"] = float(outer)
                 row.pop("dn_envelope_diameter_m", None)
@@ -214,7 +215,7 @@ def normalize_pipe_dimensions(asset):
     notes = [note for note in asset.get("quantity_scope_notes", [])
              if not str(note).startswith((_SCOPE_PREFIX, "仅按已给管外径及"))]
     if any(envelope_rows):
-        notes.append(_SCOPE_PREFIX + "未提供实际管壁厚度的管道按DN或已明确施工外径计算占位、管座及沟槽回填；保留水力D与真实高程基准，管壁及内衬材料数量未计。")
+        notes.append(_SCOPE_PREFIX + "按公称直径或已明确的施工外径计算管外土方、管座及沟槽回填。管壁及内衬材料数量未计。")
     else:
         notes.append(_SCOPE_PREFIX + "采用明确施工外径、管壁及内衬厚度计算管材；原水力D和公称DN分别保留，材料须明确。")
     asset["quantity_scope_notes"] = notes
@@ -237,7 +238,7 @@ def use_nominal_pipe_envelope(asset):
     result dictionaries and original_fields are never traversed or modified.
     """
     if not is_pipe_asset(asset):
-        raise ValueError("按DN施工占位仅适用于管道、倒虹吸及圆管涵")
+        raise ValueError("管道、倒虹吸及圆管涵可按公称直径确定施工外径")
     section = asset.setdefault("section", {})
     rows = [("section", section), *[(f"section.pipes[{i}]", row)
         for i, row in enumerate(section.get("pipes") or [], 1)]]
@@ -264,7 +265,7 @@ def use_nominal_pipe_envelope(asset):
             removed.append({"field": outer_path, "previous": deepcopy(row.pop("outer_diameter")),
                             "source": sources.pop(outer_path, "")})
         row.pop("construction_inner_diameter_m", None)
-    mark_imported_pipe_diameter(asset, source="用户选择按DN施工占位；保留来源管径D(m)")
+    mark_imported_pipe_diameter(asset, source="用户采用公称直径作为施工外径，水力管径取源资料 D(m)")
     removed_paths = {row["field"] for row in removed}
     # Source lists are inspectable audit metadata; discarded assumptions must
     # not continue to claim that an obsolete wall/material is still adopted.

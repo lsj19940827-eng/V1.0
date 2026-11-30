@@ -269,29 +269,22 @@ NAV_STYLE = f"""
     border-radius: 11px;
 }}
 #navTitle {{
-    font-size: 18px;
+    font-size: 14px;
     font-weight: 700;
     color: #0F172A;
-    padding: 4px 10px 0px 10px;
-    qproperty-alignment: AlignHCenter;
+    padding: 0;
 }}
 #navSubtitle {{
-    font-size: 15px;
+    font-size: 12px;
     font-weight: 600;
     color: #3B4A63;
-    padding: 0px 10px 2px 10px;
-    qproperty-alignment: AlignHCenter;
+    padding: 0;
 }}
 #navVersion {{
     font-size: 11px;
     font-weight: 700;
-    color: #0A84FF;
-    background: #ECF4FF;
-    border: 1px solid #D7E7FF;
-    border-radius: 10px;
-    padding: 2px 10px;
-    margin-top: 4px;
-    qproperty-alignment: AlignHCenter;
+    color: #5B6B7F;
+    padding: 0;
 }}
 """
 
@@ -305,6 +298,7 @@ def fluent_info(parent, title, content):
     from qfluentwidgets import MessageBox
     from PySide6.QtWidgets import QTextEdit
     w = MessageBox(title, content, parent)
+    w.setAttribute(Qt.WA_DeleteOnClose)
     w.yesButton.setText("确定")
     w.cancelButton.hide()
     if len(content) > 500 or content.count('\n') > 15:
@@ -441,6 +435,22 @@ def fluent_question(parent, title, content, yes_text="是", no_text="否"):
     w.yesButton.setText(yes_text)
     w.cancelButton.setText(no_text)
     return bool(w.exec())
+
+
+def file_action_prompt(parent, title, content, action_text, cancel_text):
+    """成果文件操作确认框，默认关闭，可按需同步或异步显示。"""
+    from qfluentwidgets import MessageBox
+
+    box = MessageBox(title, content, parent.window())
+    box.setAttribute(Qt.WA_DeleteOnClose)
+    box.contentLabel.setTextFormat(Qt.PlainText)
+    box.setContentCopyable(True)
+    box.yesButton.setText(action_text)
+    box.yesButton.setAutoDefault(False)
+    box.cancelButton.setText(cancel_text)
+    box.cancelButton.setDefault(True)
+    box.cancelButton.setFocus()
+    return box
 
 
 def fluent_select(parent, title, content, items, default_index=0):
