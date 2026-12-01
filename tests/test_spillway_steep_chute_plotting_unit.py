@@ -22,6 +22,7 @@ def _profile_result():
                 "distance_m": 0.0,
                 "bed_elevation_m": 100.0,
                 "water_elevation_m": 101.8,
+                "velocity_ms": 2.9,
                 "aerated_water_elevation_m": 102.0,
                 "sidewall_top_elevation_m": 102.2,
             },
@@ -29,6 +30,7 @@ def _profile_result():
                 "distance_m": 80.0,
                 "bed_elevation_m": 98.4,
                 "water_elevation_m": 99.6,
+                "velocity_ms": 3.8,
                 "aerated_water_elevation_m": 99.8,
                 "sidewall_top_elevation_m": 100.1,
             },
@@ -74,6 +76,9 @@ def test_longitudinal_profile_uses_chinese_labels_and_v2_lines():
     assert ax.get_ylabel() == "高程（米）"
     assert legend_labels == ["渠底线", "水面线", "掺气水面线", "侧墙顶线"]
     assert line_xs[0] == [0.0, 80.0]
+    notes = "\n".join(text.get_text() for text in ax.texts)
+    assert "起点水深 1.800 m" in notes and "末端水深 1.200 m" in notes
+    assert "最大流速 3.800 m/s" in notes
 
 
 def test_longitudinal_profile_keeps_text_inside_narrow_and_normal_canvas():

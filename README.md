@@ -2,7 +2,7 @@
 
 渠系水力计算综合系统是一款 Windows 桌面软件，面向水利渠道工程的断面计算、水面线计算、倒虹吸、有压管道、隧洞、渡槽、暗涵、土石方和成果导出等日常工作。
 
-本仓库主要用于项目代码管理、版本发布和在线更新镜像。普通用户建议通过正式安装包使用软件；开发和维护人员可按本文档在本地运行、测试和发版。
+本仓库主要用于项目代码管理、版本发布和在线更新。普通用户建议通过正式安装包使用软件；开发和维护人员可按本文档在本地运行、测试和发版。
 
 规范原件与OCR文本见[规范资料索引](docs/规范资料/README.md)，本轮有压管道目录、输入校验和工程边界见[规范配套核验报告](docs/有压管道规范配套核验.md)。
 
@@ -18,16 +18,15 @@
 - 表格化批量输入，支持 Excel 导入、示例数据、模板、工程文件保存；结构形式列填写 `充水渠`、`泄水渠`、`陡坡`、`泄槽`、`陡槽`、`泄水渠与陡坡` 时统一按 `泄水渠与陡坡` 专项类型传参，DXF 建筑物名称行保留用户原始填写名。
 - 水面线表、渐变段、连续承压线路、压力管道特性表等联动计算；表3中的充水渠/泄水渠/陡坡连续链由适配层按底坡变化切成固定底坡子段，再逐段调用泄水渠与陡坡专项内核。
 - 断面图、纵断面、DXF、TXT、Excel、Word 等成果导出。
-- 自动更新：完整包使用 GitHub 发布包；补丁包在不超过 100MB 时会额外上传到 Gitee 作为备用下载地址。
+- 自动更新通过 GitHub Gist 获取正式清单，从 GitHub Release 下载完整包或补丁包。
 
 ## 仓库地址
 
 | 用途 | 地址 |
 |------|------|
-| GitHub 主仓库 | <https://github.com/lsj19940827-eng/V1.0> |
-| Gitee 镜像仓库 | <https://gitee.com/pig-farming-pays-off-as-a-dog/canal-update> |
+| GitHub 仓库 | <https://github.com/lsj19940827-eng/V1.0> |
 
-GitHub 和 Gitee 的 `master` 分支保持同步。Gitee 只作为同一正式版本的补丁包备用下载源，不作为测试通道，也不承载完整安装包。
+正式发布使用 GitHub 仓库的 `master` 分支。
 
 ## 本地运行
 
@@ -53,7 +52,7 @@ python -m venv .venv
 更新链路回归：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_updater_versioning_unit.py tests/test_updater_install_flow_unit.py tests/test_update_helper_unit.py tests/test_release_snapshot_unit.py tests/test_release_gitee_unit.py -q --basetemp=.pytest_tmp\gitee-regression
+.\.venv\Scripts\python.exe -m pytest tests/test_updater_versioning_unit.py tests/test_updater_install_flow_unit.py tests/test_update_helper_unit.py tests/test_release_snapshot_unit.py tests/test_release_acceptance_unit.py -q --basetemp=.pytest_tmp\update-regression
 ```
 
 结果导航和断面图回归：
@@ -100,16 +99,14 @@ python -m venv .venv
 
 ```env
 GITHUB_TOKEN=你的 GitHub Token
-GITEE_TOKEN=你的 Gitee 私人令牌
 ```
 
-正式发版会创建 GitHub Release，并上传完整包和补丁包。Gitee 只在补丁包不超过 100MB 时创建同版本 Release 并上传补丁包；完整安装包不上传 Gitee，避免触发 Gitee 单附件大小限制。
+正式发版会创建 GitHub Release，上传完整包和通过验收的补丁包。远端附件通过回读校验后，发版脚本更新正式 Gist。
 
 ## 自动更新规则
 
-- GitHub Gist 仍是正式 `version.json` 的主入口。
-- `download_url`、`patch_url` 等旧字段保持兼容。
-- 新版本客户端会读取 `patch_url_mirrors`；当前完整包不写入 Gitee 镜像地址。
+- GitHub Gist 提供正式 `version.json`。
+- 正式清单中的 `download_url` 和按需提供的 `patch_url` 指向已验收的 GitHub Release 附件，客户端兼容读取历史清单。
 - 下载包必须通过同一个 SHA256 校验；任一来源校验失败都会被丢弃。
 - 补丁下载或安装失败后，会自动回退完整安装包；完整包继续使用 GitHub 地址。
 
@@ -131,7 +128,7 @@ GITEE_TOKEN=你的 Gitee 私人令牌
 
 ## 提交约定
 
-以下内容不应提交到 GitHub 或 Gitee：
+以下文件保留在本地。
 
 - `.env`、本地令牌和账号信息。
 - `logs/`、缓存目录、构建产物和临时测试目录。
@@ -144,7 +141,6 @@ GITEE_TOKEN=你的 Gitee 私人令牌
 
 - 2026-09-05：钢管按用户提供的SL/T 281-2020本地PDF第51页（印刷44页）核对第8.1.1、8.1.2条，接入构造最小壁厚；[全国标准信息公共服务平台](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=D02D254C62E10D3BE05397BE0A0A60C1)用于标准信息核对。复用本项目已有候选、水力计算和结果公式组件，已有方案搜索记录，未重复搜索外部代码。规范PDF和OCR已分别归档钢管类别，PRD V2.13.10记录当前范围。用户随后明确要求先求最小水力内径再补壁厚上取外径，已复核本规范第3.1.3条不提供固定外径系列，100mm步长按用户指定采用；复用现有水力内核和公式渲染组件。
 
-- 2026-05-10：为 GitHub/Gitee 双下载源核对 Gitee 官方 OpenAPI Release 与附件上传接口；未重复搜索 skills.sh 或 GitHub 外部方案。
 - 2026-05-12：泄水渠与陡坡模块按本地 PRD、教材 OCR 和项目既有明渠内核完成第一版与第二版实现；README 已有搜索记录，因此未重复访问 skills.sh 或 GitHub 搜索外部方案。
 - 2026-09-04：PE 管产品规格选型依据引用调研、本地 GB/T 13663.1-2017、GB/T 13663.2-2018 与 GB/T 20203-2017 资料完成；README 已有搜索记录，因此未重复访问 skills.sh 或 GitHub 搜索外部实现。
 - 2026-09-05：按用户指定，将现归档于 `docs/规范资料/Markdown/球墨铸铁管/` 的本地OCR及 `docs/规范资料/PDF/球墨铸铁管/` 对应PDF的 GB/T 13295-2026 表16、表C.1作为球墨铸铁管运行目录真源，开放32档DN与7个C等级的表列组合，删除新选型中的K等级。配套内衬采用GB/T 17457-2019，厚度由中国铸造协会公开标准的对应引述交叉核验；国家标准平台确认配套标准状态。2027-03-01实施日保留说明，但按本项目选择提前采用新版。PCCP仍配套SL 702-2015与GB/T 19685-2017，FRPM仍按GB/T 21238-2016；已有搜索记录，未重复搜索外部代码实现。
@@ -166,4 +162,4 @@ GITEE_TOKEN=你的 Gitee 私人令牌
 
 - 当前版本号：`1.3.11`
 - 当前主分支：`master`
-- 当前更新策略：GitHub 完整包 + GitHub/Gitee 补丁包备用源
+- 更新清单使用 GitHub Gist，完整包和补丁包使用 GitHub Release。

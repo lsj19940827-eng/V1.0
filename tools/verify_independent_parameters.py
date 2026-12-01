@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication
 
 from app_渠系计算前端.earthwork.independent_panel import IndependentEarthworkPanel
 from 土石方计算.services.independent_project import input_hash, terrain_identity
-from tools.verify_independent_earthwork import calculation_code_binding, reader_binary_binding
+from tools.verify_independent_earthwork import calculation_code_binding
 
 
 def file_hash(path):
@@ -71,7 +71,7 @@ def run(output, project):
     if (output/"parameter_acceptance.json").exists():
         raise FileExistsError("此验收报告已存在，请选择新的输出目录保留原证据")
     output.mkdir(parents=True, exist_ok=True)
-    initial_code, initial_reader = code_binding(), reader_binary_binding()
+    initial_code = code_binding()
     source_project_hash = file_hash(project)
     original = json.loads(project.read_text(encoding="utf-8-sig"))
     terrain = Path(original["terrain_path"])
@@ -91,7 +91,7 @@ def run(output, project):
               "scope": "真实山地地形及160m示例线路的参数接线与界面有效性；示例设计参数不代表正式工程设计，不是安装包验收",
               "project": {"path": str(project.resolve()), "sha256": source_project_hash},
               "terrain": {"path": str(terrain.resolve()), "sha256": terrain_hash},
-              "code_sha256": initial_code, "reader_binary_sha256": initial_reader,
+              "code_sha256": initial_code,
               "cases": records, "checks": checks, "screenshots": screenshots}
 
     def check(name, condition, detail=None):
@@ -286,7 +286,6 @@ def run(output, project):
         check("验收期间原工程未改变", file_hash(project) == source_project_hash)
         check("验收期间原地形未改变", file_hash(terrain) == terrain_hash)
         check("绑定源码未在运行期间改变", code_binding() == initial_code)
-        check("绑定读取器字节未在运行期间改变", reader_binary_binding() == initial_reader)
         report["status"] = "PASSED"
     except Exception as exc:
         report["status"] = "FAILED"
@@ -307,7 +306,7 @@ def run(output, project):
             fill = "不适用" if q["backfill_volume"] is None else f"{q['backfill_volume']:.3f}"
             markdown.append(f"| {row['name']} | {q['excavation_volume']:.3f} | {fill} | {row['seconds']} |")
         markdown += ["", f"检查：{sum(item['passed'] for item in checks)}/{len(checks)} 通过。",
-                     "原工程和原地形 SHA256、源码及读取器字节、每次计算输入指纹、后台日志与截图 SHA256 见 parameter_acceptance.json。",
+                     "原工程、原地形、源码、后台日志与截图的 SHA256，以及每次计算输入指纹见 parameter_acceptance.json。",
                      "保存的矩形独立示例工程和后台导出结果均位于本目录，原示例和旧成果保留。"]
         if report.get("error"):
             markdown += ["", f"未完成原因：{report['error']}"]
@@ -322,7 +321,7 @@ def run(output, project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT/"outputs/independent_parameter_fix_20261014")
-    parser.add_argument("--project", type=Path, default=ROOT/"outputs/independent_earthwork_20261014/山地算法验收工程.json")
+    parser.add_argument("--project", type=Path, required=True, help="独立挖填算量工程 JSON")
     args = parser.parse_args()
     report = run(args.output.resolve(), args.project.resolve())
     print(json.dumps({"status": report["status"], "cases": len(report["cases"]),

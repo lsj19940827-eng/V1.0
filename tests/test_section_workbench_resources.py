@@ -33,9 +33,7 @@ def sample_project(tmp_path):
 
 
 def test_section_project_relocates_current_and_historical_actual_file_types(tmp_path,monkeypatch):
-    from 土石方计算.services.workspace import EarthworkWorkspace
     monkeypatch.setenv("LOCALAPPDATA",str(tmp_path/"cache"))
-    monkeypatch.setattr(EarthworkWorkspace,"_check_calculation_snapshot",lambda *_:pytest.fail("new kind must not enter Rhino snapshot validation"))
     data,paths=sample_project(tmp_path)
     before=deepcopy(data)
     old=tmp_path/"old";old.mkdir();project=old/"工程.qxproj"
@@ -63,6 +61,68 @@ def test_section_project_relocates_current_and_historical_actual_file_types(tmp_
     assert data==before
     again=prepare_project_resources({"earthwork_panel":restored},tmp_path/"resaved.qxproj")
     assert again["earthwork_panel"]["project_id"]=="stable-section-project"
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["original-project", "section-workbench-save-as"])
+def test_archived_quantity_and_frozen_snapshot_survive_project_relocation(tmp_path, monkeypatch, nested):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
+    model_path = tmp_path / "archived-model.bin"
+    model_path.write_bytes(b"archived model bytes")
+    snapshot_path = tmp_path / "archived-snapshot.json"
+    snapshot = {"input_hash": "frozen-input", "snapshot_id": "archived-calculation"}
+    snapshot_path.write_text(json.dumps(snapshot), encoding="utf-8")
+    result = {
+        "status": "READY",
+        "method": "archived_solid_calculation",
+        "excavation_volume": 123.456,
+        "input_hash": snapshot["input_hash"],
+        "calculation_snapshot_id": snapshot["snapshot_id"],
+        "calculation_snapshot": snapshot,
+        "calculation_snapshot_path": str(snapshot_path),
+        "calculation_snapshot_sha256": _hash_file(snapshot_path),
+        "calculation_snapshot_verified": True,
+        "model_path": str(model_path),
+        "model_sha256": _hash_file(model_path),
+    }
+    archived = {
+        "schema_version": "1.0",
+        "project_id": "archived-quantity-project",
+        "assets": [],
+        "last_result": result,
+    }
+    payload = archived
+    if nested:
+        original = tmp_path / "original" / "旧工程.qxproj"
+        saved_original = prepare_project_resources({"earthwork_panel": archived}, original)
+        archived = restore_project_resources(saved_original, original)["earthwork_panel"]
+        payload = {
+            "schema_version": "1.0",
+            "kind": "section_workbench",
+            "project_id": "current-section-project",
+            "workbench_inputs": {"networks": [], "pits": []},
+            "legacy_payload": archived,
+        }
+    data = {"version": "2.0", "earthwork_panel": payload}
+    project = tmp_path / "saved" / "工程.qxproj"
+    saved = prepare_project_resources(data, project)
+    project.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    moved = tmp_path / "moved"
+    shutil.copytree(project.parent, moved)
+    model_path.unlink()
+    snapshot_path.unlink()
+
+    reopened = ProjectCodec.read(moved / project.name)
+    reopened_payload = reopened["earthwork_panel"]
+    restored_archive = reopened_payload["legacy_payload"] if nested else reopened_payload
+    restored = restored_archive["last_result"]
+    for key in ("status", "method", "excavation_volume", "calculation_snapshot", "input_hash"):
+        assert restored[key] == result[key]
+    assert _hash_file(restored["model_path"]) == result["model_sha256"]
+    assert _hash_file(restored["calculation_snapshot_path"]) == result["calculation_snapshot_sha256"]
+
+    restored["calculation_snapshot_id"] = "different-snapshot"
+    with pytest.raises(ValueError, match="实际计算快照"):
+        prepare_project_resources(reopened, tmp_path / "invalid.qxproj")
 
 
 def test_corrupt_new_resource_does_not_substitute_previous_cache(tmp_path,monkeypatch):

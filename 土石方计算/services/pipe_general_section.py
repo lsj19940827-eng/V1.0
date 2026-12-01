@@ -62,6 +62,24 @@ def _default_draft(asset, scheme):
     return draft_section_scheme_fields(part, scheme, inherited)[0], inherited
 
 
+def _resolved_pipe_section(asset, schemes):
+    part = deepcopy({key: value for key, value in asset.items() if key != "geometry_sections"})
+    normalize_asset_construction(part)
+    scheme = _binding_scheme(part)
+    if needs_default_section_scheme(part):
+        scheme = default_section_scheme(part, schemes) or {}
+        if scheme:
+            part, _ = _default_draft(part, scheme)
+    return part, scheme
+
+
+def effective_pipe_sections(parts):
+    """Read the same adopted parameters as the section editor without editing project inputs."""
+    parts = list(parts)
+    schemes = load_section_schemes() if any(map(needs_default_section_scheme, parts)) else ()
+    return [_resolved_pipe_section(part, schemes)[0] for part in parts]
+
+
 def general_section_groups(inputs, member_identities):
     """Use the adopted section when present and prepare unbound defaults in memory."""
     members = set(member_identities)
@@ -72,15 +90,9 @@ def general_section_groups(inputs, member_identities):
             key = _part_key(network, asset)
             if key[:2] not in members or key[2] is None or key[3] is None or not _ordinary(asset):
                 continue
-            part = deepcopy({key: value for key, value in asset.items() if key != "geometry_sections"})
-            normalize_asset_construction(part)
-            scheme = _binding_scheme(part)
-            if not scheme and needs_default_section_scheme(part):
-                if schemes is None:
-                    schemes = load_section_schemes()
-                scheme = default_section_scheme(part, schemes) or {}
-                if scheme:
-                    part, _ = _default_draft(part, scheme)
+            if schemes is None and needs_default_section_scheme(asset):
+                schemes = load_section_schemes()
+            part, scheme = _resolved_pipe_section(asset, schemes)
             specification = _specification(part)
             split_height = _get(part, PIPE_BACKFILL_HEIGHT_PATH)
             specification["general_construction"]["backfill_height_m"] = (
@@ -91,6 +103,10 @@ def general_section_groups(inputs, member_identities):
                 value = _get(part, "construction." + field)
                 if value is not None:
                     specification["general_construction"][field] = value
+            if _get(part, "construction.excavation_layer_mode") == "surface_thickness":
+                for field in ("overburden_thickness", "overburden_slope_left", "overburden_slope_right",
+                              "bedrock_slope_left", "bedrock_slope_right"):
+                    specification["general_construction"][field] = _get(part, "construction." + field)
             identity = _digest([scheme.get("scheme_id"), specification])
             group = groups.setdefault(identity, {"id": identity, "scheme": scheme, "asset": part, "spans": []})
             group["spans"].append((key, str(asset.get("asset_id") or key[1]), network.get("station_prefix") or "K"))

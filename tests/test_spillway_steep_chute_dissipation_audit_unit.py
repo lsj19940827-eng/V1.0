@@ -151,10 +151,53 @@ def test_increased_flow_uses_same_physical_length_after_inverse_design():
 def test_layout_hints_do_not_claim_unverified_code_compliance():
     result = core.quick_calculate_spillway_steep_chute(base(axis_bend_angle_deg=5.0, inlet_contraction_angle_deg=10.0))
     checks = {row["item"]: row for row in result["checks"]}
-    for key in ("轴线转折", "进口收缩", "底坡范围"):
+    assert "底坡范围" not in checks
+    for key in ("轴线转折", "进口收缩"):
         assert checks[key]["passed"] is None
         assert checks[key]["result"] != "通过"
     assert result["comparison"][0]["status"] != "通过"
+
+
+def test_large_geometric_slope_is_an_advisory_separate_from_layout_compliance():
+    result = core.quick_calculate_spillway_steep_chute(base(i=0.26))
+    assert "底坡范围" not in {row["item"] for row in result["checks"]}
+    assert any("法向水深" in text for text in result["warnings"])
+    ordinary = core.quick_calculate_spillway_steep_chute(base(i=0.02))
+    assert ordinary["warnings"] == []
+    assert ordinary["summary"]["布置校核状态"] == "通过"
+
+
+def test_disabling_optional_checks_preserves_jump_and_increased_flow_wall():
+    params = base(section_type=None, inlet_head=2.0, inlet_connection_type="八字墙", downstream_tailwater_depth=0.8,
+                  flow_cases=[3.0, 6.0], Q_increased=9.0)
+    active = core.quick_calculate_spillway_steep_chute({**params, "inlet_enabled": True, "basin_enabled": True})
+    inactive = core.quick_calculate_spillway_steep_chute({
+        **params, "inlet_enabled": False, "basin_enabled": False, "pool_depth_factor": "过期值",
+    })
+    assert active["hydraulic"]["section_type"] == "rectangular"
+    assert active["inlet_weir"]["passed"] is True
+    assert active["hydraulic_jump"]["design_available"]
+    assert active["multi_flow_control"]["control_case"] is not None
+    assert inactive["inlet_weir"]["capacity_ratio"] is None
+    assert inactive["hydraulic_jump"]["status"] == "theoretical_jump"
+    assert inactive["hydraulic_jump"]["tailwater_depth_m"] is None
+    assert inactive["multi_flow_control"]["cases"] == []
+    assert inactive["hydraulic_jump"]["conjugate_depth_m"] == active["hydraulic_jump"]["conjugate_depth_m"]
+    assert inactive["profile_points"] == active["profile_points"]
+    assert inactive["aeration_and_sidewall"]["control_flow_m3s"] == 9.0
+    assert not {"消力池计算状态", "池深系数", "入口过流能力比"} & inactive["summary"].keys()
+    assert not any("消力池" in text or "尾水" in text for text in inactive["risks"])
+
+
+def test_layout_status_reflects_enabled_checks_and_available_profile():
+    insufficient = core.quick_calculate_spillway_steep_chute(base(
+        inlet_enabled=True, inlet_connection_type="扭曲面连接", inlet_weir_width=1, inlet_head=0.1,
+    ))
+    assert insufficient["inlet_weir"]["passed"] is False
+    assert insufficient["summary"]["布置校核状态"] == "需复核"
+    missing = core.quick_calculate_spillway_steep_chute(base(i=0.00001))
+    assert missing["profile"]["available"] is False
+    assert missing["summary"]["布置校核状态"] == "待核"
 
 
 @pytest.mark.parametrize("key", ["jump_alpha", "pool_depth_factor"])

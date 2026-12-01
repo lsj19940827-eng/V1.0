@@ -32,6 +32,7 @@ from 土石方计算.services.workbench_scope import (
 
 from .choice_display import ChoiceDisplay
 from .pipe_profile_mapping import profile_key
+from .pipe_section_form import excavation_slope_text, paired_values
 from .readiness_widgets import PreparationActions, ScopeSummary, STATUS_COLORS, STATUS_ROLE, StatusPillDelegate
 from .trenchless_section import TrenchlessSectionCard
 from .theme import set_role
@@ -924,8 +925,6 @@ class SectionPreparationMixin:
         tree = self.parameter_overview
         tree.clear()
         assets = {(route_identity(owner), str(asset.get("asset_id"))): asset for owner, asset in self._all_assets()}
-        def sides(construction, prefix):
-            return " / ".join(str(construction.get(prefix + side, "—")) for side in ("_left", "_right"))
         has_channels = any(a.get("section_type") in {
             "trapezoidal_channel", "rectangular_channel", "u_channel", "compound_trapezoidal_channel"}
             for a in assets.values())
@@ -943,7 +942,7 @@ class SectionPreparationMixin:
             reasons = dict(entry.schedule_reasons)
             for part in row.parts or (None,):
                 key = row.route_id, part.asset_id if part else row.asset_id
-                construction = (assets.get(key) or {}).get("construction") or {}
+                asset = assets.get(key) or {}
                 span = part.span if part else row.span
                 if (part.status if part else row.status) == "excluded":
                     status = "不计"
@@ -959,7 +958,7 @@ class SectionPreparationMixin:
                 if row.transition_state and row.transition_state != status:
                     status = f"{row.transition_state} · {status}"
                 item = QTreeWidgetItem(tree, [f"{row.route_name} / {row.name}" if show_route else row.name, row.structure,
-                    span, sides(construction, "working_space"), sides(construction, "excavation_slope"), status])
+                    span, paired_values(asset.get("construction") or {}, "working_space"), excavation_slope_text(asset), status])
                 item.setToolTip(0, f"{row.route_name} / {row.name} · {span}")
                 item.setToolTip(5, reasons.get(span, status))
                 item.setData(0, Qt.UserRole, key)
@@ -985,7 +984,8 @@ class SectionPreparationMixin:
         if tabs.currentWidget() is self.pipe_overview:
             table = self.pipe_overview.table
             rows = sum(not table.isRowHidden(i) for i in range(table.rowCount()))
-            height = rows * table.verticalHeader().defaultSectionSize() + table.horizontalHeader().sizeHint().height() + 88
+            extra = 88 if not self.pipe_overview.batch_bar.isHidden() else 44
+            height = rows * table.verticalHeader().defaultSectionSize() + table.horizontalHeader().sizeHint().height() + extra
         else:
             tree = self.parameter_overview
             rows = sum(not tree.topLevelItem(i).isHidden() for i in range(tree.topLevelItemCount()))
@@ -1059,9 +1059,11 @@ class SectionPreparationMixin:
         collapsed = {item.data(0, Qt.UserRole + 1)
                      for row in range(tree.topLevelItemCount())
                      if not (item := tree.topLevelItem(row)).isExpanded()}
-        expanded_parts = {key for key, item in self._preparation_items.items() if item.childCount() and item.isExpanded()}
-        expanded_pipes = {scope for scope, item in self._preparation_pipe_special_items.items()
-                          if item.data(0, _PIPE_OBJECT_ROLE) and item.isExpanded()}
+        collapsed_parts = {item.data(0, Qt.UserRole)
+                           for item in self._preparation_items.values()
+                           if item.childCount() and not item.isExpanded()}
+        collapsed_pipes = {scope for scope, item in self._preparation_pipe_special_items.items()
+                           if item.data(0, _PIPE_OBJECT_ROLE) and not item.isExpanded()}
         tree.clear()
         self._preparation_items = {}
         self._preparation_pipe_special_items = {}
@@ -1099,6 +1101,7 @@ class SectionPreparationMixin:
                 pipe_for[row.route_id, row.asset_id] = matches[0]
                 grouped[matches[0]].append(row)
         pipe_nodes = {}
+        part_nodes = {}
         open_cut_numbers = {}
         pipe_name_counts = Counter((scope, row.name) for scope, members in grouped.items() for row in members)
         for row in snapshot.rows:
@@ -1131,7 +1134,6 @@ class SectionPreparationMixin:
                     node.setData(0, _BADGE_ROLE, self._short_source_badge(summary))
                     node.setToolTip(0, f"{name} · {span}\n{sources}")
                     node.setData(0, _PIPE_OBJECT_ROLE, scope)
-                    node.setExpanded(scope in expanded_pipes)
                 parent = pipe_nodes[scope]
                 if not row.is_bore:
                     open_cut_numbers[scope] = open_cut_numbers.get(scope, 0) + 1
@@ -1160,10 +1162,16 @@ class SectionPreparationMixin:
                     self._preparation_items[part_key] = child
                 else:
                     self._preparation_items.setdefault(part_key, item)
-            item.setExpanded(key in expanded_parts)
+            if item.childCount():
+                part_nodes[key] = item
         for key, parent in parents.items():
             parent.setExpanded(key not in collapsed)
         self._sync_workbench_navigation()
+        # Restoring the selection can expand its ancestors.
+        for scope, node in pipe_nodes.items():
+            node.setExpanded(scope not in collapsed_pipes)
+        for key, item in part_nodes.items():
+            item.setExpanded(key not in collapsed_parts)
         tree.verticalScrollBar().setValue(scroll)
 
     @staticmethod

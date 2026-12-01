@@ -19,10 +19,6 @@ METHOD = "exact_tin_actual_midpoint_section_integration"
 VOLUMES = ("excavation_volume", "backfill_volume", "embankment_volume", "total_fill_volume")
 MATERIAL_VOLUMES = ("concrete_volume", "bedding_volume")
 ROLE_NAMES = {"excavation": "天然开挖", "backfill": "结构周边回填", "embankment": "新增填筑"}
-COLORS = {"ground": (100, 100, 100, 255), "permanent": (40, 40, 40, 255),
-          "excavation": (210, 55, 45, 255), "backfill": (215, 160, 25, 255),
-          "embankment": (45, 115, 205, 255), "construction": (40, 155, 150, 255),
-          "route": (145, 65, 170, 255)}
 
 
 def sha(path):
@@ -226,15 +222,6 @@ def _clip_ground(points, left, right):
     return [("ground",np.asarray(part.coords,dtype=float),False) for part in values if part.geom_type=="LineString" and len(part.coords)>1]
 
 
-def _world(section, points):
-    tangent=section.get("tangent")
-    if isinstance(tangent,(int,float)):tx,ty=math.cos(tangent),math.sin(tangent)
-    elif tangent is not None:tx,ty=map(float,tangent)
-    else:tx,ty=math.cos(section["tangent_angle"]),math.sin(section["tangent_angle"])
-    xy=section["center_xy"]
-    return np.column_stack((xy[0]+points[:,0]*ty,xy[1]-points[:,0]*tx,points[:,1]))
-
-
 class DrawingExportError(ValueError):
     """A drawing could not be generated or verified from a valid quantity snapshot."""
 
@@ -299,57 +286,6 @@ def _legacy_dxf(payload,path):
             "complete_section_count":len(payload.get("sections",[])),"sections":records,"saved_view_bounds":bounds,"saved_no_overlap":True}
 
 
-def _model(payload,path):
-    import rhino3dm as rhino
-    from tools.terrain_mesh_reader.reader import read_mesh
-    source=Path(payload["terrain"]["path"])
-    if source.suffix.lower()!=".3dm":raise ValueError("地形与断面展示3DM需要原地形3DM文件")
-    document=rhino.File3dm.Read(str(source))
-    if document is None:raise ValueError("无法读取原地形3DM")
-    original_ids={str(obj.Attributes.Id) for obj in document.Objects}
-    original_mesh_count=sum(isinstance(obj.Geometry,rhino.Mesh) for obj in document.Objects)
-    layers={}
-    for key,color in COLORS.items():
-        layer=rhino.Layer();layer.Name="断面法 · "+({**ROLE_NAMES,"ground":"原地形断面","permanent":"设计外包","construction":"施工轮廓","route":"设计路线"}[key]);layer.Color=color
-        layers[key]=document.Layers.Add(layer)
-    expected=[];selected=_display_sections(payload)
-    def add(points,layer,name):
-        points=np.asarray(points,dtype=np.float64)
-        if len(points)>1:points=points[np.r_[True,np.any(points[1:]!=points[:-1],axis=1)]]
-        if len(points)<2:return
-        attributes=rhino.ObjectAttributes();attributes.LayerIndex=layers[layer];attributes.Name=name
-        attributes.SetUserString("qx_section_method",METHOD);attributes.SetUserString("qx_section_role",layer)
-        identity=document.Objects.AddPolyline([rhino.Point3d(*point) for point in points],attributes)
-        expected.append((identity,points))
-    route=[]
-    for section in selected:
-        for layer,points,_ in _drawing_paths(section):add(_world(section,points),layer,f"{section['section_id']} S={section['station']:.3f}")
-        route.append([*section["center_xy"],section["design_elevation"]])
-    add(route,"route","设计路线（采样展示）")
-    document.Strings["qx_quantity_method"]=METHOD
-    document.Strings["qx_integration_method"]=payload.get("integration_method",METHOD)
-    from .workbench_drawings import section_sampling_note
-    document.Strings["qx_sampling_note"]=section_sampling_note(payload)
-    document.Strings["qx_input_hash"]=payload["input_hash"]
-    document.Strings["qx_model_purpose"]="原地形与设计、施工、挖填断面曲线展示；数量取自二维面积沿路线积分"
-    if not document.Write(str(path),8):raise ValueError("断面展示3DM保存失败")
-    saved=rhino.File3dm.Read(str(path))
-    if saved is None or not original_ids.issubset({str(obj.Attributes.Id) for obj in saved.Objects}):raise ValueError("展示模型原对象身份改变")
-    for identity,points in expected:
-        obj=saved.Objects.FindId(identity)
-        polyline=None if obj is None else obj.Geometry.TryGetPolyline()
-        actual=None if polyline is None else np.asarray([[p.X,p.Y,p.Z] for p in polyline],dtype=np.float64)
-        if actual is None or not np.array_equal(actual,points):raise ValueError("展示断面曲线保存后坐标改变")
-    for index in range(original_mesh_count):
-        before,before_faces,_=read_mesh(source,mesh_index=index)
-        after,after_faces,_=read_mesh(path,mesh_index=index)
-        if not np.array_equal(before,after) or not np.array_equal(before_faces,after_faces):raise ValueError("展示模型改变了原地形坐标或三角面")
-    return {"saved_reopened":True,"model_purpose":"terrain_and_section_curves_only","quantity_requires_closed_solids":False,
-            "display_interval_m":25.,"display_section_count":len(selected),"complete_section_count":len(payload.get("sections",[])),
-            "added_curve_count":len(expected),"saved_curve_xyz_exact":True,"full_original_terrain_exact":True,
-            "original_object_ids_preserved":True,"original_mesh_count":original_mesh_count}
-
-
 def export_section_result(payload,path,calculation=None,*,table=None,drawing_options=None,cancelled=None,channel_name="",write_audit=True):
     def check_cancelled():
         if cancelled and cancelled():raise InterruptedError("成果导出已取消")
@@ -408,7 +344,6 @@ def export_section_result(payload,path,calculation=None,*,table=None,drawing_opt
         elif path.suffix.lower()==".xlsx":
             from .concise_quantities import save_concise_xlsx
             metadata=save_concise_xlsx(payload,staged,channel_name=channel_name)
-        elif path.suffix.lower()==".3dm":metadata=_model(payload,staged)
         else:raise ValueError("断面法成果请选择JSON、CSV、Excel或DXF")
         if payload.get("defined_scope") and path.suffix.lower() in {".dxf", ".xlsx"}:
             if metadata.get("concise") or (drawing_options or {}).get("envelopes_only") or (drawing_options or {}).get("opening_only"):

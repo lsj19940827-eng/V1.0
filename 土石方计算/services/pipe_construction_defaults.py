@@ -22,6 +22,22 @@ DEFAULT_MANUAL_BACKFILL_HEIGHT_M = .5
 PIPE_BACKFILL_HEIGHT_PATH = "construction.backfill_partition.above_crown_height_m"
 
 
+def excavation_slope_mode(asset, side):
+    construction = asset.get("construction") or {}
+    if construction.get("excavation_layer_mode") == "surface_thickness":
+        return "分层放坡"
+    if construction.get("excavation_stages_" + side) is not None:
+        return "分级放坡"
+    return ""
+
+
+def sand_angle_controls_geometry(seat):
+    """The angle can determine the seat height, its width, or both."""
+    return seat.get("height") is None or seat.get("bottom_width_mode") in {
+        "trench_bottom", "support_chord", "support_chord_plus_sides",
+    }
+
+
 def _positive(value):
     try:
         return not isinstance(value, bool) and math.isfinite(float(value)) and float(value) > 0.
@@ -61,6 +77,12 @@ def pipe_outer_diameter(asset):
     section = asset.get("section") or {}
     pipes = section.get("pipes") or [section]
     values = [pipe.get("outer_diameter", section.get("outer_diameter")) for pipe in pipes]
+    if any(value is None for value in values) and _pipe_asset(asset):
+        from .section_geometry import pipe_specs
+        try:
+            values = [pipe["outer_diameter"] for pipe in pipe_specs(section)]
+        except ValueError:
+            return None
     if not values or not all(_positive(value) for value in values):
         return None
     return max(float(value) for value in values)

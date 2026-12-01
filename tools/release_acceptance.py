@@ -25,7 +25,7 @@ REGRESSION_FILES = (
     "test_build_patch_floor_unit.py", "test_updater_install_flow_unit.py",
     "test_update_helper_unit.py", "test_updater_versioning_unit.py",
     "test_update_dialog_install_guard_unit.py", "test_release_snapshot_unit.py",
-    "test_release_gitee_unit.py", "test_release_acceptance_unit.py",
+    "test_release_acceptance_unit.py",
     "test_release_gui_unit.py", "test_backfill_patch_release_unit.py",
     "test_update_acceptance_native_unit.py", "test_repair_runtime_patch_unit.py",
 )

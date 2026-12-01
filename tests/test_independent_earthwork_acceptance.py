@@ -1,7 +1,5 @@
 """Independent acceptance references: clipping, exact integral, and missing coverage."""
 import math
-import struct
-import subprocess
 
 import numpy as np
 import pytest
@@ -10,7 +8,7 @@ from tools.verify_independent_earthwork import (
     reference_tin_plane, reference_line_pieces, reference_line_value, verify_profile,
 )
 from 土石方计算.models.terrain import TINModel
-from tools.terrain_mesh_reader.reader import decode_mesh_binary, read_mesh, HELPER
+from 土石方计算.io.independent_terrain import load_terrain
 
 
 def ridge_tin(origin=(0., 0.)):
@@ -58,38 +56,25 @@ def test_production_exact_profile_matches_independent_ridge_reference():
     assert report["ground_relief_m"] == pytest.approx(10)
 
 
-def test_mesh_transport_preserves_double_precision_and_original_face_indices(tmp_path):
+def test_npz_terrain_preserves_double_precision_and_original_face_indices(tmp_path):
     xyz = np.array([[624500.0000123456, 3481500.00004321, 410.123456789],
                     [624501.0000123456, 3481500.00004321, 411.123456789],
                     [624500.0000123456, 3481501.00004321, 409.123456789]])
-    faces = np.array([[2, 0, 1]], dtype="<i4")
-    path = tmp_path / "mesh.bin"
-    path.write_bytes(b"QXTIN01\0" + struct.pack("<ii", 3, 1)
-                     + xyz.astype("<f8").tobytes() + faces.tobytes())
-    actual, triangles = decode_mesh_binary(path)
-    assert np.array_equal(actual, xyz)
-    assert np.array_equal(triangles, faces)
-    assert actual.dtype == np.float64
-    assert triangles.dtype == np.int64
-    assert not np.array_equal(xyz, xyz.astype(np.float32).astype(np.float64))
+    faces = np.array([[2, 0, 1]], dtype=np.int32)
+    path = tmp_path / "mesh.npz"
+    np.savez(path, points=xyz, triangles=faces)
+
+    terrain = load_terrain(path)
+
+    assert np.array_equal(terrain.points, xyz)
+    assert np.array_equal(terrain.triangles, faces)
+    assert terrain.points.dtype == np.float64
+    assert terrain.triangles.dtype == np.int64
 
 
-def test_mesh_transport_rejects_truncated_faces(tmp_path):
-    path = tmp_path / "broken.bin"
-    path.write_bytes(b"QXTIN01\0" + struct.pack("<ii", 3, 1) + b"\0" * (3 * 24 + 8))
-    with pytest.raises(ValueError, match="byte length"):
-        decode_mesh_binary(path)
+def test_npz_terrain_rejects_truncated_faces(tmp_path):
+    path = tmp_path / "broken.npz"
+    np.savez(path, points=np.eye(3), triangles=np.array([[0, 1]]))
 
-
-@pytest.mark.skipif(not HELPER.is_file(), reason="Standalone Windows reader is not built on this host")
-def test_standalone_3dm_reader_preserves_survey_double_coordinates_and_face_order(tmp_path):
-    source = tmp_path / "exact-double.3dm"
-    subprocess.run([str(HELPER), "--write-precision-control", str(source)], check=True)
-    points, faces, metadata = read_mesh(source)
-    assert np.array_equal(points, np.array([
-        [624500.0000123456, 3481500.00004321, 410.123456789],
-        [624501.0000123456, 3481500.00004321, 411.123456789],
-        [624500.0000123456, 3481501.00004321, 409.123456789]]))
-    assert np.array_equal(faces, [[2, 0, 1]])
-    assert metadata["double_precision_vertices"]
-    assert metadata["requires_rhino_installation"] is False
+    with pytest.raises(ValueError, match="三顶点整数索引"):
+        load_terrain(path)

@@ -70,8 +70,8 @@ def test_water_profile_energy_alpha_participates_in_specific_energy_and_profile(
     assert legacy_result["profile"]["end_depth_m"] != pytest_approx(default_result["profile"]["end_depth_m"])
 
 
-def test_legacy_alpha_profile_migration_adds_risk_tip():
-    """旧项目缺少水面线动能修正系数时，应按 1.1 迁移并提示结果可能变化。"""
+def test_legacy_alpha_profile_migration_uses_default_without_a_hydraulic_warning():
+    """旧工程使用迁移后的 α 值，风险项只记录本次工况的异常。"""
     core = _core_module()
 
     result = core.quick_calculate_spillway_steep_chute(
@@ -88,7 +88,8 @@ def test_legacy_alpha_profile_migration_adds_risk_tip():
     )
 
     assert result["input_params"]["alpha_profile"] == pytest_approx(1.1)
-    assert any("启用水面线动能修正系数 alpha_e=1.1" in risk for risk in result["risks"])
+    assert result["risks"] == []
+    assert result["summary"]["布置校核状态"] == "通过"
 
 
 def test_quick_calculate_returns_trapezoid_section_metrics_and_weir_capacity():

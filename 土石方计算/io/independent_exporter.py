@@ -32,11 +32,8 @@ def export_result(payload, path):
         _export_table(payload, path)
     elif suffix == ".dxf":
         _export_dxf(payload, path)
-    elif suffix == ".3dm":
-        from .independent_model_exporter import export_review_model
-        return export_review_model(payload, path)
     else:
-        raise ValueError("请选择 XLSX、CSV、DXF、3DM 或完整计算记录 JSON")
+        raise ValueError("请选择 XLSX、CSV、DXF 或完整计算记录 JSON")
     return str(path.resolve())
 
 

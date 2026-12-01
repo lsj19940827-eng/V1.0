@@ -8,15 +8,14 @@
 - 正式 XLSX 统一调用 `io/concise_quantities.py`；`io/unsupported_range_tables.py` 在同一工程量表中追加“悬空区段”，列出线路、建筑物、起桩、终桩、长度及长度合计。
 - 新结果使用 `workbench_engineering_sections_4.12_automatic_unsupported_ranges` 计算契约，自动范围与保存清单一致性随结果核验；历史结果保留原数量和原契约。
 
-## 2026-10-11 Rhino 8 挖填联动的 P0 计算基础
+## 土石方计算基础
 
-- 本轮仅修正和重构 `土石方计算` 的计算基础及其现有公开入口；Rhino 插件、通信服务、三类自动施工模板与新工作区尚未实现，不能把纯 Python 测试视为原生 Rhino 验收。
 - 地形插值必须使用 `TINModel.triangles` 的已有拓扑；显式 `startinpy` 后端被拒绝，有约束边时不能因缺少 Triangle 而降级为普通三角网。
 - 约束建网修正去重点序及返回边索引，缓存身份覆盖点/边/参数/后端并恢复约束边；无依据的新顶点高程明确拒绝。断面偏距遵循沿线路左负右正，正交取点不因舍入越过地形边界。
 - 新施工集合算子显式接收原状土、开挖包络、最终目标土体、永久外包和另计占位，输出真实二维区域与面积。旧梯形接口只保留明确支持的纯挖原型，完整渠堤、暗涵和管沟改由后续施工模板供给几何。
-- 双 TIN 体积差按共同有效域叠合并分离挖填；这是地形差计算，不是埋管施工三维量算。正式目标为同一闭合实体提供 Rhino 展示和工程量，断面另作复核。
+- 双 TIN 体积差按共同有效域叠合并分离挖填。正式挖填工程量按施工断面分别计量并积分。
 - `VolumeResult` 保存中点来源与独立复核标志；`EarthworkProject.compute_volumes` 的 TIN 请求必须提供设计地形，支持显式传入实际中点断面。配置变更及计算失败不保留可误用的旧方量。
-- 产品范围、两端权责、本机会话、模型提交确认、施工规则、弃用项和 P0—P5 任务以 [联动 PRD](docs/PRD_地形建模与土石方计算.md) 为准；本轮证据见 [P0 核验记录](docs/diagnostics/Rhino8挖填联动_P0核验_20261011.md)。
+- 工作台流程、施工规则和验收要求见 [断面法土石方工作台 PRD](docs/PRD_断面法土石方工作台.md)。
 
 ## 2026-10-11 架构优化后的数据与任务边界
 
@@ -112,16 +111,16 @@
 - `倒虹吸水力计算系统/siphon_models.py`：倒虹吸数据模型真源，负责结构段、平面特征点、纵断面节点、历史空间事件和计算结果字段；当前新增了 `source_ip_index / source_long_node_index / ignored_manual_overrides / LongitudinalNode.node_uid`，用来追踪手工局部系数与平面/纵断面原始转弯的对应关系，并保证纵断面节点表重建时手工值不会因行号变化而丢失；旧项目在唯一可恢复时也会先补回这些来源索引。现在 `PlanFeaturePoint` 与 `StructureSegment` 也把 `arc_geometry` 作为圆弧几何真源持久化。
 - `倒虹吸水力计算系统/siphon_hydraulics.py`：倒虹吸水力计算核心，负责“先算自动值、再决定最终采用值”的局部损失链路；当前水损不再把平面和纵断面合并成 3D 空间弯道，而是平面转弯、纵断面竖向转弯分别计损后相加；有纵断面时沿程长度优先取纵断面实长，否则取平面总长；`global_params.xi_inlet / xi_outlet` 只用于进口、出口渐变段公式，结构段表中的进水口/出水口系数并入 `ΔZ2` 的局部损失，`L.1.6` 总落差固定按减号执行；旧项目如果无法唯一恢复来源，则直接退回自动值并把原因写入 `ignored_manual_overrides`。
 - `app_渠系计算前端/water_profile/formula_dialog.py`：表头说明和双击公式弹窗，负责把计算详情解释给用户看；沿程详情统一展示 `L_eff=max(0, MC里程差-渐变段长度)`，半弧长只作核查、不再扣减，弯道列明确展示为附加损失；第38列详情弹窗底部支持直接保存人工采用值或恢复自动计算，其中锁定逐行承压行会额外按“本行采用值”口径写回正式承压损失。
-- `repo_config.py`：仓库与更新源集中配置，负责维护 GitHub 源仓库、正式 Gist、Gitee 镜像仓库、Gitee API 地址和下载代理列表；令牌只从本地 `.env` 或环境变量读取。
+- `repo_config.py`：仓库与更新源集中配置，维护 GitHub 源仓库、正式 Gist 和 GitHub 附件下载代理配置，令牌从本地 `.env` 或环境变量读取。
 - `update_artifact_rules.py`：更新产物边界规则，负责统一定义哪些路径属于运行时自动保存/用户数据，以及成功安装后哪些文件必须保留。
-- `updater.py`：自动更新核心，负责版本比较、补丁/全量包选择、GitHub/Gitee 候选下载地址切换、下载包 checksum、安装会话、旧 `_update_sessions` 残留清理、安装前校验、补丁适用性校验、补丁落地后的 `target_files` 验收、备份失败回收和回滚状态归类。
+- `updater.py`：自动更新核心，负责版本比较、补丁/全量包选择、GitHub 附件的下载、续传与重试、下载包 checksum、安装会话、旧 `_update_sessions` 残留清理、安装前校验、补丁适用性校验、补丁落地后的 `target_files` 验收、备份失败回收和回滚状态归类。
 - `update_helper.py`：独立安装窗口，负责展示安装阶段、`validate/apply` 细分状态、补丁校验进度、旧残留清理失败提示、回滚结果文案和日志入口。
-- `app_渠系计算前端/update_dialog.py`：更新入口对话框，负责选择补丁或全量包、把候选下载地址列表和 checksum 交给下载线程、安装前仅做轻量包校验，以及在补丁下载失败时自动切回支持镜像兜底的全量包。
+- `app_渠系计算前端/update_dialog.py`：更新入口对话框，负责选择补丁或全量包、把候选下载地址列表和 checksum 交给下载线程、安装前仅做轻量包校验，以及在补丁下载失败时自动切回全量包。
 - `tools/patch_policy.py`：补丁发布安全策略，负责统一判断补丁大小、删除文件数量和总覆盖量是否超过线上发布阈值。
 - `tools/build.py`：构建脚本，负责按分组校验关键依赖、隔离 Codex 自带 PDF/图片运行时的原生 DLL 搜索路径、注入最早期 WMI 防卡运行钩子、单独拦截 Word 导出依赖缺失、显式收集 `latex2mathml` 等运行时数据文件和完整 `推求水面线` 子模块、生成 manifest、剔除运行时自动保存文件、构建通用补丁包，并按补丁覆盖范围和补丁包大小决定是否发布补丁。
 - `tools/gen_app_icon.py`：应用图标生成脚本，负责从 `app_渠系计算前端/resources/logo.png` 生成仅含蓝色新 Logo 本体的根目录 `icon.ico` 和共享 `resources/logo.ico` 多尺寸 ICO。
 - `tools/document_to_markdown.py`：文档转 Markdown 工具，负责读取 Word、PDF、Excel 文档并输出 Markdown，依赖 `python-docx / docx2txt / pdfplumber / pandas`。
-- `tools/release_snapshot.py`：正式发版快照工具，负责把 `tag / full zip / patch zip / manifest / version.json` 固化到 `.release-snapshots/`，并记录 GitHub 主地址和 Gitee 镜像地址，作为后续回补 patch 的唯一基线。
+- `tools/release_snapshot.py`：正式发版快照工具，负责把 `tag / full zip / patch zip / manifest / version.json` 固化到 `.release-snapshots/`，作为后续回补补丁的唯一基线。
 - `tools/backfill_patch_release.py`：正式补丁回补脚本，负责基于已发布快照重新生成 patch、补挂 Release 资产并补齐 Gist patch 字段。
 - `tools/disable_patch_release.py`：线上补丁熔断脚本，负责只移除 Gist version.json 里的 patch 字段，保留全量包更新链路不动。
 - `推求水面线/core/calculator.py`：整表计算总调度，串起预处理、内部 `ip_number` 与显示 `display_ip_number` 分配、渐变段、水力计算、累计损失和高程递推；当表内已存在渐变段/连接段时，会改走“真实节点重算 + 辅助行保位”的安全几何刷新路径。当前也负责在静默重算里优先展开 `pressure_pipe_window_override`，把逐行承压覆盖结果正式落回总损失、累计损失和水位递推。这里新增了“特殊节点非零转角保护”共享逻辑：只对真实特殊节点里已有非零转角的 `进/出` 行，在几何重算前临时按普通节点参与计算，算完再恢复正式 `in_out`；`calculate_all()` 与表3静默刷新共用这一口径，渐变段和自动插入连接段仍保持 `0`。`充水渠 / 泄水渠 / 陡坡 / 泄槽 / 陡槽 / 泄水渠与陡坡` 会被归一为专项类型，预处理后交由 `spillway_steep_chute_adapter.py` 连续链调度。
@@ -196,7 +195,7 @@
 - `bootstrap.py` 在创建主窗口前会先调用 `webengine_diagnostics.py` 做标准预检；预检子进程用临时文件承接输出，避免 Chromium 子进程继承 PIPE 后拖住启动。父进程只检查 WebEngine 模块是否存在，不在兼容参数确定前导入它；如果明确检测到 Windows IPC 拒绝访问，会自动切换到 WebEngine 单进程兼容模式，其他预检故障仍显示诊断并阻止启动。创建 `QApplication` 后会统一设置由蓝色新 Logo 本体生成的多尺寸 `icon.ico` 和 Windows 应用标识，并清理启动期临时窗口可能遗留的退出事件；应用只在主窗口关闭事件确认后显式退出。
 - `app.py` 启动时只创建首屏“明渠设计”面板，其余模块在 `QStackedWidget` 中保留稳定占位，首次点击或项目恢复需要时再由 `PanelRegistry` 创建并替换占位。旧的 `window.xxx_panel` 属性访问和 `ProjectManager` 按需取面板的契约保持不变。
 - `tools/build.py` 会先按分组校验关键依赖，并复用与 PyInstaller 相同的项目搜索路径；启动主程序和更新助手的 PyInstaller 子进程前，会从 `PATH` 中排除 `codex-primary-runtime/dependencies/native`，防止开发工具附带的 Poppler ICU、libheif UCRT 等 DLL 覆盖目标电脑的 Windows 运行库。`tools/pyinstaller_runtime_wmi_guard.py` 作为自定义运行钩子排在 PyInstaller 标准钩子之前，确保 Python `platform` 不会在项目入口和 Qt 加载前触发 WMI 卡死。水面线模块按完整包 `推求水面线` 收集并显式预检关键子模块，避免冻结环境中的顶层 `core` 同名包抢占。Word 导出依赖缺失时会先直接中止打包，再根据 `UNIVERSAL_PATCH_MIN_VERSION` 选出可覆盖的旧版 manifest 生成通用补丁。补丁是否发布统一走 `tools/patch_policy.py`，删除文件过多、“新增/修改 + 删除”总量过大或补丁接近完整包时，只保留全量包。
-- `tools/release.py` 会读取 `patch-info.json` 决定是否把补丁链接写进正式 `version.json`，并再次执行补丁安全策略；正式发版会把完整包和补丁包上传到 GitHub Release。Gitee 只接收不超过 100MB 的安全补丁包，成功后只把 Gitee 补丁附件地址写入 `patch_url_mirrors`；完整包不上传 Gitee，也不写入 Gitee 全量镜像地址。没有 `patch-info.json`、补丁不满足策略或补丁超过 100MB 时，Gitee 镜像会被跳过，用户端仍可用 GitHub 完整包更新。
+- `tools/release.py` 读取 `patch-info.json` 并执行补丁安全策略。正式发版将完整包与符合策略的补丁包上传到 GitHub Release，附件回读验收通过后将下载地址写入正式 Gist 的 `version.json`。没有符合策略的补丁包时，客户端使用完整包更新。
 - `tools/backfill_patch_release.py` 不改 `tools/build.py` 的默认补丁门槛；它只面向已发正式版的补救场景，会读取 `.release-snapshots/` 中从 `--min-version` 到目标版本前的全部正式快照 manifest 重新生成 patch，并在补丁通过 `tools/patch_policy.py` 安全检查、且确认 Gist 当前 `latest_version` 仍等于目标版本后，才会补挂 Release 资产和回写 patch 字段。
 - `updater.py` 读取 `version.json.min_patch_version` 后，只对满足版本下限的本机提供补丁下载；下载时主地址优先，失败或 checksum 不一致时继续尝试 `download_url_mirrors / patch_url_mirrors` 中的备用地址。进入安装后，会在 `validate` 阶段先清理旧 `_update_sessions` 残留，再把“检查写入权限 / 统计安装目录大小 / 解压完整安装包或补丁包 / 校验补丁适用性（x/y）”通过 `stage_callback` 传给 `update_helper.py`。如果补丁失败且回滚安全，`updater.py` 会继续下载并安装会话里记录的完整包候选地址列表。
 
@@ -285,8 +284,8 @@
 - 通用补丁不再追求大跨度兼容，当前默认只覆盖 `1.3.0+`；因为更老版本在 `_internal` 目录上的历史差异太大，会把大量已删除文件带入补丁校验，用户体感就是“卡在校验”。低于 `1.3.0` 的版本仍保留全量包更新入口，不再提供补丁包。
 - 运行时文件和程序文件必须分开治理：`siphon_autosave.json`、`data/autosave/` 与 `*_autosave.qxproj` 不再进入 manifest、补丁 diff 和严格哈希校验；全量安装成功后也要保留这些文件，避免把用户本地数据当成程序文件覆盖掉。
 - 构建、正式发版和回补 patch 共用补丁兜底规则：`deleted_count > 100`、`changed_count + deleted_count > 300` 或补丁包接近完整包时直接不发布补丁；这样即便只有少量大文件变化，也不会把高风险补丁放给用户。
-- GitHub 是正式版本清单主入口和完整包下载源，Gitee 只作为同一正式版本的补丁包备用下载源，不是测试通道；所有补丁下载源必须指向同一份 zip，最终一致性由 `patch_sha256` 校验，而不是信任某个域名。
-- 下载链路必须先验包、后安装：`version.json` 会带 `download_sha256 / patch_sha256`，客户端下载完成后先校验 checksum，再进入安装；任一镜像 checksum 不一致都会丢弃该包并尝试下一个候选地址，补丁落地后还要按 `target_files` 再做一次目标版本验收。
+- GitHub Gist 提供正式版本清单，GitHub Release 提供完整包和补丁包。清单中的 `download_sha256` 和 `patch_sha256` 分别绑定这两个附件。
+- 下载链路必须先验包、后安装：`version.json` 会带 `download_sha256 / patch_sha256`，客户端下载完成后先校验 checksum，再进入安装；候选地址返回的包校验失败时丢弃该包并按下载策略重试，补丁落地后还要按 `target_files` 再做一次目标版本验收。
 - 发版后的 patch 回补不能再依赖会漂移的本地 `dist` 或手工改过的 manifest；一切回补动作都要以 `.release-snapshots/` 中固化下来的正式快照为准，并覆盖 `--min-version` 到目标版本前的全部基线。
 - 安装继续沿用原有 `validate` 阶段，不新增窗口阶段枚举；细节通过状态文案显示为“正在清理上次失败残留”“正在检查写入权限”“正在统计安装目录大小”“正在解压完整安装包或补丁包”“正在校验补丁适用性（x/y）”。补丁适用性校验读取大文件 SHA256 时会继续显示单文件百分比，避免用户把第一个大文件哈希误判为卡死。
 - 旧 `_update_sessions` 残留被视为纯临时目录：安装开始时会自动清理当前会话以外的旧目录；如果清理失败，会直接把原因写入安装日志，并在窗口里提示用户先关闭软件、仍失败再重启电脑。

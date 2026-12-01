@@ -42,7 +42,7 @@ def test_critical_depth_uses_same_energy_alpha_and_matches_textbook():
     migrated = _quick(critical_alpha=1.0)
     assert migrated["hydraulic"]["critical_depth_m"] == critical
     assert migrated["input_params"]["critical_alpha"] == 1.1
-    assert any("临界水深系数" in warning and "已统一" in warning for warning in migrated["warnings"])
+    assert migrated["warnings"] == result["warnings"]
 
 
 @pytest.mark.parametrize("length", [0.013, 80.0, 1000.0, 10000.0])

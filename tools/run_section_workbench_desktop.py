@@ -82,7 +82,7 @@ def main():
     window.showNormal();window.raise_();window.activateWindow();app.processEvents()
     if args.project:
         window.grab().save(str(evidence/"main_project_reopened.png"))
-    record("main_window_ready",process_id=os.getpid(),window_id=int(window.winId()),new_page_type=type(panel).__name__,uses_rhino_workspace=hasattr(panel,"workspace"))
+    record("main_window_ready",process_id=os.getpid(),window_id=int(window.winId()),new_page_type=type(panel).__name__)
     if args.verify_editors:
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QApplication

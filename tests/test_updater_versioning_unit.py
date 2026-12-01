@@ -71,12 +71,12 @@ def test_updateinfo_reads_mirror_urls_without_breaking_primary_urls():
             "latest_version": "1.0.9.1",
             "download_url_direct": "https://github.com/example/full.zip",
             "download_url_mirrors": [
-                "https://gitee.com/example/full.zip",
+                "https://mirror.example.test/full.zip",
                 "https://github.com/example/full.zip",
             ],
             "patch_url_direct": "https://github.com/example/patch.zip",
             "patch_url_mirrors": [
-                "https://gitee.com/example/patch.zip",
+                "https://mirror.example.test/patch.zip",
             ],
         }
     )
@@ -85,11 +85,11 @@ def test_updateinfo_reads_mirror_urls_without_breaking_primary_urls():
     assert info.patch_url == "https://github.com/example/patch.zip"
     assert info.download_urls == [
         "https://github.com/example/full.zip",
-        "https://gitee.com/example/full.zip",
+        "https://mirror.example.test/full.zip",
     ]
     assert info.patch_urls == [
         "https://github.com/example/patch.zip",
-        "https://gitee.com/example/patch.zip",
+        "https://mirror.example.test/patch.zip",
     ]
 
 

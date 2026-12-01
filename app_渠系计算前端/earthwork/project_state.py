@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""挖填工程数据的纯数据校验，不导入 Qt 或连接 Rhino。"""
+"""挖填工程数据校验。"""
 
 from __future__ import annotations
 

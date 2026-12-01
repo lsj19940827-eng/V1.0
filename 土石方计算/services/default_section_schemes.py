@@ -8,7 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .earthwork_scope import trenchless_method
-from .section_scheme_catalog import is_selectable_section_scheme
+from .section_scheme_catalog import fixed_excavation_fields, is_selectable_section_scheme
 from .section_scheme_bindings import (
     _get, _root, _route, _targets, _restore, _overrides, _scheme_fields,
     apply_section_scheme, hydraulic_dimensions, validate_section_scheme_bindings,
@@ -90,6 +90,8 @@ def _general_fields(asset, scheme):
     overrides = {}
     for path in set(fields) | {p for p in scheme.get("required_fields", []) if p.startswith("construction.")}:
         current = _get(asset, path)
+        if path == "construction.pipe_seat.support_angle" and current is None:
+            current = _get(asset, "construction.pipe_seat.angle")
         if current is not None:
             overrides[path] = deepcopy(current)
     # The same base depth now belongs to the full-width 120-degree sand bed.
@@ -216,6 +218,8 @@ def restore_default_section_range(inputs, *, route_id, asset_id, station_start, 
                  "section.nominal_", "section.wall_thickness", "section.pipes["))}
         _restore(source, clear | ((old_fields & common) - set(retained)))
         overrides = {path: None for path in clear}
+        ordinary = prior.get("ordinary_excavation_overrides") or {}
+        overrides.update({path: ordinary[path] for path in fixed_excavation_fields(prior.get("scheme_id")) if path in ordinary})
         # A bridge's installation override must return to the buried family.
         overrides["construction.installation_mode"] = "buried"
         result = apply_section_scheme(result, route_id=route_id, asset_id=asset_id, scheme=scheme,

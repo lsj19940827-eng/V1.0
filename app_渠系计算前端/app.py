@@ -46,7 +46,7 @@ _MODULE_TOOLTIPS = {
     "siphon": "倒虹吸管水力计算",
     "pressure_pipe": "有压管道水力计算",
     "water_profile": "断面批量计算 + 水面线推求",
-    "spillway_steep_chute": "泄水渠、跌口入口与陡坡水面线试验计算",
+    "spillway_steep_chute": "泄水渠与陡坡水力计算",
 }
 
 

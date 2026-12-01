@@ -99,14 +99,11 @@ def ready(ui,terrain_file):
     return panel
 
 
-def test_main_factory_instantiates_new_widget_without_rhino_workspace(ui,monkeypatch):
-    from 土石方计算.services.workspace import EarthworkWorkspace
-    monkeypatch.setattr(EarthworkWorkspace,"__init__",lambda *_a,**_k:pytest.fail("new workbench started Rhino workspace"))
+def test_main_factory_instantiates_section_workbench(ui):
     from app_渠系计算前端.app import _create_earthwork_panel
     panel=_create_earthwork_panel(project_provider=lambda:{},session_provider=lambda:None)
     try:
         assert isinstance(panel,SectionWorkbenchPanel)
-        assert not any("Rhino" in b.text() for b in panel.findChildren(QPushButton))
     finally:panel.shutdown();panel.deleteLater()
 
 

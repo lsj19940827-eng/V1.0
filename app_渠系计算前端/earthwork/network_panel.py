@@ -33,7 +33,7 @@ class NetworkEarthworkPanel(QWidget):
         layout.addWidget(QLabel("施工断面与原地形比较挖填面积，沿真实路线积分；断面与逐段积分记录可复核。"))
         self.terrain_path, self.network_path = QLineEdit(), QLineEdit()
         self.choose_buttons = []
-        for label, field, callback in (("地形 3DM", self.terrain_path, self.choose_terrain),
+        for label, field, callback in (("地形资料", self.terrain_path, self.choose_terrain),
                                         ("全线输入 JSON", self.network_path, self.choose_network)):
             row = QHBoxLayout(); row.addWidget(QLabel(label)); row.addWidget(field)
             button = QPushButton("选择"); button.clicked.connect(callback); row.addWidget(button)
@@ -82,7 +82,7 @@ class NetworkEarthworkPanel(QWidget):
         self.data_changed.emit()
 
     def choose_terrain(self):
-        path, _ = QFileDialog.getOpenFileName(self, "已有地形", "", "Rhino地形 (*.3dm)")
+        path, _ = QFileDialog.getOpenFileName(self, "已有地形", "", "地形资料 (*.dwg *.dxf *.csv *.xyz *.txt *.tsv *.npz *.json)")
         if path: self.terrain_path.setText(path)
 
     def choose_network(self):
@@ -213,7 +213,7 @@ class NetworkEarthworkPanel(QWidget):
 
     def choose_export(self):
         path, selected = QFileDialog.getSaveFileName(self, "保存全线成果", "全线工程量_TEST.csv",
-            "分项工程量 CSV (*.csv);;逐断面记录 CSV (*.csv);;逐段积分 CSV (*.csv);;完整记录 JSON (*.json);;断面对比 DXF (*.dxf);;地形与断面展示 3DM (*.3dm)")
+            "分项工程量 CSV (*.csv);;逐断面记录 CSV (*.csv);;逐段积分 CSV (*.csv);;完整记录 JSON (*.json);;断面对比 DXF (*.dxf)")
         table = "sections" if selected.startswith("逐断面") else "segments" if selected.startswith("逐段") else "assets"
         if path: self.export_to(path, table=table)
 

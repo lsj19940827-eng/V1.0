@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QPushButton, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QTabBar, QVBoxLayout, QWidget
 
 from 土石方计算.services.section_scheme_bindings import format_station
 from 土石方计算.services.workbench_automatic_ranges import restore_workbench_automatic_ranges
@@ -49,7 +49,7 @@ class PipeConstructionFlowMixin:
 
     def _open_pipe_batch(self, keys):
         from .pipe_batch_parameters import PipeBatchParametersDialog
-        dialog = PipeBatchParametersDialog(self._pipe_inputs, self, selected_keys=keys)
+        dialog = PipeBatchParametersDialog(self._pipe_inputs, self, selected_keys=keys, lock_targets=True)
         if dialog.exec() and dialog.updated_inputs is not None:
             self._apply_pipe_changes(dialog.updated_inputs)
 
@@ -121,9 +121,6 @@ class PipeConstructionFlowMixin:
         self.pipe_title = self.pipe_header.title
         self.pipe_span = self.pipe_header.meta
         self.pipe_special_span = self.pipe_span
-        self.pipe_batch_button = QPushButton("批量设参")
-        self.pipe_batch_button.clicked.connect(self._edit_visible_pipe_batch)
-        self.pipe_header.actions.addWidget(self.pipe_batch_button)
         self.pipe_header.hide()
         self.section_page.layout().insertWidget(0, self.pipe_header)
         self.section_page.layout().insertWidget(1, self.pipe_tabs)
@@ -146,14 +143,6 @@ class PipeConstructionFlowMixin:
                     self.pipe_tabs.setTabEnabled(index, bool(target and self._pipe_entry(*target)))
                 self.pipe_tabs.setCurrentIndex(pages.index(page))
 
-    def _edit_visible_pipe_batch(self):
-        target = self._pipe_tab_target
-        entry = self._pipe_entry(*target) if target else None
-        if entry:
-            scope, owner, part = entry
-            keys = self._pipe_member_ids(scope) if self._pipe_whole_object else [(route_identity(owner), asset_root(part))]
-            self._guard(lambda: self._run_workspace_action(lambda: self._open_pipe_batch(keys)))
-
     def _set_pipe_header(self, members, *, exact=False):
         from .pipe_profile_sources import profile_source_badge
         owner, asset = members[0]
@@ -165,7 +154,6 @@ class PipeConstructionFlowMixin:
         self.pipe_span.setText(" · ".join(filter(None, (route, "、".join(filter(None, flows)), span, length))))
         source_label = sources.pop() if len(sources) == 1 else "分段纵断面"
         self.pipe_header.set_status(source_label, "warning" if "待补" in source_label else "chip")
-        self.pipe_batch_button.setVisible(bool(self._pipe_entry(*profile_key(owner, asset))))
 
     def _switch_pipe_tab(self, index):
         target = self._pipe_tab_target
@@ -569,3 +557,5 @@ class PipeConstructionFlowMixin:
         self._submit_task(work, title="管顶覆土纵断面", message="正在按当前地形生成管轴并计算实际长度。",
                           on_success=accept, on_error=failed, on_cancelled=finish_progress,
                           success_message="已生成管顶覆土纵断面。")
+
+

@@ -796,6 +796,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         else:
             same_project = prior_name == current_name and self._source_hash == current_source_hash
         if not same_project:
+            self.pipe_overview.set_all_checked(False, visible_only=False)
             self.pipe_general.reset_context()
             self.pipe_segments.reset_context()
             self.pipe_profile_editor.restore_drafts([])
@@ -1200,30 +1201,38 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def _apply_input(self,raw,path,*,preserve_task_feedback=False):
         if _is_saved_quantity_result(raw):
             self.load_result(raw);self._log("已打开保存的断面法成果，数量保持原值。")
-        elif raw.get("assets") is not None and raw.get("alignment"):
+            return
+        channel_name = ""
+        if raw.get("assets") is not None and raw.get("alignment"):
             from 土石方计算.services.network_project import load_network
-            network,identity=load_network(path);self._inputs={"networks":[network],"pits":[],"excluded":[],"diagnostics":[],"input_files":[identity]}
-            self._source_hash=None;self._saved_water_centerline=None;self._source_channel_name="";self._invalidate();self._refresh_assets()
+            network,identity=load_network(path)
+            inputs={"networks":[network],"pits":[],"excluded":[],"diagnostics":[],"input_files":[identity]}
         elif isinstance(raw.get("networks"),list):
             from 土石方计算.io.independent_terrain import file_sha256
-            self._inputs=restore_inputs(raw)
-            self._inputs.setdefault("pits",[]);self._inputs.setdefault("excluded",[]);self._inputs.setdefault("diagnostics",[])
-            self._inputs.setdefault("input_files",[]).append({"path":str(path),"sha256":file_sha256(path)})
-            self._source_hash=None;self._saved_water_centerline=None;self._source_channel_name="";self._invalidate();self._refresh_assets()
+            inputs=restore_inputs(raw)
+            inputs.setdefault("pits",[]);inputs.setdefault("excluded",[]);inputs.setdefault("diagnostics",[])
+            inputs.setdefault("input_files",[]).append({"path":str(path),"sha256":file_sha256(path)})
         elif raw.get("kind")=="section_workbench" or (raw.get("earthwork_panel") or {}).get("kind")=="section_workbench":
             from 土石方计算.adapters.workbench_sources import with_saved_batch_bore_diameters
             from 土石方计算.services.pipe_profile_sources import with_saved_water_axes
             state = (raw if raw.get("kind") == "section_workbench"
                      else with_saved_batch_bore_diameters(with_saved_water_axes(raw))["earthwork_panel"])
             self.from_project_dict({**state, "source_project_hash": None}, preserve_task_feedback=preserve_task_feedback)
+            return
         else:
             from 土石方计算.adapters.workbench_sources import estimate_workbench_project_connections, import_workbench_project
             inputs = import_workbench_project(raw)
             if any(issue.get("code") == "no_design_sources" for issue in inputs.get("diagnostics", [])):
                 raise ValueError("文件中没有已计算的水面线或已保存的挖填成果。")
-            self._inputs=estimate_workbench_project_connections(inputs,raw)
-            self._source_channel_name=source_channel_name(raw.get("merged_panel") or raw.get("water_profile_panel") or {})
-            self._source_hash=None;self._saved_water_centerline=None;self._invalidate();self._refresh_assets()
+            inputs=estimate_workbench_project_connections(inputs,raw)
+            channel_name=source_channel_name(raw.get("merged_panel") or raw.get("water_profile_panel") or {})
+        self.pipe_overview.set_all_checked(False, visible_only=False)
+        self._inputs = inputs
+        self._source_channel_name = channel_name
+        self._source_hash = None
+        self._saved_water_centerline = None
+        self._invalidate()
+        self._refresh_assets()
 
     def load_result(self,payload,*,enriched=False):
         from 土石方计算.services.workbench_calculator import enrich_saved_sections
@@ -1239,6 +1248,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         inp=payload.get("inputs",{});work=inp.get("workbench",inp.get("workbench_inputs"))
         if not work and inp.get("network"):work={"networks":[inp["network"]],"pits":[],"excluded":[],"diagnostics":[]}
         if work:self._inputs=restore_inputs(work)
+        self.pipe_overview.set_all_checked(False, visible_only=False)
         self._source_hash=None;self._source_channel_name="";self._tin=None;terrain=payload.get("terrain",{})
         self.terrain_path.setText(terrain.get("path",""));self._terrain_identity=copy.deepcopy(terrain)
         self._map_restore_attempt=None;self._sync_terrain_mode(terrain)
@@ -1249,7 +1259,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def choose_terrain_file(self, parent=None):
         path, _ = QFileDialog.getOpenFileName(parent or self, "导入地形图或测点", "",
-            "地形资料 (*.dxf *.dwg *.csv *.xyz *.txt *.3dm *.npz *.json)")
+            "地形资料 (*.dxf *.dwg *.csv *.xyz *.txt *.tsv *.npz *.json)")
         return path
 
     def choose_terrain(self):
@@ -1714,7 +1724,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     progress("terrain", 0., "正在用原地形重建缓存并核对计算网格。")
                 options = {**(identity.get("terrain_options") or request["options"]), "export_clean_terrain": False}
                 mode = identity.get("terrain_mode")
-                rebuilt = load_terrain(source, mesh_index=identity.get("mesh_index"),
+                rebuilt = load_terrain(source,
                     terrain_mode=mode if mode in ("points", "combined") else "combined",
                     terrain_options=options, cancelled=cancelled, progress=progress)
                 expected_snapshot = identity.get("source_snapshot_sha256")
@@ -3231,6 +3241,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 data = copy.deepcopy(data)
         else:
             data = normalize_earthwork_payload(data)
+        if data.get("kind") != "section_workbench" or data.get("project_id") != self.project_id:
+            self.pipe_overview.set_all_checked(False, visible_only=False)
         preserve_task_feedback = preserve_task_feedback or self._opening_project_file
         self._centerline_batch_network = None
         self._pending_terrain_path = ""

@@ -1,4 +1,4 @@
-"""Source snapshots and analytical pipe profiles; no UI or Rhino is imported."""
+"""Source snapshots and analytical pipe profiles."""
 from copy import deepcopy
 import math
 

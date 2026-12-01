@@ -61,28 +61,14 @@ def test_DXF_contains_actual_section_groups_and_reopens_without_overlap(tmp_path
     assert audit['sha256']==hashlib.sha256(target.read_bytes()).hexdigest()
 
 
-def test_3DM_retains_original_TIN_and_exact_section_curves_without_closed_solids(tmp_path):
-    from tools.terrain_mesh_reader.writer import append_meshes
-    source=tmp_path/'terrain.3dm'
-    vertices=np.array([[435990.123456789,3041990.123456789,2305.],[436020.,3041990.123456789,2305.],
-                       [436020.,3042010.,2305.],[435990.123456789,3042010.,2305.]],dtype=np.float64)
-    append_meshes(None,source,[{'vertices':vertices,'faces':np.array([[0,1,2],[0,2,3]],dtype=np.int64),
-                               'name':'original terrain','require_closed':False}])
-    payload=payload_fixture();payload['terrain']={'path':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest()}
-    target=tmp_path/'display.3dm';export_section_result(payload,target)
-    audit=json.loads(target.with_suffix('.3dm.audit.json').read_text(encoding='utf8'))
-    assert audit['full_original_terrain_exact'] and audit['saved_curve_xyz_exact']
-    assert audit['quantity_requires_closed_solids'] is False and audit['added_curve_count']>3
-
-
 def test_drawing_failure_preserves_previously_saved_quantities_and_target(tmp_path,monkeypatch):
     from 土石方计算.io import section_exporter
     payload=payload_fixture();quantity=tmp_path/'result.json';export_section_result(payload,quantity)
-    before=quantity.read_bytes();target=tmp_path/'old.3dm';target.write_bytes(b'previous display')
-    def fail(*args):raise ValueError('display writer unavailable')
-    monkeypatch.setattr(section_exporter,'_model',fail)
-    with pytest.raises(ValueError,match='display writer unavailable'):export_section_result(payload,target)
-    assert quantity.read_bytes()==before and payload['converged'] and target.read_bytes()==b'previous display'
+    before=quantity.read_bytes();target=tmp_path/'old.dxf';target.write_bytes(b'previous drawing')
+    def fail(*args, **kwargs):raise ValueError('drawing writer unavailable')
+    monkeypatch.setattr(section_exporter,'_dxf',fail)
+    with pytest.raises(ValueError,match='drawing writer unavailable'):export_section_result(payload,target)
+    assert quantity.read_bytes()==before and payload['converged'] and target.read_bytes()==b'previous drawing'
 
 
 def test_default_service_dispatches_to_section_method_with_complete_record_snapshot(monkeypatch):

@@ -62,11 +62,6 @@ def _fake_result():
     }
 
 
-def _principle_html(panel):
-    """读取计算原理页当前渲染文本。"""
-    return panel.principle_view.toHtml() if hasattr(panel.principle_view, "toHtml") else panel.principle_view.toPlainText()
-
-
 def test_principle_inline_html_renders_engineering_subscripts_and_escapes_html():
     """计算原理普通说明里的工程符号应显示下标，且先转义 HTML。"""
     rendered = panel_mod.render_principle_inline_html(
@@ -107,18 +102,10 @@ def test_panel_builds_required_tabs_and_primary_actions():
 
     tabs = panel.findChild(QTabWidget)
     tab_titles = [tabs.tabText(i) for i in range(tabs.count())]
-    assert tab_titles == [
-        "计算原理",
-        "结果汇总",
-        "沿程水面线",
-        "纵断面图",
-        "规范校核",
-        "工况对比",
-    ]
-
+    assert tab_titles == ["计算结果", "纵断面图", "沿程水面线", "工况对比"]
+    assert tabs.currentIndex() == 0
     button_texts = {button.text() for button in panel.findChildren(QPushButton)}
-    assert {"载入教学算例", "清空", "计算", "导出计算书", "导出表格"} <= button_texts
-    assert "导出文档" not in button_texts
+    assert {"载入教学算例", "清空", "计算", "导出Word", "导出Excel", "查看计算公式与依据"} <= button_texts
 
     panel.deleteLater()
 
@@ -138,90 +125,60 @@ def test_first_default_case_is_named_case_1():
     panel.deleteLater()
 
 
-def test_principle_page_shows_preview_before_calculation():
-    """面板初始状态应先展示计算原理预览，而不是只等计算完成。"""
+def test_default_result_and_on_demand_formulas(monkeypatch):
+    """默认工况得到八个核心指标。仅打开公式时才整理代入与依据。"""
     _app()
     panel = SpillwaySteepChutePanel()
+    assert panel.formula_btn.isHidden()
+    called = []
+    build = panel_mod.build_calculation_principles
 
-    rendered = _principle_html(panel)
+    def record_build(result):
+        called.append(result)
+        return build(result)
 
-    assert "正常水深" in rendered
-    assert "临界水深" in rendered
-    assert "水面线逐段计算" in rendered
-    assert "Q=20.0" in rendered
-    assert "计算后生成" in rendered
-    assert "完成计算后，这里会" not in rendered
-
-    panel.deleteLater()
-
-
-def test_principle_page_shows_flow_overview_before_detail_cards():
-    """计算原理页顶部应先展示 11 步路线图，再展示详细原理卡片。"""
-    _app()
-    panel = SpillwaySteepChutePanel()
-
-    rendered = _principle_html(panel)
-
-    assert "计算流程总览" in rendered
-    assert "先算" in rendered
-    assert "得到" in rendered
-    assert "用于下一步" in rendered
-    assert rendered.index("计算流程总览") < rendered.index("计算目的")
-    expected_steps = [
-        "基础断面与水力要素",
-        "正常水深",
-        "临界水深",
-        "坡型判别",
-        "起点控制水深",
-        "入口过流能力",
-        "水面线逐段计算",
-        "掺气水深与侧墙高度",
-        "水跃与消力池",
-        "出口整流段",
-        "规范校核与风险提示",
-    ]
-    previous_pos = -1
-    for step in expected_steps:
-        pos = rendered.index(step, previous_pos + 1)
-        assert pos > previous_pos
-        previous_pos = pos
-
-    panel.deleteLater()
-
-
-def test_principle_preview_uses_loaded_example_inputs_before_calculation():
-    """载入教学算例后，未计算的计算原理页也应带入当前输入值。"""
-    _app()
-    panel = SpillwaySteepChutePanel()
-
-    panel.load_teaching_example()
-    rendered = _principle_html(panel)
-
-    assert "熊启钧教学算例" in rendered
-    assert "Q=20.0" in rendered
-    assert "L=80.0" in rendered
-    assert "计算后生成" in rendered
-    assert panel.current_result is None
-
-    panel.deleteLater()
-
-
-def test_principle_preview_returns_after_input_change(monkeypatch):
-    """已有结果被输入变更清空后，计算原理页应回到当前输入预览。"""
-    _app()
-    panel = SpillwaySteepChutePanel()
-    panel.load_teaching_example()
-    monkeypatch.setattr(panel_mod, "quick_calculate_spillway_steep_chute", lambda **_params: _fake_result())
+    monkeypatch.setattr(panel_mod, "build_calculation_principles", record_build)
     panel.calculate()
-
+    text = panel.result_text.toPlainText()
+    assert "计算完成" in text
+    assert set(panel_mod.core_metrics(panel.current_result)) == {
+        "正常水深", "临界水深", "坡型与水面线型", "末端水深", "最大流速", "最大弗劳德数", "建议侧墙高度", "跃后共轭水深",
+    }
+    for label in ("消力池", "待补尾水", "入口过流", "表3", "存在待核", "计算流程总览"):
+        assert label not in text
+    assert panel.multi_flow_btn.isHidden()
+    assert not panel.formula_btn.isHidden()
+    assert called == []
+    dialogs = []
+    monkeypatch.setattr(panel, "_show_result_dialog", lambda title, widget: dialogs.append((title, widget)))
+    panel.formula_btn.click()
+    assert called == [panel.current_result]
+    formula = dialogs[0][1].toPlainText()
+    assert "M(h₁)=M(h₂)" in formula
+    assert "Q=20.000" in formula
+    assert "入口过流" not in formula
     panel._input_fields["design_flow"].setText("18.5")
+    assert panel.formula_btn.isHidden()
+    assert "参数已变更" in panel.result_text.toPlainText()
+    doc = panel.result_text.document()
+    assert doc.find("参数已变更").charFormat().foreground().color().name() == "#234761"
+    assert doc.find("点击“计算”更新结果。").charFormat().foreground().color().name() == "#334155"
+    panel.deleteLater()
+
+
+def test_comparison_shows_full_profile_name_at_1280px():
+    _app()
+    panel = SpillwaySteepChutePanel()
+    panel.resize(1280, 800)
+    panel.show()
+    panel.calculate()
+    table = panel.comparison_hydraulic_table
+    panel.notebook.setCurrentIndex(3)
     _flush_events()
-    rendered = _principle_html(panel)
-
-    assert panel.current_result is None
-    assert "Q=18.5" in rendered
-    assert "计算后生成" in rendered
-
+    column = next(i for i in range(table.columnCount()) if table.horizontalHeaderItem(i).text() == "水面线型")
+    assert table.item(0, column).text() == "陡坡 b₂ 型降水曲线"
+    assert table.columnWidth(column) >= table.sizeHintForColumn(column)
+    panel.close()
     panel.deleteLater()
 
 
@@ -239,57 +196,58 @@ def test_input_sidebar_uses_fluent_fields_and_card_container():
     panel.deleteLater()
 
 
-def test_mode_visibility_keeps_manual_flow_cases_hidden_and_shows_auto_hint():
-    """新手和专业模式都不再展示手填分级流量，只展示自动分级说明。"""
+def test_input_modes_and_unused_fields_are_removed():
     _app()
     panel = SpillwaySteepChutePanel()
-
-    assert panel._combo_fields["ui_mode_label"].currentText() == "新手模式"
-    assert panel._input_fields["flow_cases_text"].isHidden()
-    assert all(widget.isHidden() for widget in panel._input_rows["flow_cases_text"])
-    assert "依据规范" in panel.auto_flow_hint.text()
-    assert "水跃计算" in panel.auto_flow_hint.text()
-    assert "10%" in panel.auto_flow_hint.text()
-    assert "1%" in panel.auto_flow_hint.text()
-    assert "初筛" in panel.auto_flow_hint.text()
-    assert "加密" in panel.auto_flow_hint.text()
-    assert "自动" in panel.auto_flow_hint.text()
-    assert panel._combo_fields["profile_mode_label"].isHidden()
-    assert panel._input_fields["alpha_profile"].isHidden()
-
-    mode = panel._combo_fields["ui_mode_label"]
-    mode.setCurrentIndex(mode.findText("专业模式"))
-
-    assert panel._input_fields["flow_cases_text"].isHidden()
-    assert all(widget.isHidden() for widget in panel._input_rows["flow_cases_text"])
-    assert not panel._combo_fields["profile_mode_label"].isHidden()
-    assert not panel._input_fields["alpha_profile"].isHidden()
-
+    assert "ui_mode_label" not in panel._combo_fields
+    assert "detail_enabled" not in panel._check_fields
+    assert {"flow_cases_text", "upstream_normal_depth"}.isdisjoint(panel._input_fields)
+    control = panel._combo_fields["control_depth_mode_label"]
+    assert [control.itemText(i) for i in range(control.count())] == ["自动取临界水深", "手动指定"]
     panel.deleteLater()
 
 
-def test_inlet_connection_defaults_to_standard_formula_and_manual_field_is_professional():
-    """新项目默认按规范连接形式计算，专业模式选择手动时才显示系数输入。"""
+def test_engineering_symbols_match_input_labels_and_formula_dialog(monkeypatch):
     _app()
     panel = SpillwaySteepChutePanel()
+    for key, label in (
+        ("inlet_weir_width", "入口宽 bc (m)"), ("downstream_tailwater_depth", "下游尾水深 hs (m)"),
+        ("sidewall_freeboard_m", "侧墙安全超高 Fb (m)"),
+    ):
+        assert panel._input_rows[key][0].text() == label
+        assert panel._input_fields[key].accessibleName() == label
+    panel._combo_fields["section_type"].setCurrentText("矩形")
+    panel._check_fields["inlet_enabled"].setChecked(True)
+    panel._check_fields["basin_enabled"].setChecked(True)
+    panel._input_fields["inlet_weir_width"].setText("2")
+    panel._input_fields["inlet_head"].setText("2")
+    panel._input_fields["downstream_tailwater_depth"].setText("2")
+    panel.calculate()
+    displayed = []
+    monkeypatch.setattr(panel, "_show_result_dialog", lambda title, widget: displayed.append(widget.toPlainText()))
+    panel.formula_btn.click()
+    assert len(displayed) == 1
+    for symbol in ("bc=", "bc/H₀", "hs=", "Fb=", "hb=", "αₑ", "h₂"):
+        assert symbol in displayed[0]
+    assert "_" not in displayed[0]
+    panel.deleteLater()
 
-    assert panel._combo_fields["inlet_connection_type_label"].currentText() == "扭曲面连接"
-    assert all(widget.isHidden() for widget in panel._input_rows["weir_coefficient"])
 
-    mode = panel._combo_fields["ui_mode_label"]
-    mode.setCurrentIndex(mode.findText("专业模式"))
+def test_inlet_manual_coefficient_only_used_when_selected():
+    _app()
+    panel = SpillwaySteepChutePanel()
+    panel._check_fields["inlet_enabled"].setChecked(True)
+    panel._input_fields["inlet_head"].setText("2")
+    panel._input_fields["inlet_weir_width"].setText("3")
     connection = panel._combo_fields["inlet_connection_type_label"]
-    connection.setCurrentIndex(connection.findText("手动输入流量系数"))
+    assert connection.currentText() == "扭曲面连接"
+    assert panel._input_fields["weir_coefficient"].isHidden()
+    connection.setCurrentText("手动输入流量系数")
     panel._input_fields["weir_coefficient"].setText("0.51")
-    _flush_events()
-
-    assert not any(widget.isHidden() for widget in panel._input_rows["weir_coefficient"])
-    params = panel._collect_inputs()
-    assert params["inlet_connection_type"] == "手动输入流量系数"
-    assert params["weir_coefficient"] == pytest.approx(0.51)
-    assert params["contraction_coefficient"] == pytest.approx(1.0)
-    assert params["alpha_profile"] == pytest.approx(1.1)
-
+    assert not panel._input_fields["weir_coefficient"].isHidden()
+    assert panel._collect_inputs()["weir_coefficient"] == pytest.approx(0.51)
+    connection.setCurrentText("扭曲面连接")
+    assert panel._collect_inputs()["weir_coefficient"] == ""
     panel.deleteLater()
 
 
@@ -440,8 +398,8 @@ def test_panel_calculate_calls_kernel_and_fills_summary(monkeypatch):
 
     assert received["project_name"] == "熊启钧教学算例"
     assert received["design_flow"] == pytest.approx(20.0)
-    assert "设计流量" in panel.summary_text.toPlainText()
-    assert "熊启钧教学算例" in panel.summary_text.toPlainText()
+    assert "计算完成" in panel.result_text.toPlainText()
+    assert "熊启钧教学算例" in panel.result_text.toPlainText()
     assert panel.profile_table.rowCount() == 2
 
     panel.deleteLater()
@@ -453,6 +411,10 @@ def test_collect_inputs_auto_generates_ten_percent_flow_cases_and_increase_case(
     panel = SpillwaySteepChutePanel()
 
     panel._input_fields["design_flow"].setText("20.0")
+    assert panel._collect_inputs()["flow_cases"] == []
+    panel._combo_fields["section_type"].setCurrentText("矩形")
+    panel._check_fields["basin_enabled"].setChecked(True)
+    panel._input_fields["downstream_tailwater_depth"].setText("2.0")
     params = panel._collect_inputs()
 
     assert params["inc_mode"] == "percent"
@@ -514,9 +476,8 @@ def test_legacy_manual_flow_cases_text_is_ignored_after_restore():
 
     params = panel._collect_inputs()
 
-    assert panel._input_fields["flow_cases_text"].text() == ""
-    assert len(params["flow_cases"]) == 11
-    assert params["flow_cases"][0] == {"name": "10%设计流量", "Q": 2.0}
+    assert "flow_cases_text" not in panel._input_fields
+    assert params["flow_cases"] == []
 
     panel.deleteLater()
 
@@ -563,111 +524,6 @@ def test_panel_calculate_supports_kernel_dict_signature(monkeypatch):
     assert panel.current_result["success"] is True
 
     panel.deleteLater()
-
-
-def test_principle_page_sanitizes_internal_prd_sources_and_shows_full_flow():
-    """计算原理页应清洗内部来源，并展示完整计算流程。"""
-    _app()
-    panel = SpillwaySteepChutePanel()
-    panel.current_result = {
-        "input_params": {
-            "Q": 20.0,
-            "n": 0.014,
-            "i": 0.02,
-            "alpha_profile": 1.1,
-            "inlet_connection_type": "扭曲面连接",
-            "inlet_weir_width": 1.0,
-            "inlet_head": 2.2,
-            "contraction_coefficient": 1.0,
-            "aeration_coefficient": 1.2,
-            "sidewall_freeboard_m": 0.4,
-            "pool_depth_factor": 1.10,
-            "outlet_rectification_factor": 10.0,
-        },
-        "summary": {
-            "设计流量": "20.000 立方米/秒",
-            "正常水深": "1.084 米",
-            "临界水深": "1.749 米",
-            "坡型": "陡坡",
-            "末端水深": "1.180 米",
-        },
-        "hydraulic": {
-            "section_type": "trapezoidal",
-            "slope_type": "steep",
-            "water_profile_energy_alpha": 1.1,
-            "normal": {"area_m2": 5.2, "hydraulic_radius_m": 0.9, "velocity_ms": 3.8},
-            "critical": {"area_m2": 6.3, "hydraulic_radius_m": 0.86, "water_top_width_m": 6.2, "velocity_ms": 3.1},
-            "start": {"area_m2": 6.3, "hydraulic_radius_m": 0.86, "water_top_width_m": 6.2, "depth_m": 1.749},
-        },
-        "profile": {"end_depth_m": 1.18, "water_profile_name": "陡坡降水曲线"},
-        "start_control": {"source": "manual", "depth_m": 1.749},
-        "inlet_weir": {
-            "connection_type": "扭曲面连接",
-            "coefficient": 0.465818,
-            "coefficient_source": "GB 50288-2018 附录 N",
-            "coefficient_formula": "0.474-0.018b_c/H_0",
-            "contraction_coefficient": 1.0,
-            "capacity_ratio": 0.337,
-            "message": "入口过流能力不足，应调整跌口宽度、堰上水头或建筑物形式。",
-        },
-        "aeration_and_sidewall": {"aeration_coefficient": 1.2, "freeboard_m": 0.4},
-        "hydraulic_jump": {
-            "pre_jump_depth_m": 1.18,
-            "pre_jump_froude": 2.4,
-            "control_depth_m": 1.5,
-            "pool_depth_factor": 1.10,
-            "outlet_rectification": {"length_factor": 10.0},
-        },
-        "formulas": [
-            {
-                "name": "出口整流段",
-                "source": "PRD 第二版出口整流段设计口径",
-                "latex": r"L_r=\max(L_{\Delta b},\eta h_c'',L_{\min})",
-            }
-        ]
-    }
-
-    panel._refresh_principle_page()
-    rendered = panel.principle_view.toHtml() if hasattr(panel.principle_view, "toHtml") else panel.principle_view.toPlainText()
-
-    assert "PRD" not in rendered
-    assert "出口连接段整流布置校核口径" in rendered
-    for keyword in ["正常水深", "临界水深", "坡型判别", "水面线逐段计算", "掺气水深", "水跃与消力池"]:
-        assert keyword in rendered
-    for forbidden in [r"\begin{cases}", r"\end{cases}", r"\frac", r"\quad", r"\text{", "trapezoidal", "manual", "backwater", "control", "wall", "cap"]:
-        assert forbidden not in rendered
-    for keyword in ["起点控制水深", "入口过流能力", "掺气水深与侧墙高度", "水跃与消力池"]:
-        assert keyword in rendered
-    for keyword in [
-        "扭曲面连接",
-        "流量系数=0.466",
-        "侧收缩系数=1.000",
-        "水面线动能修正系数=1.100",
-        "掺气系数=1.200",
-        "安全超高=0.400 米",
-        "池深系数=1.100",
-        "整流长度系数=10.000",
-        "GB 50288-2018 附录 N",
-    ]:
-        assert keyword in rendered
-    for forbidden in ["h_s 为", "h_k 为", "h_m 为", "E_s 为", "Q_过流 为", "b_c 为", "H_0 为"]:
-        assert forbidden not in rendered
-    assert rendered.count("vertical-align:sub") >= 7
-    for expected_subscript in [">s</span>", ">k</span>", ">m</span>", ">过流</span>", ">c</span>", ">0</span>"]:
-        assert expected_subscript in rendered
-
-    panel.deleteLater()
-
-
-def test_latex_html_fallback_does_not_show_formula_source(monkeypatch):
-    """公式渲染失败时不应把 LaTeX 源码展示给用户。"""
-    monkeypatch.setattr(panel_mod, "render_latex_svg", lambda *_args, **_kwargs: None)
-
-    rendered = SpillwaySteepChutePanel._latex_html(r"h_s=\begin{cases}h_k\\h_m\end{cases}")
-
-    assert "该公式暂无法渲染" in rendered
-    assert r"\begin{cases}" not in rendered
-    assert r"\end{cases}" not in rendered
 
 
 def test_refresh_plot_configures_canvas_before_drawing(monkeypatch):
@@ -742,7 +598,7 @@ def test_clear_preserves_inputs_and_cases_but_removes_results(monkeypatch):
     assert panel.input_params == {}
     assert panel.current_result is None
     assert panel.profile_table.rowCount() == 0
-    assert panel.check_table.rowCount() == 0
+    assert panel.formula_btn.isHidden()
 
     panel.deleteLater()
 
@@ -813,7 +669,7 @@ def test_reset_to_default_clears_cases_results_and_inputs(monkeypatch):
     assert panel._all_results == []
     assert panel._input_fields["project_name"].text() == "未命名工程"
     assert panel._case_view(panel._cases[0], 0)["label"] == "工况1"
-    assert panel.summary_text.toPlainText() == ""
+    assert "填写基本参数" in panel.result_text.toPlainText()
 
     panel.deleteLater()
 

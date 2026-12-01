@@ -50,9 +50,18 @@ def bedding_applicable(asset_or_type):
     return section_type != "u_channel"
 
 
+def pipe_seat_support_angle(seat):
+    angle = seat.get("support_angle")
+    return seat.get("angle", 120.) if angle is None else angle
+
+
 def normalized_construction(section_type, construction):
     """Return effective parameters; U-channel structural lining stays intact."""
     result = dict(construction or {})
+    for key in ("pipe_seat", "pipe_support"):
+        seat = result.get(key)
+        if seat and "support_angle" in seat and seat["support_angle"] is None:
+            result[key] = {**seat, "support_angle": pipe_seat_support_angle(seat)}
     if not bedding_applicable(section_type):
         result.update(bedding_thickness=0.0, bedding_extension=0.0)
     return result

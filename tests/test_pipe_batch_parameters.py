@@ -133,3 +133,125 @@ def test_batch_rejects_new_diameter_outside_saved_length_scheme_at_apply(app):
     dialog.accept()
     assert "超过方案适用上限" in dialog.message.text()
     assert dialog.updated_inputs is None and value == before
+
+
+def test_batch_slope_and_sand_bedding_preserve_positioned_special_and_length_materials():
+    from 土石方计算.services.default_section_schemes import ensure_default_section_schemes
+
+    value = save(save(source(), "station", start=10, end=20), "ratio", quantity=20)
+    value, report = ensure_default_section_schemes(value)
+    assert not report["errors"]
+    target = ("route", group(value)["asset_id"])
+
+    result = apply_pipe_batch_parameters(value, [target], {
+        "working_space": 0.92,
+        "bedding_thickness": 0.22,
+        "bedding_angle": 150,
+        "excavation_slope_left": 0.75,
+        "excavation_slope_right": 1.25,
+    })
+    assert result is not None
+    assert validate_section_scheme_bindings(result)["valid"]
+    assert validate_special_pipe_materials(result)["valid"]
+    parts = result["networks"][0]["assets"]
+    ordinary = [part for part in parts if (part["station_start"], part["station_end"]) != (10., 20.)]
+    special = next(part for part in parts if (part["station_start"], part["station_end"]) == (10., 20.))
+    for part in ordinary:
+        assert part["construction"]["working_space_left"] == part["construction"]["working_space_right"] == 0.92
+        assert part["construction"]["pipe_seat"]["base_thickness"] == 0.22
+        assert part["construction"]["pipe_seat"]["support_angle"] == 150.
+        assert part["construction"]["excavation_slope_left"] == 0.75
+        assert part["construction"]["excavation_slope_right"] == 1.25
+    assert special["construction"]["excavation_slope_left"] == 0.75
+    assert special["construction"]["excavation_slope_right"] == 1.25
+    assert (special["construction"].get("pipe_seat") or {}).get("material_role") != "bedding"
+    assert apply_pipe_batch_parameters(result, [target], {
+        "working_space": 0.92,
+        "bedding_thickness": 0.22,
+        "bedding_angle": 150,
+        "excavation_slope_left": 0.75,
+        "excavation_slope_right": 1.25,
+    }) is None
+    assert calculate_workbench(terrain(), result, accuracy=FIXED)[1]["special_pipe_material_items"]
+
+
+def test_batch_unbound_sand_bedding_and_validation_guards(app):
+    from 土石方计算.services.default_section_schemes import ensure_default_section_schemes
+
+    base = {"networks": [network([pipe("p", 0., 20.)], 20.)]}
+    updated = apply_pipe_batch_parameters(base, [("route", "p")], {
+        "bedding_thickness": 0.25,
+        "bedding_angle": 150,
+        "excavation_slope_left": 0.5,
+        "excavation_slope_right": 1.0,
+    })
+    bound, report = ensure_default_section_schemes(updated)
+    assert not report["errors"]
+    assert validate_section_scheme_bindings(bound)["valid"]
+    adopted = bound["networks"][0]["assets"][0]["construction"]
+    assert adopted["bedding_thickness"] == 0.
+    assert adopted["pipe_seat"]["base_thickness"] == 0.25
+    assert adopted["pipe_seat"]["support_angle"] == 150.
+    assert adopted["excavation_slope_left"] == 0.5
+    assert adopted["excavation_slope_right"] == 1.0
+
+    with pytest.raises(ValueError, match="不能超过 360"):
+        apply_pipe_batch_parameters(bound, [("route", "p")], {"bedding_angle": 361})
+    chord = deepcopy(bound)
+    chord["networks"][0]["assets"][0]["construction"]["pipe_seat"]["bottom_width_mode"] = "support_chord"
+    with pytest.raises(ValueError, match="小于 180"):
+        apply_pipe_batch_parameters(chord, [("route", "p")], {"bedding_angle": 180})
+    staged = deepcopy(bound)
+    staged["networks"][0]["assets"][0]["construction"]["excavation_stages_left"] = [{"height": 2.0, "slope": 0.5}]
+    with pytest.raises(ValueError, match="分级放坡"):
+        apply_pipe_batch_parameters(staged, [("route", "p")], {"excavation_slope_left": 1.0})
+
+    encased = deepcopy(base)
+    encased["networks"][0]["assets"][0]["construction"]["encasement"] = {
+        "enabled": True, "side_thickness": 0.2, "bottom_thickness": 0.2, "top_thickness": 0.2,
+    }
+    encased["networks"][0]["assets"][0]["construction"]["pipe_seat"] = {"enabled": False}
+    with pytest.raises(ValueError, match="未采用砂垫层"):
+        apply_pipe_batch_parameters(encased, [("route", "p")], {"bedding_thickness": 0.2})
+    dialog = PipeBatchParametersDialog(encased, selected_keys=[("route", "p")], lock_targets=True)
+    assert not dialog.field_checks["bedding_thickness"].isEnabled()
+    assert not dialog.field_checks["bedding_angle"].isEnabled()
+
+
+def test_locked_targets_dialog_hides_redundant_checklist_and_toggles_readonly_summary(app):
+    from 土石方计算.services.default_section_schemes import ensure_default_section_schemes
+
+    first, second = pipe("p1", 0., 20.), pipe("p2", 20., 50.)
+    first["construction"]["excavation_slope_left"] = second["construction"]["excavation_slope_left"] = 1.0
+    first["construction"]["excavation_slope_right"] = second["construction"]["excavation_slope_right"] = 1.0
+    value, _ = ensure_default_section_schemes({"networks": [network([first, second], 50.)]})
+    keys = [("route", "p1"), ("route", "p2")]
+
+    dialog = PipeBatchParametersDialog(value, selected_keys=keys, lock_targets=True)
+    assert dialog._keys() == keys
+    assert dialog.targets.isHidden()
+    assert all(button.isHidden() for button in dialog._selection_buttons)
+    assert dialog.targets_label.text() == "将应用到已选 2 个管段"
+    assert dialog.targets_toggle.text() == "查看已选管段"
+    assert dialog.edits["bedding_thickness"].text() == "0.1"
+    assert dialog.edits["bedding_angle"].text() == "120"
+    assert dialog.edits["excavation_slope_left"].text() == "1"
+    assert dialog.edits["excavation_slope_right"].text() == "1"
+
+    dialog.targets_toggle.click()
+    assert not dialog.targets.isHidden()
+    assert dialog.targets_toggle.text() == "收起已选管段"
+    assert dialog.targets.count() == 2
+    assert all(not (dialog.targets.item(i).flags() & Qt.ItemIsUserCheckable) for i in range(2))
+    dialog.targets_toggle.click()
+    assert dialog.targets.isHidden()
+
+    for field, text in (("bedding_thickness", "0.2"), ("excavation_slope_left", "0.75")):
+        dialog.field_checks[field].setChecked(True)
+        dialog.edits[field].setText(text)
+    dialog.accept()
+    assert dialog.updated_inputs is not None
+    for part in dialog.updated_inputs["networks"][0]["assets"]:
+        assert part["construction"]["pipe_seat"]["base_thickness"] == 0.2
+        assert part["construction"]["excavation_slope_left"] == 0.75
+        assert part["construction"]["excavation_slope_right"] == 1.0

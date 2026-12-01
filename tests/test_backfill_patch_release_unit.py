@@ -242,7 +242,7 @@ def test_prepare_backfill_patch_artifacts_rejects_patch_near_full_package(
 
 
 def test_build_backfilled_version_data_preserves_full_package_fields(tmp_path):
-    """回补 Gist 时只补补丁字段，不改原有全量包字段。"""
+    """回补保留全量包及其兼容地址，清除旧镜像并补齐补丁地址。"""
     patch_zip = tmp_path / "CanalHydraulicCalc-V1.3.4-patch.zip"
     patch_zip.write_bytes(b"patch-data")
     existing = {
@@ -250,6 +250,8 @@ def test_build_backfilled_version_data_preserves_full_package_fields(tmp_path):
         "download_url": "https://example.com/full.zip",
         "download_url_direct": "https://example.com/full.zip",
         "download_url_proxy": "https://proxy.example/full.zip",
+        "download_url_mirrors": ["https://mirror.test/full.zip"],
+        "patch_url_mirrors": ["https://mirror.test/old-patch.zip"],
         "changelog": "- 旧说明",
         "release_date": "2026-04-16",
         "min_version": "1.0.0",
@@ -272,7 +274,8 @@ def test_build_backfilled_version_data_preserves_full_package_fields(tmp_path):
     assert merged["patch_url"] == "https://github.com/example/patch.zip"
     assert merged["patch_url_direct"] == "https://github.com/example/patch.zip"
     assert merged["patch_url_proxy"] == "https://github.com/example/patch.zip"
-    assert merged["patch_url_mirrors"] == []
+    assert "download_url_mirrors" not in merged
+    assert "patch_url_mirrors" not in merged
     assert merged["patch_size_mb"] == 5.4
     assert merged["patch_sha256"] == release_snapshot.sha256_file(str(patch_zip))
     assert merged["min_patch_version"] == "1.3.0"

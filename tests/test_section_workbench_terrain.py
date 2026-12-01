@@ -36,7 +36,6 @@ def test_points_use_original_double_zero_negative_and_ignore_numeric_labels(tmp_
     assert tin.import_report["ignored_label_count"] == 1
     assert tin.import_report["source_sha256"] == digest
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    assert tin.import_report["uses_rhino"] is False
 
 
 def test_combined_constrains_real_contour_and_points_comparison(tmp_path):
@@ -301,19 +300,17 @@ def test_cancellation_stops_import_without_modifying_source(tmp_path):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
 
-def test_dxf_path_never_imports_rhino_bridge_or_solid_calculator(tmp_path, monkeypatch):
+def test_dxf_path_does_not_import_solid_calculator(tmp_path, monkeypatch):
     import builtins
     path = make_dxf(tmp_path, scattered)
     original_import = builtins.__import__
 
     def guarded(name, *args, **kwargs):
-        assert name not in ("Rhino", "rhino3dm", "土石方计算.services.network_calculator")
-        assert not name.startswith("土石方计算.bridge")
+        assert name != "土石方计算.services.network_calculator"
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded)
     tin = load_terrain(path)
-    assert tin.import_report["uses_rhino"] is False
 
 
 def test_dwg_conversion_uses_copied_readonly_library_isolated_profile(tmp_path, monkeypatch):
@@ -344,4 +341,3 @@ def test_dwg_conversion_uses_copied_readonly_library_isolated_profile(tmp_path, 
     assert report["source_unchanged"]
     assert source.read_bytes() == b"original"
     assert "/isolate" in calls[1][0]
-    assert report["uses_rhino"] is False

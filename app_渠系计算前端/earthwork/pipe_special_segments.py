@@ -549,10 +549,9 @@ class PipeSpecialSegmentsWidget(QWidget):
         index = self._fill_scope_options(mode, wanted, hint=(draft or {}).get("spec_hint"))
         self.notice.setVisible(bool(self.notice.text()))
         self._loading = False
-        if self._groups and draft and (index >= 0 or not draft.get("editing")
-                                        and (self.spec.count() == 1 or mode == "station")):
-            if draft.get("editing"):
-                draft.setdefault("editing_group", draft["group"])
+        if self._groups and draft and draft.get("editing"):
+            self._restore_record_edit(draft)
+        elif self._groups and draft and (index >= 0 or self.spec.count() == 1 or mode == "station"):
             if draft.get("mode") != "station":
                 draft["group"] = self._group()["group_id"]
             self._editor()
@@ -562,6 +561,49 @@ class PipeSpecialSegmentsWidget(QWidget):
                 self.notice.setText("草稿原规格已变化。选择当前规格后可继续填写。")
                 self.notice.show()
         self._update_page_visibility(self.pages.currentIndex())
+        return True
+
+    def _restore_record_edit(self, draft):
+        dirty = self._draft_owner in self._unapplied_owners()
+        self._list()
+        previous_group = draft.get("editing_group", draft["group"])
+        matches = [r for r in self._records if r["key"] == draft["editing"]]
+        matches = [r for r in matches if r["group_id"] == previous_group] or matches
+        record = matches[0] if len(matches) == 1 else None
+        if not dirty:
+            if record is None:
+                self._drafts.pop(self._draft_owner, None)
+            else:
+                self._edit_record(record)
+            return
+        if record is not None and self._rebase_record_draft(draft, record, previous_group):
+            index = self._fill_scope_options(draft["mode"], draft["group"], hint=draft.get("spec_hint"))
+            if index >= 0 or draft["mode"] == "station":
+                self._editor()
+                return
+        self.notice.setText("草稿已保留，请核对原特殊段及其规格。")
+        self.notice.show()
+
+    def _rebase_record_draft(self, draft, record, previous_group):
+        latest = self._record_draft(record)
+        original = draft.get("original_overrides")
+        if original is None:
+            # Older projects store a signature but no editable baseline.
+            for candidate in (latest["overrides"], draft["overrides"]):
+                if self._edit_signature({**latest, "overrides": candidate}) == draft.get("original_edit"):
+                    original = candidate
+                    break
+            if original is None:
+                return False
+        current = deepcopy(latest["overrides"])
+        current.update({path: value for path, value in draft["overrides"].items()
+                        if path not in original or original[path] != value})
+        for path in original.keys() - draft["overrides"].keys():
+            current.pop(path, None)
+        if draft["group"] == previous_group:
+            draft["group"] = record["group_id"]
+        draft.update(editing_group=record["group_id"], overrides=current,
+                     original_overrides=latest["overrides"], original_edit=self._edit_signature(latest))
         return True
 
     def _spec_hint(self, group):
@@ -783,13 +825,22 @@ class PipeSpecialSegmentsWidget(QWidget):
         row = self.table.currentRow()
         if row < 0:
             return
-        r = self._records[row]
+        self._edit_record(self._records[row])
+        self.draft_changed.emit()
+
+    def _edit_record(self, r):
+        self._fill_scope_options(r["mode"], r["group_id"])
+        draft = self._record_draft(r)
+        draft["original_overrides"] = deepcopy(r["overrides"])
+        self._drafts[self._draft_owner] = draft
+        self._editor()
+
+    def _record_draft(self, r):
         percent = r.get("percent")
         local_ratio = self._route_level and r["mode"] == "ratio" and r.get("percent_basis") != "whole_pipe"
         if local_ratio:
             percent = r.get("whole_pipe_percent")
         ratio_text = format(percent, ".16g") if r["mode"] == "ratio" and percent is not None else ""
-        self._fill_scope_options(r["mode"], r["group_id"])
         draft = {"group":r["group_id"], "editing_group":r["group_id"],
             "editing":r["key"], "mode":r["mode"],
             "scheme":r["scheme"]["scheme_id"], "overrides":deepcopy(r["overrides"]),
@@ -801,9 +852,7 @@ class PipeSpecialSegmentsWidget(QWidget):
             draft["legacy_ratio"] = {"display": ratio_text, "percent": r["percent"]}
         if self._route_level:
             draft["ratio_basis"] = "whole_pipe"
-        self._drafts[self._draft_owner] = draft
-        self._editor()
-        self.draft_changed.emit()
+        return draft
 
     def _editor(self):
         draft = self._draft()
@@ -1303,7 +1352,7 @@ class PipeSpecialSegmentsWidget(QWidget):
         return self.finish_inline_edit() and (self._before_commit is None or self._before_commit())
 
     def save(self):
-        if not self._can_commit():
+        if self.pages.currentIndex() != 1 or not self._can_commit():
             return False
         draft, group, scheme = self._draft(), self._group(),self._scheme()
         try:

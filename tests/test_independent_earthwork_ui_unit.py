@@ -1,7 +1,6 @@
 """独立算量工作台：真实后台、文件身份、工程保存和迟到结果边界。
 
-仅替代外部 Rhino 会话。地形读入、算量核心、Qt 任务线程及成果写入
-均使用实际实现；线程门用于重现用户在任务结束前改变工程的情形。
+测试覆盖地形读入、算量、Qt 后台任务和成果写入，并复现任务结束前切换工程的情况。
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QTableWidgetItem, QDialog, QMessageBox
 
 from app_渠系计算前端.earthwork.independent_panel import IndependentEarthworkPanel, IndependentSlopeDialog
-from app_渠系计算前端.earthwork.panel import EarthworkPanel
 from app_渠系计算前端.project_codec import ProjectCodec, ProjectFormatError
 from 土石方计算.io.independent_terrain import load_terrain
 from 土石方计算.io.independent_exporter import export_result
@@ -41,20 +39,6 @@ def wait_for(app, condition, timeout=15):
     assert condition(), "Qt后台任务未在限定时间内完成"
 
 
-class ExternalWorkspace:
-    """真实 UI 的外部会话接缝，不创建 Rhino 或网络服务。"""
-    def __init__(self, data=None):
-        self.data = {"schema_version": "1.0", "project_id": "independent-ui-test", "assets": [],
-                     "terrain": None, "last_result": None, **copy.deepcopy(data or {})}
-        self.closed = False
-    def status(self):
-        return {"connected": False, "job_state": "DRAFT", "events": []}
-    def to_dict(self):
-        return copy.deepcopy(self.data)
-    def close(self):
-        self.closed = True
-
-
 @pytest.fixture
 def ui():
     app = QApplication.instance() or QApplication([])
@@ -65,8 +49,8 @@ def ui():
     if "Microsoft YaHei" in QFontDatabase.families():
         app.setFont(QFont("Microsoft YaHei",9))
     panels, releases = [], []
-    def create(*, outer=False):
-        panel = EarthworkPanel(workspace_factory=ExternalWorkspace) if outer else IndependentEarthworkPanel()
+    def create():
+        panel = IndependentEarthworkPanel()
         panels.append(panel)
         return panel
     yield app, create, releases
@@ -74,10 +58,7 @@ def ui():
         release.set()
     for panel in panels:
         panel.shutdown()
-        runner = panel.independent_panel.runner if isinstance(panel, EarthworkPanel) else panel.runner
-        assert runner.wait(5000)
-        if isinstance(panel, EarthworkPanel):
-            assert panel.calculation_runner.wait(5000)
+        assert panel.runner.wait(5000)
         panel.close()
         panel.deleteLater()
     app.processEvents()
@@ -910,46 +891,6 @@ def test_loader_rejects_source_changed_during_read(mesh_file, monkeypatch):
         loader.load_terrain(mesh_file)
 
 
-def test_same_file_different_native_meshes_have_distinct_quantity_identity(tmp_path):
-    rhino3dm = pytest.importorskip("rhino3dm")
-    from tools.terrain_mesh_reader.reader import HELPER
-    if not HELPER.is_file() or os.name != "nt":
-        pytest.skip("需要已构建的 Windows 官方地形读取器")
-    model = rhino3dm.File3dm()
-    model.Settings.ModelUnitSystem = rhino3dm.UnitSystem.Meters
-    for elevation in (10, 20):
-        mesh = rhino3dm.Mesh()
-        for x,y in ((-30,-30),(30,-30),(30,30),(-30,30)):
-            mesh.Vertices.Add(x,y,elevation)
-        mesh.Faces.AddFace(0,1,2)
-        mesh.Faces.AddFace(0,2,3)
-        model.Objects.AddMesh(mesh)
-    path = tmp_path / "双地形.3dm"
-    assert model.Write(str(path), 8)
-    with pytest.raises(ValueError, match="mesh count=2"):
-        load_terrain(path)
-    inputs = {"mode":"site", "site_boundary":[[-2,-2],[2,-2],[2,2],[-2,2]],
-        "bottom_elevation":7,"site_grades":[{"ratio":0,"height":None,"berm_width":0}]}
-    first = calculate_request(load_terrain(path,mesh_index=0),inputs)[1]
-    second = calculate_request(load_terrain(path,mesh_index=1),inputs)[1]
-    assert first["excavation_volume"] == 48
-    assert second["excavation_volume"] == 208
-    assert first["terrain"]["source_sha256"] == second["terrain"]["source_sha256"]
-    assert first["terrain"]["mesh_index"] == 0
-    assert second["terrain"]["mesh_index"] == 1
-    assert first["input_hash"] != second["input_hash"]
-
-
-def test_mesh_selection_invalidates_loaded_result_and_roundtrips(ui,mesh_file):
-    panel = ready_panel(ui,mesh_file)
-    panel.mesh_index.setValue(1)
-    assert panel._tin is None and panel._result is None
-    assert not panel.export_button.isEnabled()
-    restored = ui[1]()
-    restored.from_project_dict(panel.to_project_dict())
-    assert restored.mesh_index.value() == 1
-
-
 def test_line_declaration_does_not_resolve_conflicting_section_sizes(ui,mesh_file):
     panel = ui[1]()
     conflicting = asset()
@@ -965,12 +906,10 @@ def test_line_declaration_does_not_resolve_conflicting_section_sizes(ui,mesh_fil
     assert "断面" in panel.messages.toPlainText()
 
 
-def test_outer_default_tab_normalization_and_old_workspace_compatibility(ui):
-    panel = ui[1](outer=True)
-    assert panel.calculation_tabs.currentIndex() == 0
-    assert panel.calculation_tabs.tabText(0) == "独立算量"
-    panel.independent_panel._set_rows(panel.independent_panel.line_table, [["0","1","", ""], ["", "", "", ""]])
-    saved = panel.to_project_dict()
+def test_project_normalization_preserves_independent_inputs(ui):
+    panel = ui[1]()
+    panel._set_rows(panel.line_table, [["0","1","", ""], ["", "", "", ""]])
+    saved = {"schema_version": "1.0", "independent": panel.to_project_dict()}
     source = {"version":"2.0", "earthwork_panel":saved, "future_annotation":{"note":"原样"}}
     before = copy.deepcopy(source)
     normalized = ProjectCodec.normalize(source)
@@ -978,12 +917,6 @@ def test_outer_default_tab_normalization_and_old_workspace_compatibility(ui):
     assert normalized["earthwork_panel"]["independent"] == saved["independent"]
     assert ProjectCodec.normalize(normalized) == normalized
     assert normalized["future_annotation"] == source["future_annotation"]
-    panel.from_project_dict({"schema_version":"1.0","assets":[asset()]})
-    assert panel.asset_table.rowCount() == 1
-    assert panel.independent_panel._asset is None
-    assert panel.independent_panel._result is None
-
-
 @pytest.mark.parametrize("independent", [[], {"schema_version":"9.0"}])
 def test_bad_independent_block_is_rejected_before_project_ui_restore(independent):
     with pytest.raises(ProjectFormatError):

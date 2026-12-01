@@ -23,7 +23,6 @@ def test_generated_contours_intersect_original_triangles_without_retin_or_height
     np.testing.assert_allclose(level["segments"][0],[[5.,0.,5.],[10.,5.,5.]])
     np.testing.assert_array_equal(tin.points,old_points);np.testing.assert_array_equal(tin.triangles,old_faces)
     assert display["metadata"]["method"]=="original_triangle_horizontal_intersection"
-    assert not display["metadata"]["uses_rhino"]
 
 
 def test_vertex_crossings_duplicate_edges_and_flat_faces_do_not_create_diagonal_contours():

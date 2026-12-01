@@ -3,14 +3,12 @@ import copy
 import csv
 import json
 import os
-from pathlib import Path
 import time
 import threading
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-import rhino3dm as r
 
 from 土石方计算.services.network_alignment import build_ip_alignment
 from 土石方计算.services.network_project import load_network, validate_network_extent, calculate_network_request
@@ -20,11 +18,12 @@ from 土石方计算.io.network_exporter import export_network_result
 
 @pytest.fixture
 def full_input(tmp_path):
-    mesh=r.Mesh(); mesh.Vertices.UseDoublePrecisionVertices=True
-    for p in [(-20,-20,10),(30,-20,10),(30,20,10),(-20,20,10)]: mesh.Vertices.Add(*p)
-    mesh.Faces.AddFace(0,1,2);mesh.Faces.AddFace(0,2,3)
-    model=r.File3dm();model.Settings.ModelUnitSystem=r.UnitSystem.Meters;model.Objects.AddMesh(mesh,r.ObjectAttributes())
-    terrain=tmp_path/'原地形.3dm';assert model.Write(str(terrain),8)
+    terrain = tmp_path / "原地形.json"
+    terrain.write_text(json.dumps({
+        "points": [[-20, -20, 10], [30, -20, 10], [30, 20, 10], [-20, 20, 10]],
+        "triangles": [[0, 1, 2], [0, 2, 3]],
+        "units": "m",
+    }), encoding="utf-8")
     network={'schema_version':'1.0','test_only':True,'name':'完整测试沟槽',
         'alignment':build_ip_alignment([{'x':0,'y':0},{'x':10,'y':0}]).to_dict(),
         'assets':[{'asset_id':'a','name':'暗涵','enabled':True,'station_start':0,'station_end':10,'section_type':'rectangular_culvert',
@@ -45,7 +44,7 @@ def test_full_network_rejects_gaps_and_disabled_assets(full_input):
     with pytest.raises(ValueError,match='未启用'):validate_network_extent(bad)
 
 
-@pytest.mark.parametrize('suffix',['.json','.csv','.3dm','.dxf'])
+@pytest.mark.parametrize('suffix',['.json','.csv','.dxf'])
 def test_saved_full_network_matches_hand_quantities_and_preserves_source(full_input,tmp_path,suffix):
     terrain,path=full_input;before=terrain.read_bytes();network,identity=load_network(path)
     result,payload=calculate_network_request(load_terrain(terrain),network,accuracy={'profile_step':5.,'max_refinements':2})
@@ -56,15 +55,7 @@ def test_saved_full_network_matches_hand_quantities_and_preserves_source(full_in
     target=tmp_path/('全线成果_TEST'+suffix)
     export_network_result(payload,target,result)
     assert terrain.read_bytes()==before
-    if suffix=='.3dm':
-        audit=json.loads(target.with_suffix('.3dm.audit.json').read_text(encoding='utf8'))
-        assert audit['full_original_terrain_exact']
-        assert audit['saved_curve_xyz_exact']
-        assert audit['quantity_requires_closed_solids'] is False
-        assert audit['added_curve_count'] > 0
-        reopened=r.File3dm.Read(str(target))
-        assert any(obj.Attributes.GetUserString('qx_section_role')=='backfill' for obj in reopened.Objects)
-    elif suffix=='.dxf':
+    if suffix=='.dxf':
         import ezdxf
         drawing=ezdxf.readfile(target);assert not drawing.audit().errors
         assert len(drawing.modelspace().query('LWPOLYLINE[layer=="周边回填"]'))>0

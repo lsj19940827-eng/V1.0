@@ -442,7 +442,7 @@ class CaseResultNavigationBar(QWidget):
         super().showEvent(event)
         if self._chips:
             self._schedule_height_sync()
-            QTimer.singleShot(0, self._schedule_height_sync)
+            QTimer.singleShot(0, self, self._schedule_height_sync)
 
     def eventFilter(self, obj, event):
         if (
@@ -458,7 +458,7 @@ class CaseResultNavigationBar(QWidget):
         if self._height_sync_pending:
             return
         self._height_sync_pending = True
-        QTimer.singleShot(0, self._sync_height_to_contents)
+        QTimer.singleShot(0, self, self._sync_height_to_contents)
 
     def _sync_height_to_contents(self):
         self._height_sync_pending = False

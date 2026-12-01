@@ -257,12 +257,12 @@ def build_backfilled_version_data(
     patch_size_mb: float,
     min_patch_version: str,
 ) -> dict:
-    """在现有 Gist 数据上只补齐 patch 字段。"""
-    merged = dict(existing_version_data)
+    """保留全量包信息，更新补丁并移除旧镜像地址。"""
+    merged = release_snapshot.strip_patch_fields(existing_version_data)
+    merged.pop("download_url_mirrors", None)
     merged["patch_url"] = patch_url_direct
     merged["patch_url_direct"] = patch_url_direct
     merged["patch_url_proxy"] = patch_url_direct
-    merged["patch_url_mirrors"] = []
     merged["patch_size_mb"] = patch_size_mb
     merged["min_patch_version"] = min_patch_version
     merged["patch_base_version"] = min_patch_version

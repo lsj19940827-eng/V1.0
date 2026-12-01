@@ -13,7 +13,7 @@ from shapely.geometry import mapping
 
 from .contracts import ConstructionInputError
 from .pipe_dimensions import CONSTRUCTION_WALL, MATERIAL_OUTER
-from .section_scheme_catalog import is_selectable_section_scheme
+from .section_scheme_catalog import fixed_excavation_fields, is_selectable_section_scheme
 from .replacement_geometry import (
     WORK_SPACES, confirmed_slope, project_work_space, replacement_overrides, adopt_replacement_geometry,
 )
@@ -501,6 +501,10 @@ def draft_special_material_fields(general_asset, scheme, overrides):
     for path, value in {**fields, **retained}.items():
         if value is not None:
             _set(asset, path, value)
+    for path, value in fixed_excavation_fields(scheme.get("scheme_id")).items():
+        retained.pop(path, None)
+        fields[path] = value
+        _set(asset, path, value)
     adopt_replacement_geometry(asset, scheme, fields, retained)
     asset["section_scheme_user_overrides"] = retained
     return asset, fields

@@ -317,21 +317,15 @@ def calculation_code_binding():
         "core/cross_section.py", "core/volume_calculator.py", "core/construction_geometry.py",
         "models/alignment.py", "models/section.py", "models/terrain.py",
         "services/independent_calculator.py", "services/independent_project.py",
-        "core/site_excavation.py", "io/independent_terrain.py",
-        "io/independent_model_exporter.py"]]
-    module_paths.extend([Path(__file__), ROOT / "tools/terrain_mesh_reader/reader.py",
-                         ROOT / "tools/terrain_mesh_reader/Program.cs"])
+        "core/site_excavation.py", "core/tin_builder.py", "io/independent_terrain.py",
+        "io/dxf_terrain_reader.py", "io/terrain_preprocessor.py", "io/terrain_filter_acad.cs",
+        "io/terrain_corridor.py"]]
+    module_paths.append(Path(__file__))
     return {str(p.relative_to(ROOT)): file_hash(p) for p in module_paths if p.exists()}
-
-
-def reader_binary_binding():
-    directory = ROOT / "tools/terrain_mesh_reader/bin"
-    return {p.name: file_hash(p) for p in directory.glob("*") if p.is_file()}
 
 
 def run(output: Path, terrain: Path, workbook: Path, max_reach_length=160.0) -> dict:
     code_binding = calculation_code_binding()
-    binary_binding = reader_binary_binding()
     from 土石方计算.io.independent_terrain import load_terrain
     from 土石方计算.models.alignment import Alignment
     from 土石方计算.models.section import DesignProfile, ExcavationSlope, SlopeGrade
@@ -344,7 +338,7 @@ def run(output: Path, terrain: Path, workbook: Path, max_reach_length=160.0) -> 
     started = time.perf_counter()
     output.mkdir(parents=True, exist_ok=True)
     terrain_source_hash = file_hash(terrain)
-    tin = load_terrain(terrain)
+    tin = load_terrain(terrain, terrain_options={"export_clean_terrain": False})
     source_metadata = dict(getattr(tin, "import_report", {}))
     original_counts = len(tin.points), len(tin.triangles)
     original_z_range = float(np.min(tin.points[:, 2])), float(np.max(tin.points[:, 2]))
@@ -402,18 +396,17 @@ def run(output: Path, terrain: Path, workbook: Path, max_reach_length=160.0) -> 
         if reloaded != json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False)):
             raise AssertionError(f"JSON readback failed: {name}")
         artifact_hashes[path.name] = file_hash(path)
-    if code_binding != calculation_code_binding() or binary_binding != reader_binary_binding():
-        raise RuntimeError("Calculation code or reader bytes changed during acceptance; rerun before binding evidence")
+    if code_binding != calculation_code_binding():
+        raise RuntimeError("Calculation code changed during acceptance; rerun before binding evidence")
     report = {"schema_version": 1, "created_at_utc": datetime.now(timezone.utc).isoformat(),
               "test_only": True, "formal_design_quantity": False,
-              "purpose": "真实原生地形和真实路线上的独立算量算法验收；示例设计不代表施工设计",
+              "purpose": "使用实际地形和路线核对独立算量算法",
               "terrain": {"path": str(terrain.resolve()), "sha256": file_hash(terrain),
-                          "mesh_index": source_metadata.get("mesh_index"),
                           "units": source_metadata.get("units", "m"),
                           "point_count": original_counts[0], "triangle_count": original_counts[1],
                           "local_point_count": len(tin.points), "local_triangle_count": len(tin.triangles),
                           "z_min": original_z_range[0], "z_max": original_z_range[1],
-                          "topology": "读取已保存原生Mesh，未重建网"},
+                          "topology": source_metadata.get("topology")},
               "route": input_info,
               "reach": {"source_rows": reach["source_rows"], "start_station": s0,
                         "end_station": s0 + length, "origin": origin.tolist(),
@@ -430,7 +423,6 @@ def run(output: Path, terrain: Path, workbook: Path, max_reach_length=160.0) -> 
               "source_sha256_unchanged": input_info["sha256"] == file_hash(workbook),
               "terrain_sha256_unchanged": terrain_source_hash == file_hash(terrain),
               "code_sha256": code_binding,
-              "reader_sha256": binary_binding,
               "elapsed_seconds": time.perf_counter() - started,
               "passed": all(c["passed"] for c in checks) and bool(sloped.converged)}
     (output / "acceptance.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
@@ -443,8 +435,8 @@ def run(output: Path, terrain: Path, workbook: Path, max_reach_length=160.0) -> 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "outputs/independent_earthwork_20261014")
-    parser.add_argument("--terrain", type=Path, default=ROOT / "联动rhino8的测试文件/自动裁剪与高程筛查_20261013/罗寂寺_仅GCD_自动范围地形.3dm")
-    parser.add_argument("--workbook", type=Path, default=ROOT / "联动rhino8的测试文件/1  罗寂寺支渠批量计算用表.xlsx")
+    parser.add_argument("--terrain", type=Path, required=True, help="Survey drawing, point table, or TIN mesh")
+    parser.add_argument("--workbook", type=Path, required=True, help="Workbook containing the route")
     parser.add_argument("--max-reach-length", type=float, default=160.0,
                         help="Limit the real test reach without decimating or rebuilding terrain")
     args = parser.parse_args()

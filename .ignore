@@ -14,8 +14,6 @@
 /.release-snapshots/
 /.release-work-*/
 /dist/
-/integrations/rhino8/grasshopper/acceptance/
-/integrations/rhino8/test_output/
 
 # 本地环境和临时测试目录
 /.venv/

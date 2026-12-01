@@ -92,7 +92,7 @@ def test_project_codec_can_import_exact_earthwork_data_module(module, function):
     assert check_source(source, "app_渠系计算前端/project_codec.py") == []
     # 新模块只开放其准确路径，不能顺带放行相邻面板或名称相似的模块。
     for source in (
-        "from .earthwork.panel import EarthworkPanel",
+        "from .earthwork.workbench_panel import SectionWorkbenchPanel",
         f"from .earthwork.{module}_ui import Panel",
         "from . import earthwork",
     ):
@@ -106,10 +106,10 @@ def test_project_codec_can_import_exact_earthwork_data_module(module, function):
     "from PySide6.QtCore import QObject",
     "from PyQt6 import QtWidgets",
     "import qfluentwidgets",
-    "from .panel import EarthworkPanel",
+    "from .workbench_panel import SectionWorkbenchPanel",
     "from .. import styles",
-    "import app_渠系计算前端.earthwork.panel",
-    "importlib.import_module('app_渠系计算前端.earthwork.panel')",
+    "import app_渠系计算前端.earthwork.workbench_panel",
+    "importlib.import_module('app_渠系计算前端.earthwork.workbench_panel')",
 ])
 def test_earthwork_data_module_itself_cannot_import_ui(source, module):
     issues = check_source(source, f"app_渠系计算前端/earthwork/{module}.py")
@@ -129,7 +129,7 @@ def test_domain_still_cannot_import_earthwork_frontend_data_module(module, funct
 
 
 def test_earthwork_state_resources_and_package_entries_import_without_gui():
-    # 独立进程从空模块表导入，连同两个包入口一起证明没有隐式加载 Qt 或 Rhino。
+    # 在独立进程核对纯数据模块和包入口的导入边界。
     script = r'''
 import importlib.abc
 import os
@@ -142,9 +142,9 @@ platform._uname_cache = None
 sys.path.insert(0, os.getcwd())
 class BlockGui(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.startswith(("PySide", "PyQt", "qfluentwidgets", "tkinter", "Rhino", "rhinoinside")):
-            raise AssertionError("纯数据导入触及界面或 Rhino：" + fullname)
-        if fullname in {"app_渠系计算前端.earthwork.panel", "app_渠系计算前端.styles"}:
+        if fullname.startswith(("PySide", "PyQt", "qfluentwidgets", "tkinter")):
+            raise AssertionError("纯数据导入触及界面：" + fullname)
+        if fullname in {"app_渠系计算前端.earthwork.workbench_panel", "app_渠系计算前端.styles"}:
             raise AssertionError("纯数据导入触及相邻界面：" + fullname)
         return None
 sys.meta_path.insert(0, BlockGui())
@@ -159,7 +159,7 @@ project = {"version": "2.0", "earthwork_panel": payload}
 restored = restore_project_resources(project, "pure_import_test.qxproj")
 assert restored == project and restored is not project
 assert callable(prepare_project_resources)
-assert not any(name.startswith(("PySide", "PyQt", "qfluentwidgets", "Rhino")) for name in sys.modules)
+assert not any(name.startswith(("PySide", "PyQt", "qfluentwidgets")) for name in sys.modules)
 print("PURE_EARTHWORK_IMPORT_OK")
 '''
     result = subprocess.run(

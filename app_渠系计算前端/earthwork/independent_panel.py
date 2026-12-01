@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
-    QPushButton, QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QCheckBox,
+    QPushButton, QLineEdit, QComboBox, QDoubleSpinBox, QCheckBox,
     QTableWidget, QTableWidgetItem, QHeaderView, QTabWidget, QGroupBox,
     QFileDialog, QMessageBox, QPlainTextEdit, QSplitter, QDialog, QDialogButtonBox)
 
@@ -89,10 +89,9 @@ class IndependentEarthworkPanel(QWidget):
     progress_event = Signal(str, float, str)
     _task_progress_event = Signal(int, str, float, str)
 
-    def __init__(self, parent=None, *, terrain_provider=None, assets_provider=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("independentEarthworkPanel")
-        self._terrain_provider, self._assets_provider = terrain_provider, assets_provider
         self._tin = None
         self._result = None
         self._result_object = None
@@ -124,26 +123,17 @@ class IndependentEarthworkPanel(QWidget):
         title = QLabel("独立挖填算量")
         title.setStyleSheet("font-size:21px;font-weight:600;color:#17365D")
         layout.addWidget(title)
-        note = QLabel("复用 Rhino 已有地形三角网，保留真实峰谷和折坡。天然挖方、结构回填、新增填筑分别统计。")
+        note = QLabel("天然挖方、结构回填、新增填筑分别统计。")
         note.setWordWrap(True)
         layout.addWidget(note)
         row = QHBoxLayout()
         self.terrain_path = QLineEdit()
-        self.terrain_path.setPlaceholderText("Rhino 地形 3DM / 已有网格 JSON、NPZ、DXF")
+        self.terrain_path.setPlaceholderText("测量地形或已有三角网")
         self.terrain_path.textEdited.connect(self._terrain_changed)
         row.addWidget(self.terrain_path, 1)
-        row.addWidget(QLabel("网格序号"))
-        self.mesh_index = QSpinBox()
-        self.mesh_index.setRange(-1, 100000)
-        self.mesh_index.setSpecialValueText("自动")
-        self.mesh_index.setValue(-1)
-        self.mesh_index.setToolTip("单网格可用自动；多网格 3DM 须填写从 0 开始的网格序号。")
-        self.mesh_index.valueChanged.connect(self._terrain_changed)
-        row.addWidget(self.mesh_index)
         self.load_button = self._button("读取地形网格", self.choose_terrain, row)
-        self._button("复用联动页已选地形", self.use_bound_terrain, row)
         layout.addLayout(row)
-        self.terrain_label = QLabel("尚未读取地形。等高线、点云先通过 Rhino 原生功能建网。")
+        self.terrain_label = QLabel("尚未读取地形")
         self.terrain_label.setWordWrap(True)
         layout.addWidget(self.terrain_label)
         self.mode_tabs = QTabWidget()
@@ -151,7 +141,6 @@ class IndependentEarthworkPanel(QWidget):
         line_layout = QVBoxLayout(line_page)
         row = QHBoxLayout()
         self._button("导入线路表 / 工程数据", self.choose_line, row)
-        self._button("读取联动页建筑物", self.use_bound_assets, row)
         self.asset_combo = QComboBox()
         self.asset_combo.currentIndexChanged.connect(self._select_asset)
         row.addWidget(self.asset_combo, 1)
@@ -359,7 +348,6 @@ class IndependentEarthworkPanel(QWidget):
     def _busy(self, busy):
         self.mode_tabs.setEnabled(not busy)
         self.terrain_path.setEnabled(not busy)
-        self.mesh_index.setEnabled(not busy)
         self.test_only.setEnabled(not busy)
         for field in (self.interval, self.search_width, self.tolerance):
             field.setEnabled(not busy)
@@ -410,20 +398,16 @@ class IndependentEarthworkPanel(QWidget):
             self.runner.cancel()
 
     def choose_terrain(self):
-        path, _ = QFileDialog.getOpenFileName(self, "读取已有地形网格", "", "地形网格 (*.3dm *.json *.npz *.dxf)")
+        path, _ = QFileDialog.getOpenFileName(self, "读取地形资料", "", "地形资料 (*.dwg *.dxf *.csv *.xyz *.txt *.tsv *.npz *.json)")
         if path:
             self.load_terrain(path)
 
-    def load_terrain(self, path, *, mesh_index=None):
+    def load_terrain(self, path):
         from 土石方计算.io.independent_terrain import load_terrain
-        if mesh_index is not None:
-            self.mesh_index.setValue(mesh_index)
-        selected = self.mesh_index.value()
-        selected = selected if selected >= 0 else None
         self.terrain_path.setText(str(path))
         self._terrain_changed()
         self._submit_task("读取地形", "正在读取地形三角网并核对原文件，较大地形需要一些时间。",
-                          lambda token, generation: load_terrain(path, mesh_index=selected, cancelled=lambda: token.is_cancelled),
+                          lambda token, generation: load_terrain(path, cancelled=lambda: token.is_cancelled),
                           on_success=self._terrain_ready, success_message="地形已就绪，可以开始计算工程量。",
                           cancel_message="已取消读取地形")
 
@@ -435,14 +419,6 @@ class IndependentEarthworkPanel(QWidget):
                                   f"高程 {low[2]:.3f}～{high[2]:.3f} m；保留原网格。")
         self.messages.appendPlainText("地形已就绪，可输入实际设计高程和施工参数。")
         self.data_changed.emit()
-
-    def use_bound_terrain(self):
-        terrain = self._terrain_provider() if self._terrain_provider else None
-        if not terrain or not terrain.get("mesh_path"):
-            raise ValueError("请先在 Rhino 联动页选取地形，或读取已有地形 3DM")
-        index = terrain.get("mesh_index")
-        self.mesh_index.setValue(-1 if index is None else int(index))
-        self.load_terrain(terrain["mesh_path"])
 
     def _rows(self, table):
         rows = []
@@ -517,12 +493,6 @@ class IndependentEarthworkPanel(QWidget):
             self.polyline_declared.setChecked(True)
             self._changed()
 
-    def use_bound_assets(self):
-        assets = self._assets_provider() if self._assets_provider else []
-        if not assets:
-            raise ValueError("请在联动页导入线路或读取当前工程，再复用其建筑物参数")
-        self.set_assets(assets)
-
     def set_assets(self, assets):
         self._asset_drafts = {}
         self._asset = None
@@ -564,7 +534,7 @@ class IndependentEarthworkPanel(QWidget):
     def edit_asset(self):
         if not self._asset:
             raise ValueError("请先读取建筑物参数；手工沟槽使用下方施工断面尺寸")
-        from .panel import ParameterDialog
+        from .independent_parameter_dialog import ParameterDialog
         dialog = ParameterDialog(self._asset, self)
         if dialog.exec() == QDialog.Accepted:
             self._asset = dialog.asset
@@ -774,7 +744,7 @@ class IndependentEarthworkPanel(QWidget):
     def choose_export(self):
         if not self._result:
             raise ValueError("请先完成当前计算")
-        path, _ = QFileDialog.getSaveFileName(self, "导出成果", "独立挖填工程量.xlsx", "Excel (*.xlsx);;CSV (*.csv);;断面与边界 DXF (*.dxf);;Rhino 校核模型 (*.3dm);;完整计算记录 (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "导出成果", "独立挖填工程量.xlsx", "Excel (*.xlsx);;CSV (*.csv);;断面与边界 DXF (*.dxf);;完整计算记录 (*.json)")
         if path:
             self.export_to(path)
 
@@ -809,7 +779,6 @@ class IndependentEarthworkPanel(QWidget):
         return {"schema_version": "1.0", "terrain_path": self.terrain_path.text(), "mode": self.mode_tabs.currentIndex(),
                 "section_source": self.section_source.currentData(),
                 "use_linear_grades": self.linear_multistage.isChecked(), "use_site_grades": self.site_multistage.isChecked(),
-                "mesh_index": self.mesh_index.value(),
                 "test_only":self.test_only.isChecked(),
                 "line_rows": rows(self.line_table), "site_rows": rows(self.site_table), "asset": copy.deepcopy(self._asset),
                 "assets": [copy.deepcopy(self.asset_combo.itemData(i)) for i in range(self.asset_combo.count())],
@@ -833,7 +802,6 @@ class IndependentEarthworkPanel(QWidget):
             self._tin = None
             self._result_object = None
             self.terrain_path.setText(data.get("terrain_path", ""))
-            self.mesh_index.setValue(int(data.get("mesh_index", -1)))
             self.mode_tabs.setCurrentIndex(int(data.get("mode", 0)))
             self.test_only.setChecked(bool(data.get("test_only",False)))
             self._set_rows(self.line_table, data.get("line_rows", [["", "", "", ""], ["", "", "", ""]]))

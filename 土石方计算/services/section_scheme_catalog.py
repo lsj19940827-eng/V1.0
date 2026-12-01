@@ -114,6 +114,15 @@ def load_section_schemes(path=None):
     return load_section_scheme_catalog(path)["schemes"]
 
 
+def fixed_excavation_fields(scheme_id):
+    """The sheet-piled paddy crossing has vertical sides for the entire excavation depth."""
+    if scheme_id == "tzk_pipe_paddy":
+        return {"construction.excavation_slope_left": 0., "construction.excavation_slope_right": 0.,
+                "construction.excavation_stages_left": None, "construction.excavation_stages_right": None,
+                "construction.excavation_layer_mode": None}
+    return {}
+
+
 def encasement_uniform_dimension(scheme):
     """Recognize b1 on the three verified CAD sections, including saved snapshots."""
     if not scheme:

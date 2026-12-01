@@ -15,5 +15,4 @@ def teaching_example() -> dict[str, object]:
         bed_slope=0.02,
         roughness=0.014,
         start_bed_elevation=100.0,
-        start_depth=1.788,
     ).to_dict()

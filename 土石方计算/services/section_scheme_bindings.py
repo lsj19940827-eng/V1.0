@@ -19,9 +19,9 @@ from .earthwork_scope import (
     require_disjoint_trenchless_ranges, trenchless_exclusions, trenchless_intersections, trenchless_method,
 )
 from .pipe_dimensions import is_pipe_asset
-from .section_scheme_catalog import is_selectable_section_scheme
+from .section_scheme_catalog import fixed_excavation_fields, is_selectable_section_scheme
 from .sluice_gate import is_sluice_gate
-from .replacement_geometry import (WIDTH, WIDTH_ALIAS, OUTLINE, WORK_SPACES, derived_replacement_fields, effective_replacement,
+from .replacement_geometry import (SLOPE, WIDTH, WIDTH_ALIAS, OUTLINE, WORK_SPACES, derived_replacement_fields, effective_replacement,
     replacement_geometry_paths, replacement_basis, replacement_overrides, adopt_replacement_geometry)
 
 SCHEMA = "section_scheme_binding_1.0"
@@ -278,7 +278,8 @@ def _check_constraints(asset, scheme):
         if "section.outer_diameter" in missing and (asset.get("section") or {}).get("pipes"):
             from .section_geometry import pipe_specs
             pipe_specs(asset["section"])
-        raise ValueError("本区段采用方案仍需补齐参数：" + "、".join(missing))
+        replacement_labels = {SLOPE: "石渣换填收坡", WIDTH: "石渣换填上宽"}
+        raise ValueError("本区段采用方案仍需补齐参数：" + "、".join(replacement_labels.get(path, path) for path in missing))
     if replacement_geometry_paths(scheme):
         construction = asset.get("construction") or {}
         if (asset.get("section_scheme_binding") or {}).get("scheme_id") == scheme.get("scheme_id"):
@@ -478,6 +479,8 @@ def _resolve_part_fields(current, scheme, common, paths, explicit, inherited):
     original_support = {key: deepcopy(value) for key, value in (current.get("construction") or {}).items()
                         if key in {"pipe_seat", "pipe_support", "encasement", "pipe_encasement"}}
     explicit = _culvert_single_pipe_overrides(current, explicit)
+    fixed_excavation = fixed_excavation_fields(scheme.get("scheme_id"))
+    paths = paths | fixed_excavation.keys()
     retained = _overrides(current)
     geometry_paths = replacement_geometry_paths(scheme)
     explicit = replacement_overrides(current, scheme, explicit, retained)
@@ -545,7 +548,10 @@ def _resolve_part_fields(current, scheme, common, paths, explicit, inherited):
     for path, value in reuse_support.items():
         if _get(current, path) is None:
             _set(current, path, value)
-    resolved = {**replace_support, **resolved, **inherited}
+    for path in fixed_excavation:
+        retained.pop(path, None)
+        (current.get("drawing_user_overrides") or {}).pop(path, None)
+    resolved = {**replace_support, **resolved, **inherited, **fixed_excavation}
     adopted = {**resolved, **retained}
     for path, value in adopted.items():
         _set(current, path, value)
@@ -703,6 +709,13 @@ def _apply_to_working_copy(result, *, route_id, asset_id, scheme, station_start,
             "source_identity": deepcopy(current.get("source_identity")), "source_sha256": scheme["source_sha256"],
             "scheme_snapshot": deepcopy(scheme), "scheme_sha256": _digest(scheme),
             "resolved_fields": deepcopy(resolved), "overrides": deepcopy(retained)}
+        if fixed := fixed_excavation_fields(scheme["scheme_id"]):
+            previous = saved_binding or prior
+            ordinary = (previous.get("ordinary_excavation_overrides", {}) if previous.get("scheme_id") == scheme["scheme_id"]
+                        else _overrides(original))
+            shadowed = {path: deepcopy(ordinary[path]) for path in fixed if path in ordinary}
+            if shadowed:
+                record["ordinary_excavation_overrides"] = shadowed
         if inherited:
             record["inherited_fields"] = deepcopy(inherited)
         if saved_binding and saved_binding.get("positioned_special_segment"):

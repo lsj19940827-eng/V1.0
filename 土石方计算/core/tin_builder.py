@@ -424,8 +424,8 @@ class TINBuilder:
     def _clip_automatic_boundary(tin: TINModel, gap_factor: float, independent_support: Optional[TINModel] = None) -> None:
         """从外边界剥除超过局部测量间距的跨接面，保留原拓扑与高程。
 
-        与 Rhino 原生入口采用相同的邻接尺度；单次邻域限制防止孤立点
-        自己的长边抬高尺度，同时允许真正的稀疏测区使用自己的点距。
+        使用单次邻域限制，防止孤立点的长边抬高当地尺度，同时允许
+        稀疏测区使用自己的点距。
         """
         triangles = np.asarray(tin.triangles, dtype=int)
         xy = np.asarray(tin.points[:, :2], dtype=float)

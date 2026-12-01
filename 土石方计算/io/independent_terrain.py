@@ -1,4 +1,4 @@
-"""Read existing meshes or build a source-backed terrain without Rhino."""
+"""Read existing meshes or build terrain from survey data."""
 from __future__ import annotations
 
 import hashlib
@@ -90,12 +90,12 @@ def _survey_scan_options(corridor, progress, cancelled):
     return {"corridor": corridor, "on_scanned": scanned}
 
 
-def load_terrain(path, *, mesh_index=None, units="m", cancelled=None,
+def load_terrain(path, *, units="m", cancelled=None,
                  terrain_mode="combined", terrain_options=None, progress=None) -> TINModel:
     """Load a mesh unchanged, or build survey points/contours as constrained TIN.
 
     The unit argument is an explicit declaration for exchange files without
-    a unit header. A 3dm's own model units are always checked by its reader.
+    a unit header.
     ``terrain_options`` accepts point_layers, contour_layers, curve_tolerance,
     contour_interval (0 keeps every original vertex), automatic_boundary,
     boundary_gap_factor, filter_elevation_outliers, quality_policy, boundary,
@@ -127,10 +127,7 @@ def load_terrain(path, *, mesh_index=None, units="m", cancelled=None,
     source_hash = file_sha256(path, cancelled)
     suffix = path.suffix.lower()
     metadata = {}
-    if suffix == ".3dm":
-        from tools.terrain_mesh_reader.reader import read_mesh
-        points, triangles, metadata = read_mesh(path, mesh_index=mesh_index, cancelled=cancelled)
-    elif suffix == ".npz":
+    if suffix == ".npz":
         with np.load(path, allow_pickle=False) as values:
             points = values["points"] if "points" in values else values["vertices"]
             triangles = values["triangles"] if "triangles" in values else values["faces"]
@@ -199,7 +196,7 @@ def load_terrain(path, *, mesh_index=None, units="m", cancelled=None,
             tin = _build_survey_tin(data["sources"], data["report"], path, terrain_mode, options, cancelled, progress)
         return _finish_survey(tin, path, source_hash, terrain_mode, cancelled, progress)
     else:
-        raise ValueError("请选择 DXF/DWG 测量图、CSV/XYZ 测点或已有地形网格（3DM、JSON、NPZ）")
+        raise ValueError("请选择 DWG/DXF 测量图、CSV/XYZ/TXT/TSV 测点或 JSON/NPZ 地形网格")
     _import_progress(progress, cancelled, "terrain_validate", "正在校验计算地形及原图完整性。")
     points, triangles = validate_mesh(points, triangles)
     if file_sha256(path, cancelled) != source_hash:
@@ -222,7 +219,7 @@ def load_terrain(path, *, mesh_index=None, units="m", cancelled=None,
     tin.import_report = {**metadata, "path": str(path), "source_sha256": source_hash,
                          "units": "m", "vertex_count": len(points), "face_count": len(triangles),
                          "bounds": [points.min(axis=0).tolist(), points.max(axis=0).tolist()],
-                         "topology": "existing_mesh", "mesh_index": metadata.get("mesh_index", mesh_index)}
+                         "topology": "existing_mesh"}
     # A mesh request never changes the actual persisted survey mode. The UI
     # can offer explicit rebuilding below; default cache loads stay byte exact.
     tin.import_report["load_operation"] = "reuse_existing_mesh"
@@ -953,7 +950,7 @@ def _build_survey_tin(sources, report, path, terrain_mode, options, cancelled, p
                          "used_contour_count": len(source_curves) if terrain_mode == "combined" else 0,
                          "constraint_edge_count": len(tin.constraint_edges),
                          "boundary_report": getattr(tin, "boundary_report", {}),
-                         "coordinates": "original_WCS_float64", "uses_rhino": False,
+                         "coordinates": "original_WCS_float64",
                          "source_unchanged": True}
     if options.get("export_clean_terrain", True) and path.suffix.lower() in (".dxf", ".dwg"):
         from .terrain_clean_export import export_clean_terrain_sources

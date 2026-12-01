@@ -377,7 +377,11 @@ def test_spillway_steep_chute_panel_q_increase_mode_roundtrips_and_builds_flow_c
 
     assert params["increase_percent"] == pytest.approx(25.0)
     assert params["Q_increased"] == pytest.approx(25.0)
-    assert {"name": "加大流量", "Q": 25.0} in params["flow_cases"]
+    assert params["flow_cases"] == []
+    panel._combo_fields["section_type"].setCurrentText("矩形")
+    panel._check_fields["basin_enabled"].setChecked(True)
+    panel._input_fields["downstream_tailwater_depth"].setText("2.5")
+    assert {"name": "加大流量", "Q": 25.0} in panel._collect_inputs()["flow_cases"]
 
     panel.close()
     panel.deleteLater()

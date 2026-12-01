@@ -166,11 +166,13 @@ def _profile_energy_alpha(data: Dict[str, Any]) -> float:
     return alpha if alpha > 0 else DEFAULT_PROFILE_ALPHA
 
 
-def _normalize_section_type(section_type: Any) -> str:
+def _normalize_section_type(section_type: Any, side_slope: float) -> str:
     """统一断面类型名称。"""
     if isinstance(section_type, ChuteSectionType):
         return section_type.value
-    text = str(section_type or "trapezoidal").strip().lower()
+    if not section_type:
+        return ChuteSectionType.RECTANGULAR.value if abs(side_slope) < 1e-12 else ChuteSectionType.TRAPEZOIDAL.value
+    text = str(section_type).strip().lower()
     if text in {"rect", "rectangle", "rectangular", "矩形", ChuteSectionType.RECTANGULAR.value}:
         return ChuteSectionType.RECTANGULAR.value
     return ChuteSectionType.TRAPEZOIDAL.value
@@ -419,13 +421,13 @@ def _resolve_start_control(data: Dict[str, Any], hydraulic: Dict[str, Any]) -> D
             "mode": ChuteStartControlMode.MANUAL.value,
             "depth_m": _first_float(data, ("start_depth", "h_start"), critical_depth),
             "source": "已知起点水深",
-            "message": "按输入的实际起点水深计算，不自动改写为临界水深。",
+            "message": "采用指定的起点水深。",
         }
     return {
         "mode": ChuteStartControlMode.CRITICAL_DEPTH.value,
         "depth_m": critical_depth,
         "source": "临界水深",
-        "message": "标准自由衔接时，陡槽起点按临界水深控制；上游正常水深只用于衔接校核，不直接作为陡槽起点。",
+        "message": "自由衔接时，陡槽起点取临界水深。",
     }
 
 
@@ -436,9 +438,11 @@ def _upstream_connection_result(data: Dict[str, Any], hydraulic: Dict[str, Any],
     is_free = mode in {"free_to_steep", "free", "自由衔接"} or str(data.get("upstream_channel_slope_type", "")).lower() in {"mild", "缓坡"}
     if not is_free and upstream_normal <= 0:
         is_free = True
-    message = "上游缓坡自由接陡坡时，陡槽入口按临界水深形成控制；上游正常水深不直接作为陡槽起点。"
+    message = "上游缓坡自由接陡坡，陡槽入口取临界水深。"
     if start_control.get("mode") != ChuteStartControlMode.CRITICAL_DEPTH.value:
-        message = f"本次起点水深来自{start_control.get('source', '实际控制')}，上游正常水深仅用于校核衔接关系。"
+        message = f"陡槽起点水深采用{start_control.get('source', '实际控制')}值。"
+    if upstream_normal > 0:
+        message += f"上游正常水深 {upstream_normal:.3f} m。"
     upstream_profile_type = None
     if (
         is_free
@@ -460,9 +464,7 @@ def _upstream_connection_result(data: Dict[str, Any], hydraulic: Dict[str, Any],
 def _validate_input(data: Dict[str, Any]) -> Tuple[Dict[str, float], List[str]]:
     """校验快速计算输入并整理基础参数。"""
     raw_m = _first_float(data, ("m", "side_slope", "slope_coefficient"), 0.0)
-    section_type = _normalize_section_type(
-        data.get("section_type") or (ChuteSectionType.RECTANGULAR.value if abs(raw_m) < 1e-12 else ChuteSectionType.TRAPEZOIDAL.value)
-    )
+    section_type = _normalize_section_type(data.get("section_type"), raw_m)
     m = 0.0 if section_type == ChuteSectionType.RECTANGULAR.value else raw_m
     slope = _first_float(data, ("i", "slope", "bed_slope", "slope_i"), 0.0)
     slope_inv = _first_float(data, ("slope_inv", "slope_inverse"), 0.0)
@@ -485,7 +487,10 @@ def _validate_input(data: Dict[str, Any]) -> Tuple[Dict[str, float], List[str]]:
     for key, value in params.items():
         if not math.isfinite(value):
             errors.append(f"参数 {key} 必须为有限数值。")
-    for key in ("alpha_profile", "critical_alpha", "depth_step", "Q_increased", "increase_flow", "increased_flow_start_depth", "jump_alpha", "energy_dissipation_alpha", "alpha_j", "pool_depth_factor", "stilling_pool_factor"):
+    positive_keys = ["alpha_profile", "critical_alpha", "depth_step", "Q_increased", "increase_flow", "increased_flow_start_depth"]
+    if _bool_value(data.get("basin_enabled", True)):
+        positive_keys.extend(("jump_alpha", "energy_dissipation_alpha", "alpha_j", "pool_depth_factor", "stilling_pool_factor"))
+    for key in positive_keys:
         if _has_value(data, key):
             value = _first_optional_float(data, (key,))
             if value is None or not math.isfinite(value) or value <= 0:
@@ -656,7 +661,7 @@ def _curve_to_depth(
             "start_depth_m": round(start_depth, 6),
             "end_depth_m": None,
             "target_depth_m": round(end_depth, 6),
-            "message": "两端水深须在同一急流分支并沿程趋近正常水深；不能跨越正常水深、临界水深，也不能在有限距离精确到达正常水深。",
+            "message": "两端水深须位于同一急流分支，末端水深应更接近正常水深。",
         }
     points: List[Dict[str, float]] = []
     distance = 0.0
@@ -710,7 +715,7 @@ def _end_depth_by_length(
 ) -> Dict[str, Any]:
     """急流沿程趋近正常水深，末段以能量方程求根到指定长度。"""
     if length <= 0:
-        return {"available": False, "status": "missing_length", "points": []}
+        return {"available": False, "status": "missing_length", "points": [], "message": "陡槽长度须大于 0 m。"}
     points: List[Dict[str, float]] = []
     distance = 0.0
     _append_profile_point(points, distance, Q, b, m, n, i, start_depth, start_bed_elevation, start_station, alpha_profile)
@@ -791,7 +796,7 @@ def _profile_result(
             "available": False,
             "status": "unavailable_non_steep_slope",
             "points": [],
-            "message": "非陡坡工况不按 b2 型降水曲线计算水面线。",
+            "message": "非陡坡工况，陡槽急流水面线不适用。",
             "water_profile_type": profile_type_info["type"],
             "profile_type": profile_type_info["type"],
             "water_profile_name": profile_type_info["name"],
@@ -815,7 +820,7 @@ def _profile_result(
     if start_depth <= 0 or start_depth > critical_depth + 1e-6:
         return {
             "available": False, "status": "unsupported_start_branch", "points": [],
-            "message": "入口水深必须大于零且位于急流分支；缓流须由下游边界反推，不能按陡槽急流向下游计算。",
+            "message": f"入口水深须大于 0 m 且不超过临界水深 {critical_depth:.3f} m。",
             "start_control": start_control, "water_profile_type": profile_type_info["type"],
             "water_profile_energy_alpha": alpha_profile,
         }
@@ -848,7 +853,7 @@ def _profile_result(
         if result.get("available"):
             result["end_reason"] = "approached_normal_depth"
             result["normal_depth_tolerance_m"] = normal_tolerance
-            result["message"] = "已计算至接近正常水深；正常水深为渐近线，该长度是达到给定近似精度的距离。"
+            result["message"] = f"正常水深 {normal_depth:.3f} m，终点与正常水深之差 ≤ {normal_tolerance:.3f} m。"
         result["water_profile_type"] = profile_type_info["type"]
         result["profile_type"] = profile_type_info["type"]
         result["water_profile_name"] = profile_type_info["name"]
@@ -915,6 +920,9 @@ def _inlet_coefficient(data: Dict[str, Any], width: float, head: float) -> Dict[
 
 def _inlet_weir(data: Dict[str, Any], Q: float, b: float) -> Dict[str, Any]:
     """按 GB 50288-2018 附录 N 的宽顶堰公式计算入口过流能力。"""
+    if not _bool_value(data.get("inlet_enabled", True)):
+        return {"passed": None, "capacity_m3s": None, "capacity_ratio": None, "coefficient": None,
+                "contraction_coefficient": None, "message": ""}
     width = _first_float(data, ("inlet_weir_width", "weir_width", "notch_width", "bc"), b)
     head = _first_float(data, ("inlet_head", "H0", "upstream_weir_depth"), 0.0)
     epsilon = _first_float(data, ("contraction_coefficient", "inlet_contraction_coefficient", "epsilon"), 1.0)
@@ -924,26 +932,26 @@ def _inlet_weir(data: Dict[str, Any], Q: float, b: float) -> Dict[str, Any]:
         "capacity_ratio": None,
         "width_m": width,
         "head_m": head,
-        "head_source": "用户直接输入堰上总水头 H0",
-        "head_note": "本版本不自动由堰前水深和流速水头推导 H0。",
+        "head_source": "堰上总水头 H0",
+        "head_note": "堰上总水头含行近流速水头。",
         "contraction_coefficient": epsilon,
-        "supported_scope": "当前支持矩形跌口或等底宽陡坡入口校核",
+        "supported_scope": "矩形跌口或等底宽陡坡入口",
         "connection_type": "",
         "coefficient": None,
         "coefficient_source": "",
         "coefficient_formula": "",
     }
-    if width <= 0 or head <= 0 or epsilon <= 0 or Q <= 0:
-        base["message"] = "未提供完整入口宽顶堰参数，暂不校核过流能力。"
+    if not all(math.isfinite(value) and value > 0 for value in (width, head, epsilon, Q)):
+        base["message"] = "入口宽度、堰上总水头及侧收缩系数须为正值。"
         return base
     coefficient = _inlet_coefficient(data, width, head)
     base.update(coefficient)
     mu = coefficient.get("coefficient")
     if mu is None:
-        base["message"] = "入口流量系数缺失，暂不校核过流能力。"
+        base["message"] = "入口流量系数缺失，请选择连接形式或指定 μ。"
         return base
-    if mu <= 0:
-        base["message"] = "入口流量系数计算值无效，暂不校核过流能力。"
+    if not math.isfinite(mu) or mu <= 0:
+        base["message"] = "入口流量系数须为正值。"
         return base
     capacity = epsilon * mu * width * math.sqrt(2.0 * G) * head ** 1.5
     ratio = capacity / Q
@@ -953,7 +961,7 @@ def _inlet_weir(data: Dict[str, Any], Q: float, b: float) -> Dict[str, Any]:
             "capacity_m3s": round(capacity, 6),
             "capacity_ratio": round(ratio, 6),
             "coefficient": round(mu, 6),
-            "message": "入口过流能力满足设计流量。" if ratio >= 1.0 else "入口过流能力不足，应调整跌口宽度、堰上水头或建筑物形式。",
+            "message": f"入口过流能力 {capacity:.3f} m³/s，设计流量 {Q:.3f} m³/s。",
         }
     )
     return base
@@ -964,24 +972,27 @@ def _discharge_hint(Q: float) -> Dict[str, Any]:
     return {
         "title": "泄(退)水设计流量提示",
         "design_flow_m3s": round(Q, 6) if Q > 0 else None,
-        "message": "本内核按用户输入的泄(退)水设计流量进行水力计算；多工况时宜取控制工况复核。",
+        "message": f"设计流量 {Q:.3f} m³/s。",
     }
 
 
 def _code_checks(data: Dict[str, Any], params: Dict[str, float], hydraulic: Dict[str, Any], profile: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
     """生成可程序化的规范布置校核提示。"""
-    b = params["b"]
     checks: List[Dict[str, Any]] = []
-    upstream = _first_float(data, ("upstream_straight_length", "upstream_length"), -1.0)
-    downstream = _first_float(data, ("downstream_straight_length", "downstream_length"), -1.0)
-    if upstream >= 0:
-        width = _first_optional_float(data, ("upstream_channel_width",))
-        passed = upstream > 10.0 * width if width is not None and width > 0 else None
-        checks.append({"item": "上游直线段", "name": "上游直线段", "passed": passed, "result": "通过" if passed else "待核渠宽" if passed is None else "需复核", "message": "GB 50288-2018 第12.1.5条：连接处上游直线段应大于上游渠道底宽的10倍；未提供渠宽时不以陡槽宽代替。"})
-    if downstream >= 0:
-        width = _first_optional_float(data, ("downstream_channel_width",))
-        passed = downstream > 10.0 * width if width is not None and width > 0 else None
-        checks.append({"item": "下游直线段", "name": "下游直线段", "passed": passed, "result": "通过" if passed else "待核渠宽" if passed is None else "需复核", "message": "GB 50288-2018 第12.1.5条：连接处下游直线段应大于下游渠道底宽的10倍；未提供渠宽时不以陡槽宽代替。"})
+    for prefix, position in (("upstream", "上游"), ("downstream", "下游")):
+        length = _first_float(data, (f"{prefix}_straight_length", f"{prefix}_length"), -1.0)
+        if length < 0:
+            continue
+        width = _first_optional_float(data, (f"{prefix}_channel_width",))
+        name = f"{position}直线段"
+        if width is None or width <= 0:
+            passed, outcome = None, "待补渠宽"
+            message = f"{name}长 {length:.3f} m，请填写{position}渠道底宽。"
+        else:
+            passed = length > 10.0 * width
+            outcome = "满足" if passed else "长度不足"
+            message = f"{name}长 {length:.3f} m，应大于 10 倍渠宽（{10 * width:.3f} m）。"
+        checks.append({"item": name, "name": name, "passed": passed, "result": outcome, "message": message})
     profile_points = (profile or {}).get("points") or []
     velocities = [float(hydraulic.get("start", {}).get("velocity_ms", 0.0) or 0.0)]
     velocities.extend(float(point.get("velocity_ms", 0.0) or 0.0) for point in profile_points)
@@ -992,8 +1003,9 @@ def _code_checks(data: Dict[str, Any], params: Dict[str, float], hydraulic: Dict
             "item": "高流速措施",
             "name": "高流速措施",
             "passed": velocity_passed,
-            "result": "未触发高速措施提示" if velocity_passed else "需复核",
-            "message": "GB 50288-2018 第12.2.4条：流速大于10米/秒时需考虑掺气、加糙或台阶等措施；未触发该阈值不代表材料抗冲验算已通过。",
+            "result": "满足" if velocity_passed else "需采取措施",
+            "message": (f"最大流速 {velocity:.3f} m/s ≤ 10 m/s。" if velocity_passed
+                        else f"最大流速 {velocity:.3f} m/s > 10 m/s，需考虑掺气、加糙或台阶措施。"),
         }
     )
     allow_velocity = _first_float(data, ("material_allow_velocity", "allow_velocity", "permissible_velocity"), 0.0)
@@ -1004,8 +1016,8 @@ def _code_checks(data: Dict[str, Any], params: Dict[str, float], hydraulic: Dict
                 "item": "材料允许流速",
                 "name": "材料允许流速",
                 "passed": passed,
-                "result": "通过" if passed else "需复核",
-                "message": f"沿程最大流速为 {velocity:.3f} 米/秒，材料允许流速为 {allow_velocity:.3f} 米/秒。",
+                "result": "满足" if passed else "超限",
+                "message": f"最大流速 {velocity:.3f} m/s，材料允许流速 {allow_velocity:.3f} m/s。",
             }
         )
     if _has_value(data, "axis_bend_angle_deg"):
@@ -1016,7 +1028,7 @@ def _code_checks(data: Dict[str, Any], params: Dict[str, float], hydraulic: Dict
                 "name": "轴线转折",
                 "passed": None,
                 "result": "需专项复核",
-                "message": f"轴线转折角为 {angle:.2f}°。GB 50288-2018 第12.1.5条要求采取措施克服折冲波；仅凭角度不能判定通过。",
+                "message": f"轴线转折角 {angle:.2f}°，按 GB 50288 第 12.1.5 条复核折冲波措施。",
             }
         )
     if _has_value(data, "inlet_contraction_angle_deg"):
@@ -1027,29 +1039,23 @@ def _code_checks(data: Dict[str, Any], params: Dict[str, float], hydraulic: Dict
                 "name": "进口收缩",
                 "passed": None,
                 "result": "待核进口形式",
-                "message": f"进口收缩角为 {angle:.2f}°。GB 50288-2018 第12.2.3条对不同进口形式规定不同角度，未确定形式时不以统一20°判定。",
-            }
-        )
-    if params["i"] > 0:
-        checks.append(
-            {
-                "item": "底坡范围",
-                "name": "底坡范围",
-                "passed": None,
-                "result": "条件提示",
-                "message": "GB 50288-2018 第12.2.4条的陡槽坡度取决于地形、地基及材料；本水面线采用小坡角渐变流近似，几何陡坡需复核法向水深和重力分量，不能用固定0.35阈值判定规范通过。",
+                "message": f"进口收缩角 {angle:.2f}°，按进口形式核对 GB 50288 第 12.2.3 条。",
             }
         )
     if params["i"] > 0.02:
         depths = [float(point["depth_m"]) for point in profile_points] or [hydraulic.get("normal_depth_m", 0.0)]
-        perimeter_passed = all(depth > 0 and calculate_wetted_perimeter(params["b"], depth, params["m"]) < 10.0 * depth for depth in depths)
+        ratios = [calculate_wetted_perimeter(params["b"], depth, params["m"]) / depth for depth in depths if depth > 0]
+        max_ratio = max(ratios) if len(ratios) == len(depths) else None
+        perimeter_passed = max_ratio < 10.0 if max_ratio is not None else None
+        ratio_message = (f"{'沿程最大' if profile_points else '正常水深处'}湿周与水深比为 {max_ratio:.3f}，宜小于 10。"
+                         if max_ratio is not None else "湿周校核需采用正水深。")
         checks.append(
             {
                 "item": "湿周限制",
                 "name": "湿周限制",
                 "passed": perimeter_passed,
-                "result": "通过" if perimeter_passed else "需复核",
-                "message": "GB 50288-2018 第12.2.4条：陡槽纵坡大于0.02时，湿周宜小于10倍水深。" + ("已逐点检查沿程水深。" if profile_points else "当前仅有正常水深初查，尚无沿程结果。"),
+                "result": "满足" if perimeter_passed else "待核" if perimeter_passed is None else "超限",
+                "message": ratio_message,
             }
         )
     return checks
@@ -1167,12 +1173,13 @@ def _build_summary(data: Dict[str, Any], params: Dict[str, float], hydraulic: Di
         "实际底坡": f"{params['i']:.6f}",
         "坡型": slope_label,
         "起点水深": f"{hydraulic['start']['depth_m']:.3f} 米",
-        "末端水深": f"{profile.get('end_depth_m', '')} 米" if profile.get("available") else "未计算",
+        "末端水深": f"{profile['end_depth_m']:.3f} 米" if profile.get("available") else "未计算",
         "最大流速": f"{max_velocity:.3f} 米/秒",
         "最大弗劳德数": f"{max_froude:.3f}",
         "水面线动能修正系数": f"{float(hydraulic.get('water_profile_energy_alpha', DEFAULT_PROFILE_ALPHA)):.3f}",
-        "入口过流能力比": f"{inlet['capacity_ratio']:.3f}" if inlet.get("capacity_ratio") is not None else "未校核",
     }
+    if inlet.get("capacity_ratio") is not None:
+        summary["入口过流能力比"] = f"{inlet['capacity_ratio']:.3f}"
     if inlet.get("connection_type"):
         summary["入口连接形式"] = str(inlet.get("connection_type"))
     if inlet.get("coefficient") is not None:
@@ -1227,7 +1234,8 @@ def _add_aeration_and_sidewall(data: Dict[str, Any], profile: Dict[str, Any]) ->
         "freeboard_m": round(freeboard, 6),
         "max_aerated_depth_m": round(max_aerated_depth, 6),
         "recommended_sidewall_height_m": round(max_sidewall_height, 6),
-        "message": "已按掺气水深计算侧墙建议高度，侧墙高度包含掺气增量、允许壅水和安全超高。" if points else "水面线未完成，尚未形成可用的侧墙高度。",
+        "message": (f"最大掺气水深 {max_aerated_depth:.3f} m，建议侧墙高度 {max_sidewall_height:.3f} m。"
+                    if points else "侧墙高度需采用沿程水深。"),
     }
 
 
@@ -1242,7 +1250,7 @@ def _sidewall_increased_flow(data: Dict[str, Any], params: Dict[str, float], pro
     if not profile.get("available") or not profile.get("points"):
         unavailable_reason = "设计流量水面线未完成，侧墙高度尚未完成校核。"
     elif data.get("increased_flow_boundary_missing"):
-        unavailable_reason = "上游子段的加大流量水面线未完成，当前子段不能重新假定临界控制；全链侧墙尚未完成校核。"
+        unavailable_reason = "加大流量侧墙校核缺少上游子段的出口水深。"
     elif (data.get("increased_flow_independent_control") and _has_value(data, "manual_start_depth")
           and not _has_value(data, "increased_flow_start_depth")):
         unavailable_reason = "已指定设计工况入口水深；请补充加大工况实际入口水深后再校核侧墙。"
@@ -1258,6 +1266,7 @@ def _sidewall_increased_flow(data: Dict[str, Any], params: Dict[str, float], pro
     for key in ("Q_increased", "increase_flow", "flow_cases", "staged_flows", "multi_flows"):
         increased_data.pop(key, None)
     increased_data["Q"] = q_increased
+    increased_data.update(inlet_enabled=False, basin_enabled=False)
     if data.get("increased_flow_independent_control"):
         # 表3连续变坡的加大工况独立传递水深，不能继承设计流量水深。
         for key in ("manual_start_depth", "actual_control_depth", "h_control", "start_depth", "h_start",
@@ -1292,7 +1301,7 @@ def _sidewall_increased_flow(data: Dict[str, Any], params: Dict[str, float], pro
         aeration["control_flow_m3s"] = q_increased
     aeration["max_aerated_depth_m"] = max(aeration["max_aerated_depth_m"], increased_aeration["max_aerated_depth_m"])
     aeration["recommended_sidewall_height_m"] = height
-    aeration["message"] = f"已比较设计和加大流量；按控制流量 {aeration['control_flow_m3s']:.3f} 立方米/秒的最大掺气水深、壅水及超高，统一采用侧墙高度 {height:.3f} 米。"
+    aeration["message"] = f"控制流量 {aeration['control_flow_m3s']:.3f} m³/s，建议侧墙高度 {height:.3f} m。"
     for point in profile.get("points", []):
         point["sidewall_height_m"] = height
         point["sidewall_top_elevation_m"] = round(point["bed_elevation_m"] + height, 6)
@@ -1404,7 +1413,7 @@ def _outlet_rectification_result(data: Dict[str, Any], params: Dict[str, float],
         "minimum_length_m": round(minimum_length, 6),
         "downstream_depth_minimum_m": round(downstream_minimum, 6),
         "recommended_length_m": round(recommended, 6),
-        "message": "出口连接整流总长度按宽度渐变、跃后水深倍数及大于3倍实际下游水深取控制值；布置时整流段自身也应满足后者。",
+        "message": f"出口整流段建议长度 {recommended:.3f} m。",
     }
 
 
@@ -1415,12 +1424,13 @@ def _hydraulic_jump_result(data: Dict[str, Any], params: Dict[str, float], hydra
     h1 = float(end_point.get("depth_m", hydraulic.get("critical_depth_m", 0.0)) or 0.0)
     metrics = _section_metrics(params["Q"], params["b"], h1, params["m"], params["n"])
     froude = metrics["froude"]
-    tailwater = _resolve_tailwater_depth(data, params, hydraulic)
-    pool_factor = _first_float(data, ("pool_depth_factor", "stilling_pool_factor"), 1.10)
+    basin_enabled = _bool_value(data.get("basin_enabled", True))
+    tailwater = _resolve_tailwater_depth(data, params, hydraulic) if basin_enabled else None
+    pool_factor = _first_float(data, ("pool_depth_factor", "stilling_pool_factor"), 1.10) if basin_enabled else None
     base_unavailable = {
         "applicable": False,
         "design_available": False,
-        "design_method": "GB 50288-2018 N.2.5：单级等底宽陡坡、同宽矩形消力池初拟",
+        "design_method": "GB 50288-2018 N.2.5（同宽矩形消力池）" if basin_enabled else "",
         "pre_jump_depth_m": round(h1, 6) if h1 > 0 else None,
         "pre_jump_velocity_ms": round(metrics["velocity_ms"], 6) if h1 > 0 else None,
         "pre_jump_froude": round(froude, 6) if h1 > 0 else None,
@@ -1428,7 +1438,7 @@ def _hydraulic_jump_result(data: Dict[str, Any], params: Dict[str, float], hydra
         "tailwater_depth_m": round(tailwater, 6) if tailwater is not None else None,
         "outlet_critical_depth_m": None,
         "control_depth_m": None,
-        "tailwater_judgement": "不适用",
+        "tailwater_judgement": "",
         "recommended_pool_length_m": None,
         "recommended_pool_depth_m": None,
         "calculated_pool_depth_m": None,
@@ -1439,42 +1449,44 @@ def _hydraulic_jump_result(data: Dict[str, Any], params: Dict[str, float], hydra
         "recommended_transition_length_m": None,
         "outlet_rectification_length_m": None,
         "outlet_rectification": {},
-        "pool_depth_factor": round(pool_factor, 6),
+        "pool_depth_factor": round(pool_factor, 6) if basin_enabled else None,
     }
     if not profile.get("available") or not points:
         return {
             **base_unavailable,
             "status": "profile_unavailable",
-            "message": "水面线未形成可用出口断面，暂不计算水跃和消力池尺寸。",
+            "message": "缺少出口水深。",
         }
     if froude <= 1.0:
         return {
             **base_unavailable,
             "status": "not_supercritical",
-            "message": "出口断面未达到急流条件，水跃和消力池尺寸不适用。",
+            "message": f"出口 Fr = {froude:.3f}，未形成自由水跃。",
         }
     h2 = _solve_conjugate_depth(params["Q"], params["b"], params["m"], h1, hydraulic["critical_depth_m"], froude)
     jump_only = {
         **base_unavailable,
         "applicable": True,
         "conjugate_depth_m": round(h2, 6),
-        "conjugate_depth_scope": "同一断面、水平底床上的自由水跃动量计算；变宽或变断面入池需另算",
+        "conjugate_depth_scope": "同一断面、水平底床的自由水跃",
     }
+    if not basin_enabled:
+        return {**jump_only, "status": "theoretical_jump", "message": ""}
+    pool_width = _first_float(data, ("stilling_pool_width", "pool_width", "outlet_pool_width"), params["b"])
+    if abs(params["m"]) > 1e-12 or not math.isclose(pool_width, params["b"], rel_tol=1e-6):
+        return {
+            **jump_only, "status": "unsupported_pool_geometry", "tailwater_judgement": "",
+            "message": "消力池初拟仅适用等宽矩形断面。",
+        }
     if tailwater is None:
         return {
             **jump_only, "status": "missing_tailwater", "tailwater_judgement": "待补尾水",
-            "message": "已计算同断面理论共轭水深。补充下游尾水深后可判断衔接；未用陡槽正常水深代替尾水，暂不输出消力池尺寸。",
+            "message": "请填写本工况的下游尾水深。",
         }
     if not math.isfinite(tailwater) or tailwater < 0:
         return {
             **jump_only, "status": "invalid_tailwater", "tailwater_judgement": "尾水输入无效",
-            "message": "下游尾水深必须是有限非负值；干沟可明确填写 0。",
-        }
-    pool_width = _first_float(data, ("stilling_pool_width", "pool_width", "outlet_pool_width"), params["b"])
-    if abs(params["m"]) > 1e-12 or not math.isclose(pool_width, params["b"], rel_tol=1e-6):
-        return {
-            **jump_only, "status": "unsupported_pool_geometry", "tailwater_judgement": "需另算入池衔接",
-            "message": "已计算同断面理论共轭水深。现有池长、池深初拟式只用于同宽矩形陡槽接矩形池；梯形或变宽入池需另算，不套用矩形尺寸。",
+            "message": "下游尾水深须为非负数，干沟取 0 m。",
         }
     if not 1.10 <= pool_factor <= 1.15:
         return {
@@ -1495,13 +1507,10 @@ def _hydraulic_jump_result(data: Dict[str, Any], params: Dict[str, float], hydra
     tolerance = max(0.05, 0.05 * h2)
     if tailwater < h2 - tolerance:
         judgement = "尾水不足"
-        message = "下游尾水不足，自由水跃可能被推向下游，应设置或复核消力池。"
     elif tailwater > h2 + tolerance:
         judgement = "尾水过高"
-        message = "下游尾水偏高，可能形成淹没水跃，应复核池内流态和消能效率。"
     else:
         judgement = "尾水适宜"
-        message = "下游尾水与跃后水深接近，可形成较合适水跃，仍需复核防冲。"
     return {
         "applicable": True,
         "design_available": True,
@@ -1526,7 +1535,8 @@ def _hydraulic_jump_result(data: Dict[str, Any], params: Dict[str, float], hydra
         "outlet_rectification_length_m": outlet_rectification["recommended_length_m"],
         "outlet_rectification": outlet_rectification,
         "pool_depth_factor": round(pool_factor, 6),
-        "message": f"水跃与消力池：{message} 尺寸按 GB 50288-2018 N.2.5 同宽矩形池初拟，池深采用实际池后水深；未进行挖深池后的入池水流迭代。",
+        "message": "按 GB 50288-2018 N.2.5 初拟（同宽矩形池）。",
+        "conjugate_depth_scope": jump_only["conjugate_depth_scope"],
     }
 
 
@@ -1582,7 +1592,7 @@ def _evaluate_multi_flow_cases(data: Dict[str, Any], params: Dict[str, float], f
                 start_control_data.pop(key, None)
             start_control_data.update(boundary)
         hydraulic = _build_hydraulic_summary(
-            _normalize_section_type(data.get("section_type")),
+            _normalize_section_type(data.get("section_type"), params["m"]),
             q_value,
             params["b"],
             params["m"],
@@ -1692,16 +1702,16 @@ def _refined_flow_candidates(flow_cases: List[Dict[str, Any]], control_case: Dic
 def _multi_flow_control(data: Dict[str, Any], params: Dict[str, float]) -> Dict[str, Any]:
     """按多个流量计算消力池控制工况。"""
     raw_cases = data.get("flow_cases") or data.get("staged_flows") or data.get("multi_flows") or []
-    flow_cases = _flow_case_candidates(raw_cases)
-    cases = _evaluate_multi_flow_cases(data, params, flow_cases)
-    if not cases:
-        return {"cases": [], "control_case": None, "control_flow_m3s": None, "control_metric": "control_depth_difference_m", "message": "未提供分级流量，未形成多流量控制工况。"}
+    flow_cases = _flow_case_candidates(raw_cases) if _bool_value(data.get("basin_enabled", True)) else []
     metric = "control_depth_difference_m"
+    if not flow_cases:
+        return {"cases": [], "control_case": None, "control_flow_m3s": None, "control_metric": metric, "message": ""}
+    cases = _evaluate_multi_flow_cases(data, params, flow_cases)
     valid_cases = [case for case in cases if case.get(metric) is not None]
     if not valid_cases:
         return {"cases": cases, "control_case": None, "control_flow_m3s": None,
                 "control_metric": metric, "complete": False,
-                "message": "分级流量已计算；缺少尾水或工况不满足同宽矩形池条件，尚不能确定消力池控制流量。"}
+                "message": "各流量均未形成消力池初拟尺寸。"}
     control_case = _select_multi_flow_control_case(valid_cases, metric)
     refinement_config = data.get("flow_case_refinement") if isinstance(data.get("flow_case_refinement"), dict) else {}
     individual_tailwater = any(any(_has_value(item, key) for key in TAILWATER_KEYS) for item in flow_cases)
@@ -1714,10 +1724,10 @@ def _multi_flow_control(data: Dict[str, Any], params: Dict[str, float]) -> Dict[
         valid_cases = [case for case in cases if case.get(metric) is not None]
         control_case = _select_multi_flow_control_case(valid_cases, metric)
         refinement_info["candidate_case_count"] = len(cases)
-    message = f"控制流量为 {control_case['Q']:.3f} 立方米/秒，按 GB 50288-2018 第12.3.5条比较跃后水深与实际池后水深差。"
-    message += " 采用各工况给定尾水，未对缺少尾水的流量自动加密。" if individual_tailwater else " 各流量沿用同一尾水输入，结果为固定尾水情景比较。"
+    message = f"控制流量 {control_case['Q']:.3f} m³/s。"
+    message += "采用各工况尾水深。" if individual_tailwater else "各工况采用同一尾水深。"
     if len(valid_cases) < len(cases):
-        message += " 部分流量未形成有效结果，当前控制值仅覆盖已算工况。"
+        message += f"共 {len(cases)} 个流量，{len(valid_cases)} 个形成消力池初拟尺寸。"
     if refinement_info and refinement_info.get("added_case_count", 0) > 0:
         message += (
             f" 已按 {refinement_info.get('coarse_step_ratio', 0.1) * 100:.0f}% 初筛，"
@@ -1784,11 +1794,20 @@ def _water_profile_export(data: Dict[str, Any], profile: Dict[str, Any], profile
 def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str, Any]:
     """前端快速调用入口，输入 dict 并返回完整计算结果 dict。"""
     data = dict(input_data or {})
+    # 旧调用只传边界值。显式开关优先，保存在工况里的旧数值可在重新启用时恢复。
+    if "inlet_enabled" not in data:
+        data["inlet_enabled"] = any(_has_value(data, key) for key in ("inlet_head", "H0", "upstream_weir_depth"))
+    if "basin_enabled" not in data:
+        data["basin_enabled"] = any(_has_value(data, key) for key in TAILWATER_KEYS) or any(
+            data.get(key) for key in ("flow_cases", "staged_flows", "multi_flows")
+        )
+    inlet_enabled = _bool_value(data["inlet_enabled"])
+    basin_enabled = _bool_value(data["basin_enabled"])
     params, errors = _validate_input(data)
     if errors:
         return _build_error_result(errors)
 
-    section_type = _normalize_section_type(data.get("section_type"))
+    section_type = _normalize_section_type(data.get("section_type"), params["m"])
     Q, b, m, i, n = params["Q"], params["b"], params["m"], params["i"], params["n"]
     alpha_profile = _profile_energy_alpha(data)
     params["alpha_profile"] = alpha_profile
@@ -1819,18 +1838,14 @@ def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str
     hydraulic["water_profile_name"] = profile_type_info["name"]
     hydraulic["water_profile_message"] = profile_type_info["message"]
     warnings: List[str] = []
-    if _has_value(data, "critical_alpha") and not math.isclose(
-        _as_float(data, "critical_alpha", alpha_profile), alpha_profile, rel_tol=1e-12, abs_tol=1e-12
-    ):
-        warnings.append("旧输入中的临界水深系数与水面线动能修正系数不同，已统一采用水面线动能修正系数计算临界水深和流态边界。")
-    if hydraulic["slope_type"] != "steep":
-        warnings.append("当前工况为非陡坡，不按陡槽 b2 型水面线静默计算。")
-    if hydraulic["start"]["velocity_ms"] > 10.0:
-        warnings.append("起点流速较高，应关注掺气、抗冲和消能措施。")
+    if i > 0.25:
+        warnings.append(f"底坡 i = {i:.3f}，请复核法向水深和沿坡重力分量。")
 
     upstream_connection = _upstream_connection_result(data, hydraulic, start_control)
     profile = _profile_result(data, params, hydraulic, start_control)
     profile["upstream_connection"] = upstream_connection
+    if not profile.get("available"):
+        warnings.append(profile.get("message") or "沿程水面线未完成。")
     inlet = _inlet_weir(data, Q, b)
     code_checks = _code_checks(data, params, hydraulic, profile)
     formula_cards = _formula_cards()
@@ -1848,8 +1863,9 @@ def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str
     profile_points = _profile_points_for_view(profile)
     summary["掺气系数"] = f"{aeration_and_sidewall.get('aeration_coefficient', 1.2):.3f}"
     summary["侧墙安全超高"] = f"{aeration_and_sidewall.get('freeboard_m', 0.4):.3f} 米"
-    summary["池深系数"] = f"{hydraulic_jump.get('pool_depth_factor', _first_float(data, ('pool_depth_factor', 'stilling_pool_factor'), 1.10)):.3f}"
-    summary["出口整流长度系数"] = f"{_first_float(data, ('outlet_rectification_factor', 'transition_length_factor', 'rectification_length_factor'), 10.0):.3f}"
+    if basin_enabled:
+        summary["池深系数"] = f"{hydraulic_jump['pool_depth_factor']:.3f}"
+        summary["出口整流长度系数"] = f"{_first_float(data, ('outlet_rectification_factor', 'transition_length_factor', 'rectification_length_factor'), 10.0):.3f}"
     if aeration_and_sidewall.get("enabled") and aeration_and_sidewall.get("max_aerated_depth_m", 0.0) > 0:
         summary["最大掺气水深"] = f"{aeration_and_sidewall['max_aerated_depth_m']:.3f} 米"
         summary["建议侧墙高度"] = f"{aeration_and_sidewall['recommended_sidewall_height_m']:.3f} 米"
@@ -1859,27 +1875,32 @@ def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str
         summary["建议消力池长度"] = f"{hydraulic_jump['recommended_pool_length_m']:.3f} 米"
         summary["建议消力池深度"] = f"{hydraulic_jump['recommended_pool_depth_m']:.3f} 米"
         summary["建议出口整流段"] = f"{hydraulic_jump['recommended_transition_length_m']:.3f} 米"
-    else:
+    elif basin_enabled:
         summary["消力池计算状态"] = hydraulic_jump.get("message", "未计算")
     summary["水面线计算状态"] = "已完成" if profile.get("available") else profile.get("message", "未形成可用水面线")
-    pending_checks = [item["message"] for item in code_checks if item.get("passed") is None]
-    summary["布置校核状态"] = "存在待核条件" if pending_checks else "已完成已输入项目的检查"
     risks = list(warnings)
-    if not profile.get("available"):
-        risks.append(profile.get("message") or "水面线未完成，不输出出口设计成果。")
-    if not hydraulic_jump.get("design_available"):
-        risks.append(hydraulic_jump.get("message") or "消力池尚未完成初拟。")
-    if not aeration_and_sidewall.get("enabled"):
-        risks.append(aeration_and_sidewall.get("message") or "侧墙高度尚未完成计算。")
-    if inlet.get("passed") is False:
-        risks.append(inlet.get("message") or "入口过流能力不足。")
-    if data.get("legacy_inlet_coefficient_migrated"):
-        risks.append("本版本已按 GB 50288-2018 附录 N 自动计算入口流量系数，旧版隐藏默认 0.42 不再使用。")
-    if data.get("legacy_alpha_profile_migrated"):
-        risks.append("本版本已按计算原理启用水面线动能修正系数 alpha_e=1.1，旧版实际未使用该系数，重算结果可能与旧版略有差异。")
-    risks.extend(item["message"] for item in code_checks if item.get("passed") is False)
-    if hydraulic_jump.get("applicable") and hydraulic_jump.get("tailwater_judgement") == "尾水不足":
-        risks.append("下游尾水不足，应复核水跃位置、消力池和出口防冲。")
+    if profile.get("available"):
+        if hydraulic_jump["status"] == "not_supercritical" or (basin_enabled and not hydraulic_jump["design_available"]):
+            risks.append(hydraulic_jump["message"])
+        if not aeration_and_sidewall.get("enabled"):
+            risks.append(aeration_and_sidewall["message"])
+    if inlet_enabled and inlet.get("passed") is not True:
+        risks.append(inlet["message"])
+    if hydraulic_jump.get("tailwater_judgement") in {"尾水不足", "尾水过高"}:
+        risks.append(f"{hydraulic_jump['tailwater_judgement']}：尾水深 {hydraulic_jump['tailwater_depth_m']:.3f} m，"
+                     f"跃后共轭水深 {hydraulic_jump['conjugate_depth_m']:.3f} m。")
+    pending_checks = [item for item in code_checks if item["passed"] is not True]
+    risks.extend(item["message"] for item in pending_checks)
+    if (any(item["passed"] is False for item in pending_checks)
+            or inlet.get("passed") is False
+            or hydraulic_jump.get("tailwater_judgement") in {"尾水不足", "尾水过高"}):
+        summary["布置校核状态"] = "需复核"
+    elif (pending_checks or not profile.get("available")
+          or (inlet_enabled and inlet.get("passed") is None)
+          or (basin_enabled and not hydraulic_jump.get("design_available"))):
+        summary["布置校核状态"] = "待核"
+    else:
+        summary["布置校核状态"] = "通过"
     water_profile_export = _water_profile_export(data, profile, profile_points, risks)
     case_result = ChuteCaseResult(
         h0_m=hydraulic["normal_depth_m"],
@@ -1901,7 +1922,7 @@ def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str
         "success": True,
         "errors": [],
         "warnings": warnings,
-        "input_params": dict(params),
+        "input_params": {**params, "inlet_enabled": inlet_enabled, "basin_enabled": basin_enabled},
         "summary": summary,
         "hydraulic": hydraulic,
         "profile": profile,
@@ -1928,7 +1949,7 @@ def quick_calculate_spillway_steep_chute(input_data: Dict[str, Any]) -> Dict[str
                 "case": summary["工程名称"],
                 "Q": params["Q"],
                 "max_v": case_result.max_velocity_ms,
-                "status": "需复核" if risks else "计算完成，存在待核条件" if pending_checks else "计算完成",
+                "status": "需复核" if risks else "计算完成",
             }
         ],
         "example": _example_info(params),

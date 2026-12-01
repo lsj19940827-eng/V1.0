@@ -350,7 +350,7 @@ def test_download_update_tries_mirror_after_primary_failure(tmp_path, monkeypatc
     result = updater.download_update(
         [
             "https://github.com/example/full.zip",
-            "https://gitee.com/example/full.zip",
+            "https://mirror.example.test/full.zip",
         ],
         dest_dir=str(dest_dir),
         expected_sha256=updater._sha256_file(str(source_zip)),
@@ -359,7 +359,7 @@ def test_download_update_tries_mirror_after_primary_failure(tmp_path, monkeypatc
     assert Path(result).read_bytes() == b"fake-update-package"
     assert calls == [
         "https://github.com/example/full.zip",
-        "https://gitee.com/example/full.zip",
+        "https://mirror.example.test/full.zip",
     ]
 
 
@@ -384,7 +384,7 @@ def test_download_update_removes_bad_primary_before_using_mirror(tmp_path, monke
     result = updater.download_update(
         [
             "https://github.com/example/full.zip",
-            "https://gitee.com/example/full.zip",
+            "https://mirror.example.test/full.zip",
         ],
         dest_dir=str(dest_dir),
         expected_sha256=updater._sha256_file(str(good_zip)),

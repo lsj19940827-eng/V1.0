@@ -10,7 +10,11 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
-from 土石方计算.services.pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M, PIPE_BACKFILL_HEIGHT_PATH
+from 土石方计算.services.construction_rules import pipe_seat_support_angle
+from 土石方计算.services.pipe_batch_parameters import sand_bedding_seat
+from 土石方计算.services.pipe_construction_defaults import (
+    DEFAULT_MANUAL_BACKFILL_HEIGHT_M, PIPE_BACKFILL_HEIGHT_PATH, excavation_slope_mode, sand_angle_controls_geometry,
+)
 from 土石方计算.services.pipe_dimensions import construction_pipe_dimension_values
 from 土石方计算.services.pipe_general_section import (
     apply_general_section, edited_general_section, general_section_groups,
@@ -23,7 +27,7 @@ from .pipe_section_comparison import PipeSectionComparison
 from .theme import set_role, set_state
 from .pipe_section_form import (
     LEFT as _LEFT, RIGHT as _RIGHT, SLOPES as _SLOPES,
-    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, focus_parameter, section_label,
+    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, excavation_slope_text, focus_parameter, section_label,
 )
 
 
@@ -43,15 +47,6 @@ _FINISH_FIELDS = {
     "construction.bank_slope_right": "右填筑坡比",
 }
 _COVER_MODES = {"cover_depth", "cover_above_terrain"}
-
-
-def _seat(asset):
-    construction = asset.get("construction") or {}
-    for key in ("pipe_seat", "pipe_support"):
-        seat = construction.get(key) or {}
-        if seat and seat.get("material_role") == "bedding" and seat.get("enabled", True):
-            return "construction." + key, seat
-    return "", {}
 
 
 def _scheme_title(scheme):
@@ -100,14 +95,14 @@ def _editable_fields(part):
         fields[prefix + _WALL] = "壁厚" + suffix
         fields[prefix + _OD] = "施工外径" + suffix
     fields.update({_LEFT: "左工作面宽度", _RIGHT: "右工作面宽度"})
-    seat_prefix, seat = _seat(part)
+    seat_prefix, seat = sand_bedding_seat(part)
     if seat_prefix:
         fields[seat_prefix + ".base_thickness"] = "砂垫层基底厚度"
-        if seat.get("height") is None or seat.get("bottom_width_mode") == "trench_bottom":
+        if sand_angle_controls_geometry(seat):
             fields[seat_prefix + ".support_angle"] = "砂垫层包角"
     for path, label in _SLOPES.items():
         side = path.rpartition("_")[2]
-        if not _get(part, "construction.excavation_stages_" + side):
+        if not excavation_slope_mode(part, side):
             fields[path] = label
     fields[PIPE_BACKFILL_HEIGHT_PATH] = "人工夯填至管顶以上"
     fields.update({_COUNT: "管数", _SPACING: "管间净距", _FINISH: "完成面方式"})
@@ -333,6 +328,8 @@ class PipeGeneralSectionWidget(QWidget):
                 fields[path].setToolTip("填写已知施工外径。改动公称直径或施工壁厚时，可重新按公式确定外径。")
                 diameters[path.removesuffix(_OD)] = fields[path]
 
+        if any(excavation_slope_mode(part, side) for side in ("left", "right")):
+            add_form_value(form, "开挖坡比（左 / 右）", excavation_slope_text(part))
         multi = QCheckBox("多管并行")
         form.addRow(multi)
         for path in (_COUNT, _SPACING):
@@ -419,7 +416,7 @@ class PipeGeneralSectionWidget(QWidget):
         if path in ("construction.bank_top_width_left", "construction.bank_top_width_right") and value is None:
             return 0
         if value is None and path.endswith(".support_angle"):
-            value = _seat(part)[1].get("angle", 120.)
+            value = pipe_seat_support_angle(sand_bedding_seat(part)[1])
         if value is None and path == PIPE_BACKFILL_HEIGHT_PATH:
             value = DEFAULT_MANUAL_BACKFILL_HEIGHT_M
         return value

@@ -191,6 +191,7 @@ def test_every_declared_direct_proxy_and_mirror_url_is_fully_verified(tmp_path, 
             "download_url_mirrors": ["https://mirror.test/full.zip"], "patch_url": "https://example.test/patch.zip",
             "patch_url_mirrors": ["https://mirror.test/patch.zip"]}
     data = release._build_version_data("1.4.7", urls, assets, "说明")
+    data.update(urls)
     verified = []
     def verify(url, digest, size):
         verified.append((url, digest, size))
@@ -269,6 +270,42 @@ def test_online_receipt_requires_launch_button_and_normal_exit(tmp_path, monkeyp
         acceptance.run_native(["unused-runner"], {"mode": "online", "binding": binding, "latest": "1.4.6"}, tmp_path)
 
 
+def test_release_manifest_uses_github_urls_for_old_and_new_clients(tmp_path):
+    assets = candidate(tmp_path, patch=True)
+    full_url = "https://github.com/example/project/releases/download/v1.4.7/full.zip"
+    patch_url = "https://github.com/example/project/releases/download/v1.4.7/patch.zip"
+    urls = {
+        "download_url": full_url,
+        "download_url_mirrors": ["https://mirror.test/full.zip"],
+        "patch_url": patch_url,
+        "patch_url_proxy": "https://proxy.test/patch.zip",
+    }
+
+    data = release._build_version_data("1.4.7", urls, assets, "更新说明")
+
+    for prefix, expected in (("download", full_url), ("patch", patch_url)):
+        assert data[prefix + "_url"] == expected
+        assert data[prefix + "_url_direct"] == expected
+        assert data[prefix + "_url_proxy"] == expected
+        assert prefix + "_url_mirrors" not in data
+
+
+def test_release_pushes_branch_and_tag_only_to_origin(monkeypatch):
+    pushes = []
+
+    def run(command, **_kwargs):
+        if command[:2] == ["git", "push"]:
+            pushes.append(command)
+        return SimpleNamespace(returncode=int(command[:2] == ["git", "rev-parse"]))
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+    monkeypatch.setattr(release, "_has_staged_changes", lambda: True)
+
+    release.step_git_commit_and_tag("v1.4.7", "master", "release: v1.4.7")
+
+    assert pushes == [["git", "push", "origin", "master"], ["git", "push", "origin", "v1.4.7"]]
+
+
 def mocked_release(tmp_path, monkeypatch):
     assets = candidate(tmp_path)
     gate = make_gate(tmp_path, assets)
@@ -276,9 +313,7 @@ def mocked_release(tmp_path, monkeypatch):
     old = {"latest_version": "1.4.6", "download_url": "https://example.test/old.zip"}
     state = {"manifest": copy.deepcopy(old)}
     monkeypatch.setattr(release, "_get_token", lambda: "test-token")
-    monkeypatch.setattr(release, "_get_gitee_token", lambda: "test-token")
     monkeypatch.setattr(release, "_github_api", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(release, "_gitee_api", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(release, "_current_branch", lambda: "master")
     monkeypatch.setattr(release, "step_get_current_version", lambda: "1.4.7")
     monkeypatch.setattr(release, "step_build", lambda: calls.append("build") or assets)
@@ -292,7 +327,6 @@ def mocked_release(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "step_git_commit_and_tag", lambda *_: calls.append("git"))
     monkeypatch.setattr(release, "step_create_release", lambda *_: calls.append("release") or {})
     monkeypatch.setattr(release, "step_upload_assets", lambda *_: calls.append("upload") or {"download_url": "https://example.test/full.zip"})
-    monkeypatch.setattr(release, "step_create_gitee_release_and_upload_assets", lambda *_args, **_kwargs: {})
     def remote(g, data):
         calls.append("remote")
         g.local_report["remote"] = {"status": "passed", "binding": g.binding, "version_data": data}
@@ -389,7 +423,7 @@ def test_verify_only_never_loads_tokens_builds_or_publishes(tmp_path, monkeypatc
     gate = make_gate(tmp_path, assets)
     monkeypatch.setattr(release, "collect_assets", lambda *_: assets)
     monkeypatch.setattr(acceptance, "prepare_local", lambda *_args, **_kwargs: gate)
-    for name in ("_get_token", "_get_gitee_token", "step_build", "step_bump_version", "release"):
+    for name in ("_get_token", "step_build", "step_bump_version", "release"):
         monkeypatch.setattr(release, name, lambda *_args, **_kwargs: pytest.fail("只验收触发了发布或版本变更"))
     assert release.main(["--verify-only", "--version", "1.4.7", "--assets-dir", str(tmp_path)]) == 0
 

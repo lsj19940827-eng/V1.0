@@ -250,6 +250,8 @@ def test_workbench_keeps_profile_open_after_a_dxf_repair_replaces_the_gap_id(ui)
     network["assets"] = [partition_piece(original, 100., 104., "mapped"), gap,
                          partition_piece(original, 106., 110., "mapped")]
     panel._refresh_assets()
+    pipe_item = panel._preparation_items[("N", "A")]
+    assert pipe_item.childCount() == 3 and pipe_item.isExpanded()
     assert panel._show_pipe_source("N", old_id, exact=True)
     editor = panel.pipe_profile_editor
     assert editor.selected_key == ("N", old_id)

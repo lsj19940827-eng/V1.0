@@ -19,7 +19,7 @@ def test_strip_patch_fields_removes_patch_related_entries():
         "patch_url": "https://example.com/patch.zip",
         "patch_url_direct": "https://example.com/patch.zip",
         "patch_url_proxy": "https://proxy.example/patch.zip",
-        "patch_url_mirrors": ["https://gitee.com/example/patch.zip"],
+        "patch_url_mirrors": ["https://mirror.example.test/patch.zip"],
         "patch_size_mb": 72.74,
         "patch_base_version": "1.3.0",
         "min_patch_version": "1.3.0",

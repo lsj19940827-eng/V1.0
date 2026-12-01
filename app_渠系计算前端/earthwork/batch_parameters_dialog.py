@@ -23,10 +23,12 @@ class BatchParametersDialog(QDialog):
         self.toolbar = QHBoxLayout()
         self.targets_label = QLabel()
         self.toolbar.addWidget(self.targets_label, 1)
+        self._selection_buttons = []
         for text, state in (("全选", Qt.Checked), ("清空", Qt.Unchecked)):
             button = QPushButton(text)
             button.clicked.connect(lambda checked, state=state: self._select_all(state))
             self.toolbar.addWidget(button)
+            self._selection_buttons.append(button)
         layout.addLayout(self.toolbar)
         self.targets = QListWidget()
         self.targets.setAccessibleName("应用对象")

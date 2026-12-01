@@ -17,7 +17,7 @@ class SpillwayInput:
     bed_slope: float = 0.02
     roughness: float = 0.014
     start_bed_elevation: float = 100.0
-    start_depth: float = 1.788
+    start_depth: float | None = None
     alpha_profile: float = 1.1
 
     def to_dict(self) -> dict[str, Any]:
@@ -39,6 +39,7 @@ class SpillwayInput:
             "roughness": self.roughness,
             "n": self.roughness,
             "start_bed_elevation": self.start_bed_elevation,
+            "control_depth_mode": "critical_depth" if self.start_depth is None else "manual",
             "start_depth": self.start_depth,
             "alpha_profile": self.alpha_profile,
             "profile_mode": "END_DEPTH_BY_LENGTH",
@@ -128,6 +129,8 @@ def normalize_result(result: Any) -> ResultViewData:
         or data.get("water_surface_profile")
         or data.get("water_profile")
     )
+    if _as_mapping(data.get("profile")).get("available") is False:
+        profile_source = []
     profile_points = [
         _as_mapping(point)
         for point in _as_list(profile_source)

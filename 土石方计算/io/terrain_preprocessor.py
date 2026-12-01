@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""在 Rhino 读取文件前筛选测量地形，保留中心线及真实三维测点。"""
+"""筛选测量地形并保留中心线和实测三维点。"""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def _clear_width(entity):
 
 
 def _known_point_count(entity):
-    # 曲线由 Rhino 按其原生长度采样，此处仅累计能确定的折线顶点，不虚报精确总数。
+    # 此处只统计坐标已明确的折线顶点。
     kind = entity.dxftype()
     if kind == "POINT":
         return 1
@@ -425,7 +425,7 @@ File.WriteAllText(cfg["report"],json.Serialize(report),new UTF8Encoding(false));
         raise ValueError("DWG 读取期间原始文件发生变化，请保存完成后重新读取")
     receipt = {**report, "reader": "isolated_AutoCAD_readonly_DXF_export", "source_sha256": before,
                "dxf_sha256": _hash(output, token), "source_unchanged": True, "precision": 16,
-               "core_console": str(core), "uses_rhino": False, "conversion_cache_hit": False,
+               "core_console": str(core), "conversion_cache_hit": False,
                "isolated_profile_path": str(profile)}
     _write_json(profile / "ready.json", {"core_console": str(core), "passed": True})
     cache.mkdir(parents=True, exist_ok=True)
@@ -438,7 +438,7 @@ def _audit_output(output, points_path, report, token, native_path=None):
     counts, actual_points, known_count, sampled_curves = Counter(), {}, 0, 0
     layer_names = set()
     native_path = Path(native_path or Path(output).with_name("terrain-native-sources.jsonl"))
-    # 直接传递经过核对的中心折线，避免 Rhino DWG/DXF 导入器先生成数万个显示对象。
+    # 为建网直接提取经核对的中心折线。
     with native_path.open("w", encoding="utf-8") as native:
         native.write(json.dumps({"kind": "header", "schema_version": "1.0"}) + "\n")
         _audit_entities(output, points_path, report, token, counts, actual_points, layer_names, native)
@@ -468,7 +468,7 @@ def _audit_entities(output, points_path, report, token, counts, actual_points, l
             actual_points[handle] = tuple(entity.dxf.location)
         elif layer in ("SQX", "JQX") and kind in CONTOUR_TYPES:
             if _clear_width(entity):
-                raise ValueError("筛选副本仍含非零多段线宽度，已停止送入 Rhino")
+                raise ValueError("筛选副本仍含非零多段线宽度")
         else:
             raise ValueError(f"筛选副本含不允许的对象：{layer}/{kind}")
         number = _known_point_count(entity)
@@ -500,7 +500,7 @@ def _audit_entities(output, points_path, report, token, counts, actual_points, l
             value = json.loads(row)
             actual = actual_points.pop(value["handle"], None)
             if actual is None or not all(math.isfinite(a) and abs(a - b) <= 1e-8 for a, b in zip(actual, value["xyz"])):
-                raise ValueError("GCD 原三维测点与输出点不一致，已停止送入 Rhino")
+                raise ValueError("GCD 原三维测点与输出点不一致")
             expected_count += 1
     if actual_points or expected_count != report["gcd_insert_count"]:
         raise ValueError("GCD 来源核对数量不一致")

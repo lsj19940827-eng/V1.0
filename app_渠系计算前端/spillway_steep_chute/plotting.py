@@ -40,6 +40,7 @@ def draw_longitudinal_profile(fig: Figure, result: Any) -> Figure:
     xs: list[float] = []
     bed: list[float] = []
     water: list[float] = []
+    velocities: list[float | None] = []
     aerated_xs: list[float] = []
     aerated: list[float] = []
     wall_xs: list[float] = []
@@ -64,6 +65,7 @@ def draw_longitudinal_profile(fig: Figure, result: Any) -> Figure:
         xs.append(x)
         bed.append(bed_elevation)
         water.append(water_elevation)
+        velocities.append(_float_or_none(_first_present(point, "velocity_ms", "流速")))
         if aerated_elevation is None and aerated_depth is not None:
             aerated_elevation = bed_elevation + aerated_depth
         if aerated_elevation is not None:
@@ -80,6 +82,20 @@ def draw_longitudinal_profile(fig: Figure, result: Any) -> Figure:
             ax.plot(aerated_xs, aerated, color="#00a6d6", linewidth=1.8, linestyle="--", label="掺气水面线")
         if wall_xs:
             ax.plot(wall_xs, wall, color="#d1495b", linewidth=1.8, linestyle="-.", label="侧墙顶线")
+        if len(xs) > 1:
+            last = len(xs) - 1
+            notes = {0: f"起点水深 {water[0] - bed[0]:.3f} m",
+                     last: f"末端水深 {water[last] - bed[last]:.3f} m"}
+            peak = max((v for v in velocities if v is not None), default=None)
+            if peak is not None:
+                index = velocities.index(peak)
+                notes[index] = "\n".join(filter(None, (notes.get(index), f"最大流速 {peak:.3f} m/s")))
+            for index, label in notes.items():
+                right = index == last
+                ax.annotate(label, (xs[index], water[index]),
+                            xytext=(-7 if right else 7, 8), textcoords="offset points",
+                            ha="right" if right else "left", fontsize=9,
+                            color="#16446C", bbox=dict(facecolor="white", edgecolor="none", alpha=0.85))
     else:
         ax.text(0.5, 0.5, "暂无沿程水面线数据", ha="center", va="center", transform=ax.transAxes)
 
@@ -88,7 +104,7 @@ def draw_longitudinal_profile(fig: Figure, result: Any) -> Figure:
     ax.set_ylabel("高程（米）")
     ax.grid(True, linestyle="--", alpha=0.35)
     if xs:
-        ax.margins(x=0.02, y=0.08)
+        ax.margins(x=0.02, y=0.13)
         ax.legend(loc="best")
     apply_single_axis_text_safe_layout(
         fig,

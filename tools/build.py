@@ -14,7 +14,6 @@
 """
 
 import argparse
-import hashlib
 import importlib
 import json
 import os
@@ -208,7 +207,6 @@ THIRD_PARTY_HIDDEN_IMPORTS = [
     "shapely.geometry",
     "triangle",
     "startinpy",
-    "rhino3dm",
     "manifold3d",
     "scipy",
     "scipy.spatial",
@@ -326,10 +324,8 @@ FRONTEND_ARCHITECTURE_HIDDEN_IMPORTS = [
     "app_渠系计算前端.batch.engines",
     "app_渠系计算前端.batch.calculation_service",
     "app_渠系计算前端.water_profile.table_state_adapter",
-    "app_渠系计算前端.earthwork.panel",
+    "app_渠系计算前端.earthwork.independent_parameter_dialog",
     "app_渠系计算前端.earthwork.project_state",
-    "土石方计算.bridge.server",
-    "土石方计算.services.workspace",
     "土石方计算.services.construction_templates",
     "土石方计算.adapters.source_adapters",
 ]
@@ -360,7 +356,6 @@ INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS = [
     "app_渠系计算前端.earthwork.independent_panel",
     "土石方计算.io.independent_terrain",
     "土石方计算.io.independent_exporter",
-    "土石方计算.io.independent_model_exporter",
     "土石方计算.core.terrain_sections",
     "土石方计算.core.site_excavation",
     "土石方计算.services.independent_calculator",
@@ -370,13 +365,7 @@ INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS = [
     "土石方计算.adapters.test_case_network",
     "土石方计算.io.network_exporter",
     "app_渠系计算前端.earthwork.network_panel",
-    "tools.terrain_mesh_reader.reader",
-    "tools.terrain_mesh_reader.writer",
 ]
-
-INDEPENDENT_READER_DATA_FILES = (
-    "TerrainMeshReader.exe", "Rhino3dm.dll", "librhino3dm_native.dll", "LICENSE-Rhino3dm.txt",
-)
 
 COLLECT_SUBMODULE_PACKAGES = [
     "app_渠系计算前端",
@@ -411,7 +400,7 @@ def get_verify_import_groups() -> dict[str, list[str]]:
         ],
         "倒虹吸水力计算系统": list(SIPHON_CORE_HIDDEN_IMPORTS),
         "界面计算与状态桥接": list(FRONTEND_ARCHITECTURE_HIDDEN_IMPORTS),
-        "独立土石方计算": [*INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS, "rhino3dm"],
+        "独立土石方计算": list(INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS),
         "推求水面线": [
             *WATER_PROFILE_CORE_HIDDEN_IMPORTS,
             *WATER_PROFILE_NAMESPACE_HIDDEN_IMPORTS,
@@ -449,7 +438,7 @@ def get_collect_data_packages() -> list[str]:
 
 def get_collect_all_packages() -> list[str]:
     """含本机扩展/配套库的包须一并收集，不能只带 Python 包名。"""
-    return ["qfluentwidgets", "rhino3dm"]
+    return ["qfluentwidgets"]
 
 
 def _find_missing_imports(import_groups: dict[str, list[str]], importer=None) -> dict[str, list[str]]:
@@ -713,116 +702,6 @@ def _build_update_helper(app_dist_dir: str, build_dir: str = None):
         raise RuntimeError(f"更新助手构建失败，退出码：{result.returncode}")
 
 
-def get_rhino_plugin_data_entries():
-    """只打包与当前源码一致的插件，避免程序协议已更新而插件仍旧。"""
-    plugin_root = os.path.join(PROJECT_ROOT, "integrations", "rhino8")
-    plugin_build = os.path.join(plugin_root, "build")
-    combined_build = os.path.join(plugin_root, "grasshopper", "build")
-    if os.path.isfile(os.path.join(combined_build, "QxEarthwork.Rhino8.rhp")):
-        # GH 构建同时产生同版工作台和计算器，优先整套交付，不覆盖旧原生验收基线。
-        plugin_build = combined_build
-    manifest_path = os.path.join(plugin_build, "plugin-manifest.json")
-    if not os.path.isfile(manifest_path):
-        raise FileNotFoundError("请先执行 integrations/rhino8/build.ps1 构建 Rhino 8 插件")
-    with open(manifest_path, encoding="utf-8-sig") as stream:
-        manifest = json.load(stream)
-    def digest(path):
-        with open(path, "rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
-    plugin = os.path.join(plugin_build, "QxEarthwork.Rhino8.rhp")
-    if digest(plugin) != manifest.get("plugin_sha256"):
-        raise ValueError("Rhino 插件文件与构建清单不一致，请重新构建插件")
-    sources = manifest.get("source_files", {})
-    actual_sources = {"src/" + name for name in os.listdir(os.path.join(plugin_root, "src"))
-                      if name.endswith(".cs") and name not in {"NativeProbe.cs", "NativeRunner.cs"}}
-    if set(sources) != actual_sources:
-        raise ValueError("Rhino 插件源码清单已变化，请重新构建插件")
-    for relative, expected in sources.items():
-        if digest(os.path.join(plugin_root, relative)) != expected:
-            raise ValueError("Rhino 插件源码已变化，请重新构建：" + relative)
-    runner = os.path.join(plugin_build, "QxNativeRunner.exe")
-    if (digest(runner) != manifest.get("runner_sha256") or
-            digest(os.path.join(plugin_root, "src", "NativeRunner.cs")) != manifest.get("runner_source_sha256")):
-        raise ValueError("Rhino 原生计算器或源码已变化，请重新构建插件")
-    readme = os.path.join(plugin_root, "README.zh-CN.md")
-    if not os.path.isfile(readme):
-        raise FileNotFoundError("Rhino 插件安装说明缺失")
-    destination = os.path.join("integrations", "rhino8")
-    entries = [(plugin, destination), (runner, destination), (manifest_path, destination), (readme, destination)]
-    grasshopper_root = os.path.join(plugin_root, "grasshopper")
-    if os.path.isdir(grasshopper_root):
-        # 工作台内部使用 GHA，不把开发画布、测试定义或验收程序作为终端用户入口。
-        grasshopper_build = os.path.join(grasshopper_root, "build")
-        grasshopper_manifest_path = os.path.join(grasshopper_build, "grasshopper-manifest.json")
-        gha = os.path.join(grasshopper_build, "QxEarthwork.Grasshopper.gha")
-        if not os.path.isfile(grasshopper_manifest_path) or not os.path.isfile(gha):
-            raise FileNotFoundError("请先执行 integrations/rhino8/grasshopper/build.ps1 构建内部 Grasshopper 工具包")
-        with open(grasshopper_manifest_path, encoding="utf-8-sig") as stream:
-            grasshopper_manifest = json.load(stream)
-        if digest(gha) != grasshopper_manifest.get("gha_sha256"):
-            raise ValueError("Grasshopper 电池文件与构建清单不一致，请重新构建")
-        component_directory = os.path.join(grasshopper_root, "src")
-        if not os.path.isdir(component_directory):
-            raise FileNotFoundError("Grasshopper 电池源码目录缺失，不能校验工具包身份")
-        component_sources = {
-            "integrations/rhino8/grasshopper/src/" + name
-            for name in os.listdir(component_directory)
-            if name.endswith("Components.cs") and os.path.isfile(os.path.join(component_directory, name))
-        }
-        if not component_sources:
-            raise ValueError("Grasshopper 电池源码清单为空，请检查内部工具包")
-        # 与 GH 构建脚本保持相同输入集合；工作台窗口在 RHP 内，NativeRunner 与 Plugin 由其配套产物使用。
-        expected_gh_sources = {
-            "integrations/rhino8/src/" + name
-            for name in os.listdir(os.path.join(plugin_root, "src"))
-            if name.endswith(".cs") and name != "NativeProbe.cs"
-        } | component_sources
-        host_source = os.path.join(grasshopper_root, "tools", "GrasshopperHost.cs")
-        if os.path.isfile(host_source):
-            expected_gh_sources.add("integrations/rhino8/grasshopper/tools/GrasshopperHost.cs")
-        gh_sources = grasshopper_manifest.get("source_files", {})
-        if not isinstance(gh_sources, dict) or set(gh_sources) != expected_gh_sources:
-            raise ValueError("Grasshopper 电池源码清单已变化，请重新构建内部工具包")
-        for relative, expected in gh_sources.items():
-            if digest(os.path.join(PROJECT_ROOT, *relative.split("/"))) != expected:
-                raise ValueError("Grasshopper 电池源码已变化，请重新构建：" + relative)
-        # 运行时由 Rhino 安装提供 RhinoCommon 和 Grasshopper 核心库；本产品仅增加内部 GHA 及其证据清单。
-        entries.extend([(gha, destination), (grasshopper_manifest_path, destination)])
-    return entries
-
-
-def get_independent_reader_data_entries():
-    """校验并固定独立读取器的离线运行资源及版本清单。"""
-    root = os.path.join(PROJECT_ROOT, "tools", "terrain_mesh_reader")
-    manifest_path = os.path.join(root, "build-manifest.json")
-    if not os.path.isfile(manifest_path):
-        raise FileNotFoundError("独立地形读取器清单缺失，请执行 tools/terrain_mesh_reader/build.py")
-    with open(manifest_path, encoding="utf-8-sig") as stream:
-        manifest = json.load(stream)
-    if (manifest.get("package") != "Rhino3dm" or manifest.get("license") != "MIT"
-            or manifest.get("requires_rhino_installation") is not False):
-        raise ValueError("独立地形读取器必须使用已确认的独立 Rhino3dm 库及许可")
-    files = manifest.get("files", {})
-    if not isinstance(files, dict) or set(files) != set(INDEPENDENT_READER_DATA_FILES):
-        raise ValueError("独立地形读取器资源清单不完整，请重新构建读取器")
-    def digest(path):
-        with open(path, "rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
-    source = os.path.join(root, "Program.cs")
-    if not os.path.isfile(source) or digest(source) != manifest.get("source_sha256"):
-        raise ValueError("独立地形读取器源码已变化，请重新构建读取器")
-    destination = os.path.join("tools", "terrain_mesh_reader")
-    entries = [(manifest_path, destination)]
-    for name in INDEPENDENT_READER_DATA_FILES:
-        path = os.path.join(root, "bin", name)
-        if not os.path.isfile(path):
-            raise FileNotFoundError("独立地形读取器运行资源缺失：" + name)
-        if digest(path) != files[name]:
-            raise ValueError("独立地形读取器资源与版本清单不一致：" + name)
-        entries.append((path, os.path.join(destination, "bin")))
-    return entries
-
-
 def _frozen_module_names(executable):
     """直接读取已构建 EXE 内的 PYZ 模块目录，不启动用户程序。"""
     from PyInstaller.archive.readers import CArchiveReader
@@ -836,35 +715,14 @@ def _frozen_module_names(executable):
     return names
 
 
-def verify_independent_reader_distribution(app_dist_dir, *, module_reader=None):
-    """正式产物与验收产物均在生成清单/快照前核对读取器字节及模块。"""
-    entries = get_independent_reader_data_entries()
-    internal = os.path.join(app_dist_dir, "_internal")
-    resources = internal if os.path.isdir(internal) else app_dist_dir
-    for source, destination in entries:
-        actual = os.path.join(resources, destination, os.path.basename(source))
-        if not os.path.isfile(actual):
-            raise FileNotFoundError("构建产物缺少独立地形读取器资源：" + actual)
-        with open(source, "rb") as stream:
-            expected = hashlib.file_digest(stream, "sha256").hexdigest()
-        with open(actual, "rb") as stream:
-            current = hashlib.file_digest(stream, "sha256").hexdigest()
-        if current != expected:
-            raise ValueError("构建产物混入了不同版本的独立地形读取器：" + actual)
+def verify_earthwork_distribution(app_dist_dir):
+    """核对安装包包含断面算量模块。"""
     executable = os.path.join(app_dist_dir, APP_NAME_EN + ".exe")
     if not os.path.isfile(executable):
-        raise FileNotFoundError("构建后未找到主程序，不能核验独立地形模块")
-    modules = (module_reader or _frozen_module_names)(executable)
-    required = {*INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS, "rhino3dm"}
-    missing = sorted(required - set(modules))
+        raise FileNotFoundError("构建后未找到主程序，不能核验独立土石方模块")
+    missing = sorted(set(INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS) - _frozen_module_names(executable))
     if missing:
         raise ValueError("构建产物缺少独立土石方模块：" + ", ".join(missing))
-    native_folder = os.path.join(resources, "rhino3dm")
-    if not os.path.isdir(native_folder) or not any(
-            name.startswith("_rhino3dm") and name.endswith(".pyd") for name in os.listdir(native_folder)):
-        raise FileNotFoundError("构建产物缺少 rhino3dm Python 本机扩展")
-    return {"reader_files": [os.path.basename(source) for source, _ in entries],
-            "verified_modules": sorted(required)}
 
 
 def build(bump: str = None, validation_dir: str = None):
@@ -889,12 +747,6 @@ def build(bump: str = None, validation_dir: str = None):
 
     with _temporary_sys_path(_get_build_search_paths()):
         ensure_required_imports_available()
-    # The main earthwork page now uses independent two-dimensional sections.
-    # Standalone legacy Rhino tools retain their own manifest checks, but are
-    # no longer dependencies or bundled plugins of the main application.
-    rhino_entries = []
-    independent_reader_entries = get_independent_reader_data_entries()
-
     # 清理 data 目录中的 Excel 临时锁文件
     if not validation_dir:
         _clean_excel_temp_files(os.path.join(PROJECT_ROOT, "data"))
@@ -941,6 +793,7 @@ def build(bump: str = None, validation_dir: str = None):
     # ---- 排除被 scipy / 第三方 hook 误带入的可选 ML 依赖 ----
     for mod in OPTIONAL_ML_EXCLUDES:
         args.append(f"--exclude-module={mod}")
+
     args.append("--exclude-module=土石方计算.tests")
 
     # ---- 收集正式 Python 包的子模块（有 __init__.py，编译为字节码） ----
@@ -983,7 +836,7 @@ def build(bump: str = None, validation_dir: str = None):
         (os.path.join(PROJECT_ROOT, "土石方计算", "io", "terrain_filter_acad.cs"),
          os.path.join("土石方计算", "io")),
     ]
-    for src, dest in data_entries + rhino_entries + independent_reader_entries:
+    for src, dest in data_entries:
         if os.path.exists(src):
             args.append(f"--add-data={src}{sep}{dest}")
 
@@ -1009,12 +862,12 @@ def build(bump: str = None, validation_dir: str = None):
 
     # ---- 删除用不到的 Qt 模块 DLL ----
     _clean_unused_qt_dlls(app_dist_dir)
-    verify_independent_reader_distribution(app_dist_dir)
+    verify_earthwork_distribution(app_dist_dir)
 
     if validation_dir:
         from tools.patch_builder import generate_manifest, save_manifest
         manifest_path = os.path.join(validation_dir, "validation-manifest.json")
-        save_manifest(generate_manifest(app_dist_dir), manifest_path)
+        save_manifest(generate_manifest(app_dist_dir, version=APP_VERSION), manifest_path)
         print("\n验收构建完成，保留可直接运行的程序：" + app_dist_dir)
         print("正式版本、补丁基线及发布状态未改变。")
         return app_dist_dir
@@ -1031,7 +884,7 @@ def build(bump: str = None, validation_dir: str = None):
         build_universal_patch,
     )
 
-    new_manifest = generate_manifest(dist_folder)
+    new_manifest = generate_manifest(dist_folder, version=APP_VERSION)
     manifest_name = f"manifest-V{APP_VERSION}.json"
     manifest_path = os.path.join(DIST_DIR, manifest_name)
     save_manifest(new_manifest, manifest_path)

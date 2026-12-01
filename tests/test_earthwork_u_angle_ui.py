@@ -5,7 +5,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
-from app_渠系计算前端.earthwork.panel import ParameterDialog
+from app_渠系计算前端.earthwork.independent_parameter_dialog import ParameterDialog
 from app_渠系计算前端.earthwork.workbench_parameters import AssetParameterDialog
 from app_渠系计算前端.project_codec import ProjectCodec
 

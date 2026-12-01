@@ -184,4 +184,4 @@ def build_terrain_display(tin,*,interval=0.,bounds=None,include_contours=True,in
             "metadata":{"schema_version":"1.0","method":"original_triangle_horizontal_intersection",
                         "source_point_count":len(points),"source_face_count":len(faces),"selected_face_count":len(selected),
                         "display_interval":effective_interval,"generated_segment_count":sum(len(c["segments"]) for c in contours),
-                        "original_tin_unchanged":True,"uses_rhino":False}}
+                        "original_tin_unchanged":True}}

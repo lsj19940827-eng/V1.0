@@ -16,9 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.verify_independent_earthwork import (
-    calculation_code_binding, file_hash, reader_binary_binding,
-)
+from tools.verify_independent_earthwork import calculation_code_binding, file_hash
 
 
 def value_by_label(sheet, label):
@@ -113,9 +111,8 @@ def verify_exports(output, export_directory=None):
     acceptance = json.loads((output / "acceptance.json").read_text(encoding="utf-8"))
     if not acceptance["passed"] or not acceptance["test_only"]:
         raise ValueError("This tool exports algorithm-validation examples only")
-    if (acceptance["code_sha256"] != calculation_code_binding()
-            or acceptance["reader_sha256"] != reader_binary_binding()):
-        raise ValueError("Accepted calculation code or reader bytes changed; rerun calculations")
+    if acceptance["code_sha256"] != calculation_code_binding():
+        raise ValueError("Accepted calculation code changed; rerun calculations")
     exporter = ROOT / "土石方计算/io/independent_exporter.py"
     code_hash = file_hash(exporter)
     verifier_hash = file_hash(Path(__file__))
@@ -130,7 +127,6 @@ def verify_exports(output, export_directory=None):
         from 土石方计算.services.independent_project import input_hash, terrain_identity
         terrain_metadata = {"path": acceptance["terrain"]["path"],
                             "source_sha256": acceptance["terrain"]["sha256"],
-                            "mesh_index": acceptance["terrain"]["mesh_index"],
                             "units": acceptance["terrain"]["units"]}
         example_input = {"test_only": True, "example_design": acceptance["example_design"],
                          "reach": acceptance["reach"], "kind": payload["kind"]}
@@ -215,11 +211,10 @@ def verify_exports(output, export_directory=None):
     return report
 
 
-def summarize_acceptance(output, *, workbench_result=None, workbench_audit=None):
-    """Bind the final code, actual reread artifacts and existing workbench audit."""
+def summarize_acceptance(output, *, workbench_result=None, workbench_export_prefix=None):
+    """Bind the final code and independently reread saved workbench artifacts."""
     output = Path(output)
     bound_code = calculation_code_binding()
-    bound_reader = reader_binary_binding()
     exporter = ROOT / "土石方计算/io/independent_exporter.py"
     verifier_hash = file_hash(Path(__file__))
     cases = []
@@ -240,8 +235,7 @@ def summarize_acceptance(output, *, workbench_result=None, workbench_audit=None)
         exports = json.loads(exports_path.read_text(encoding="utf-8"))
         if (not acceptance["passed"] or not acceptance["test_only"]
                 or acceptance["formal_design_quantity"] or not exports["passed"]
-                or acceptance["code_sha256"] != bound_code
-                or acceptance["reader_sha256"] != bound_reader):
+                or acceptance["code_sha256"] != bound_code):
             raise AssertionError(f"Final calculation evidence is stale or not passed: {label}")
         bind(acceptance_path, exports["calculation_acceptance_sha256"])
         bind(exports_path)
@@ -265,42 +259,24 @@ def summarize_acceptance(output, *, workbench_result=None, workbench_audit=None)
                       "export_directory": exports["export_directory"],
                       "native_CAD_display_checked": exports["native_CAD_display_checked"]})
 
-    audit_path = (output / "山地工作台实际调用成果.3dm.review-audit.json"
-                  if workbench_audit is None else Path(workbench_audit))
     result_path = (output / "山地工作台实际调用结果.json"
                    if workbench_result is None else Path(workbench_result))
-    audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    workbench_prefix = (output / "山地工作台实际调用成果"
+                        if workbench_export_prefix is None else Path(workbench_export_prefix))
+    bind(result_path)
     result = json.loads(result_path.read_text(encoding="utf-8"))
     from 土石方计算.services.independent_project import input_hash, terrain_identity
-    required = ("passed", "original_terrain_attached", "all_original_XYZ_equal",
-                "all_original_faces_equal", "double_precision_vertices",
-                "all_curve_world_coordinates_equal", "all_review_attributes_equal")
-    if not all(audit.get(key) is True for key in required):
-        raise AssertionError("Existing workbench 3DM audit did not preserve all required data")
-    if (audit["source_sha256"] != cases[0]["terrain"]["sha256"]
-            or result["terrain"]["source_sha256"] != audit["source_sha256"]
-            or result["input_hash"] != audit["input_hash"]
+    terrain_hash = result["terrain"]["source_sha256"]
+    if (terrain_hash != cases[0]["terrain"]["sha256"]
             or result["input_hash"] != input_hash(result["inputs"], terrain_identity(result["terrain"]))
-            or audit["mesh_index"] != result["terrain"]["mesh_index"]
-            or not result["test_only"] or result["status"] != "READY"):
-        raise AssertionError("Workbench 3DM audit does not match its actual calculation result")
-    for key, value in audit["quantities"].items():
-        numeric_error(value, result.get(key), label=key)
-    bind(audit_path)
-    bind(result_path)
-    bind(audit["output_path"], audit["output_sha256"])
-    workbench_prefix = Path(audit["output_path"]).with_suffix("")
-    workbench_tables = verify_workbench_exports(result, workbench_prefix)
+            or result["status"] != "READY" or not result["converged"] or not result["test_only"]):
+        raise AssertionError("Workbench result identity does not match the accepted terrain and design inputs")
     for suffix in (".xlsx", ".dxf"):
         bind(workbench_prefix.with_suffix(suffix))
-    model = {key: audit[key] for key in (*required, "vertex_count", "face_count",
-                                        "added_object_count", "output_path", "output_sha256",
-                                        "source_sha256", "input_hash", "quantity_basis")}
-    model.update(audit_path=str(audit_path.resolve()),
-                 calculation_result_path=str(result_path.resolve()),
-                 saved_tables_and_dxf=workbench_tables,
-                 display_normalization_count=len(audit.get("display_normalizations", [])),
-                 native_Rhino_display_checked=False)
+    workbench_tables = verify_workbench_exports(result, workbench_prefix)
+    workbench = {"calculation_result_path": str(result_path.resolve()),
+                 "source_sha256": terrain_hash, "input_hash": result["input_hash"],
+                 "saved_tables_and_dxf": workbench_tables}
     tests_path = output / "final-tests.xml"
     tests_root = ET.parse(tests_path).getroot()
     suites = list(tests_root.iter("testsuite"))
@@ -310,34 +286,23 @@ def summarize_acceptance(output, *, workbench_result=None, workbench_audit=None)
         raise AssertionError("Final production regression tests failed or are incomplete")
     totals["passed"] = totals["tests"] - totals["skipped"]
     bind(tests_path)
-    precision_path = output / "reader_precision_acceptance.json"
-    precision = json.loads(precision_path.read_text(encoding="utf-8"))
-    if (not precision["passed"] or precision["build_manifest"]["files"] != bound_reader
-            or precision["reader_py_sha256"] != file_hash(ROOT / "tools/terrain_mesh_reader/reader.py")
-            or not precision["all_original_face_indices_and_order_equal"]
-            or not precision["all_vertices_match_raw_source_within_1e_8"]):
-        raise AssertionError("Reader precision evidence is stale")
-    bind(precision_path)
     bind(ROOT / "app_渠系计算前端/earthwork/independent_panel.py")
-    if (bound_code != calculation_code_binding() or bound_reader != reader_binary_binding()
-            or verifier_hash != file_hash(Path(__file__))):
-        raise RuntimeError("Code or reader changed during final evidence summary")
+    if bound_code != calculation_code_binding() or verifier_hash != file_hash(Path(__file__)):
+        raise RuntimeError("Code changed during final evidence summary")
     for path, expected in bound_files.items():
         if file_hash(Path(path)) != expected:
             raise RuntimeError(f"Artifact changed during final evidence summary: {path}")
     summary = {"passed": True, "created_at_utc": datetime.now(timezone.utc).isoformat(),
                "test_only": True, "formal_design_quantity": False,
-               "purpose": "真实原生地形上的算法验收；自设设计参数不代表正式施工设计",
-               "code_sha256": bound_code, "reader_sha256": bound_reader,
+               "purpose": "使用实际地形核对算量算法",
+               "code_sha256": bound_code,
                "exporter_sha256": file_hash(exporter), "verifier_sha256": verifier_hash,
-               "cases": cases, "workbench_3dm": model, "regression_tests": totals,
-               "reader_precision": {"passed": True,
-                                    "max_raw_xyz_error_m": precision["max_nearest_raw_source_xyz_distance_m"]},
+               "cases": cases, "workbench": workbench, "regression_tests": totals,
                "evidence_sha256": bound_files}
     (output / "final_acceptance_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     lines = ["独立土石方计算最终验收记录", "",
-             "本记录使用真实保存地形和真实路线，自设底高程、宽度与坡比仅用于算法验收，工程量不作为正式施工设计数量。",
+             "本记录采用实际地形、实际路线及验收设置的底高程、宽度与坡比。",
              "", "| 地形 | 原始顶点 / 三角面 | 实际校核长度 m | 局部三角面 | 线性法参考误差 m³ | 区域法参考误差 m³ |",
              "| --- | ---: | ---: | ---: | ---: | ---: |"]
     for case in cases:
@@ -348,13 +313,11 @@ def summarize_acceptance(output, *, workbench_result=None, workbench_audit=None)
                      f"{checks[0]['absolute_error_m3']:.10g} | {checks[1]['absolute_error_m3']:.10g} |")
     lines += ["", "两套计算均收敛。每套按原三角网独立核对 5 条完整断面，放坡端点与原地面逐点核对。未重建或简化地形网格。",
               "", "每套最终导出 3 组 JSON、XLSX、DXF，共 9 个文件。按表格名称核查 4 项工程量、来源指纹与断面数据；DXF 单位及审计通过，断面地形折点保留。",
-              "", f"工作台 3DM 保存回读通过：{model['vertex_count']:,} 个原地形顶点、{model['face_count']:,} 个三角面完整保留，全部 XYZ 和面索引精确一致；新增 {model['added_object_count']:,} 个复核对象的世界坐标及属性回读通过。",
-              "", f"工作台另存 _frozen 的 JSON、XLSX、DXF、3DM 已绑定实际文件；表格 {workbench_tables['xlsx_area_records_verified']:,} 行断面与 DXF 地形折点回读通过。当前回归测试 {totals['passed']} 项通过，失败及错误均为 0。",
-              "", "本记录核对保存文件。最终另存成果尚未完成 CAD / Rhino 原生显示验收；此前工作台实际计算与 AutoCAD 查看仅对应当时的示例文件，不代替最终文件原生显示。",
-              "", "完整当前代码、读取器、输入与输出 SHA256 清单见同目录 final_acceptance_summary.json。"]
+              "", f"工作台 JSON、XLSX 和 DXF 成果已核对。已回读表格 {workbench_tables['xlsx_area_records_verified']:,} 行断面和 DXF {workbench_tables['dxf_ground_sections_verified']:,} 条地形断面。回归测试通过 {totals['passed']} 项。",
+              "", "源码、输入与输出的 SHA256 见同目录 final_acceptance_summary.json。"]
     (output / "final_acceptance_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return {"passed": True, "case_count": len(cases), "bound_file_count": len(bound_files),
-            "workbench_3dm_preserved": True, "summary": str((output / "final_acceptance_summary.json").resolve())}
+            "workbench_exports_verified": True, "summary": str((output / "final_acceptance_summary.json").resolve())}
 
 
 if __name__ == "__main__":
@@ -363,15 +326,15 @@ if __name__ == "__main__":
     parser.add_argument("--export-directory", type=Path,
                         help="Save reread artifacts separately from drawings open in CAD")
     parser.add_argument("--summarize", action="store_true",
-                        help="Bind both final real-terrain acceptances and existing workbench 3DM audit")
+                        help="Bind final terrain acceptance and workbench export evidence")
     parser.add_argument("--workbench-result", type=Path,
                         help="Actual saved workbench calculation JSON, including a separately frozen result")
-    parser.add_argument("--workbench-audit", type=Path,
-                        help="Actual saved workbench 3DM audit JSON, including a separately frozen model")
+    parser.add_argument("--workbench-export-prefix", type=Path,
+                        help="Common path stem of the saved workbench XLSX and DXF files")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     report = (summarize_acceptance(args.output, workbench_result=args.workbench_result,
-                                  workbench_audit=args.workbench_audit) if args.summarize
+                                  workbench_export_prefix=args.workbench_export_prefix) if args.summarize
               else verify_exports(args.output, args.export_directory))
     print(json.dumps(report, ensure_ascii=False))

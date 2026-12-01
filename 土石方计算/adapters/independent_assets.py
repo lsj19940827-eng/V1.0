@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""既有建筑物资料 → 独立断面算量；复用施工模板，不依赖 Rhino。"""
+"""将既有建筑物资料转换为独立算量断面。"""
 from __future__ import annotations
 
 from ..services.construction_rules import effective_construction, normalize_asset_construction
@@ -46,7 +46,7 @@ def _regions(rings, name):
 
 def _alignment(asset, prepared):
     data = asset.get("alignment") or {}
-    if (data.get("curves_require_resolution") or data.get("source") == "rhino_curve"
+    if (data.get("curves_require_resolution") or data.get("native_curve_path")
             or data.get("native_samples") is not None
             or any(p.get("turn_radius", 0) for p in data.get("plan_points", []))
             or any(p.get("vertical_curve_radius", 0) for p in data.get("profile_points", []))):

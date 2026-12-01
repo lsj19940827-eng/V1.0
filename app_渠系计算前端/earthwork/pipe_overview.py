@@ -7,13 +7,17 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from 土石方计算.services.pipe_batch_parameters import pipe_batch_objects
+from 土石方计算.services.pipe_batch_parameters import (
+    length_material_batch_overrides, pipe_batch_field_values, pipe_batch_objects,
+)
 from 土石方计算.services.pipe_dimensions import construction_pipe_dimension_values
+from 土石方计算.services.pipe_general_section import effective_pipe_sections
 from 土石方计算.services.pipe_special_route_overview import pipe_special_route_overview
 from 土石方计算.services.pipe_special_segments import segment_records
-from 土石方计算.services.section_scheme_bindings import _get, format_station
+from 土石方计算.services.section_scheme_bindings import format_station
 from 土石方计算.services.special_pipe_materials import list_special_material_groups
 from .pipe_profile_sources import profile_source_badge
+from .pipe_section_form import construction_value_text, excavation_side_text, excavation_slope_text, paired_values
 from .readiness_widgets import STATUS_ROLE, StatusPillDelegate
 from .section_preparation import asset_root, building_display_name, route_identity
 
@@ -24,6 +28,34 @@ def _joined(values):
 
 def _size(values, field, scale=1):
     return _joined(f"{row[field] * scale:g}" if row.get(field) is not None else "—" for row in values)
+
+
+def _batch_values(parts, field):
+    return _joined(construction_value_text(value) for part in parts for value in pipe_batch_field_values([part], field))
+
+
+def _with_length_values(text, parts, rows, field):
+    if not rows:
+        return text
+    differences = []
+    for side, label in (("left", "左"), ("right", "右")):
+        name = field + "_" + side
+        path = "construction." + name
+        if field == "excavation_slope":
+            ordinary = {excavation_side_text(part, side) for part in parts}
+        else:
+            ordinary = {construction_value_text((part.get("construction") or {}).get(name)) for part in parts}
+        explicit = [construction_value_text(row[path]) for row in rows if path in row]
+        if explicit and set(explicit) != ordinary:
+            differences.append(label + " " + _joined(explicit))
+    return text + "（长度特殊段 " + "，".join(differences) + "）" if differences else text
+
+
+_HEADERS = ("线路", "管段名称", "起止桩号", "管轴长（m）", "纵断面来源", "DN（mm）",
+            "壁厚（mm）", "施工外径（m）", "砂垫层基底厚（m）", "开挖坡比（左 / 右）",
+            "砂垫层包角（°）", "工作面宽（左 / 右，m）", "人工夯填至管顶以上（m）", "特殊段数 / 占比", "状态")
+_SPECIAL_COLUMN = _HEADERS.index("特殊段数 / 占比")
+_STATUS_COLUMN = _HEADERS.index("状态")
 
 
 class PipeOverview(QWidget):
@@ -39,24 +71,23 @@ class PipeOverview(QWidget):
         self._rendered_readiness = None
         self._rendered_drafts = frozenset()
         self._status_filter = ""
+        self._batch_enabled = False
         layout = QVBoxLayout(self)
         self.table = QTableWidget()
         self.table.setAccessibleName("全线管道参数总览表")
-        headers = ["线路", "管段名称", "起止桩号", "管轴长（m）", "纵断面来源", "DN（mm）",
-                   "壁厚（mm）", "施工外径（m）", "垫层厚（m）", "开挖坡比（左 / 右）", "特殊段数 / 占比", "状态"]
-        self.table.setColumnCount(len(headers))
-        self.table.setHorizontalHeaderLabels(headers)
+        self.table.setColumnCount(len(_HEADERS))
+        self.table.setHorizontalHeaderLabels(_HEADERS)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(1, QHeaderView.Stretch)
         self.select_all = QCheckBox("线路", header.viewport())
         self.select_all.setToolTip("选择全部可见管段")
         self.select_all.setAccessibleName("全选可见管段")
-        self.select_all.clicked.connect(self._toggle_all)
+        self.select_all.clicked.connect(self.set_all_checked)
+        self.select_all.hide()
         header.geometriesChanged.connect(self._position_select_all)
         header.sectionResized.connect(self._position_select_all)
         self.table.horizontalScrollBar().valueChanged.connect(self._position_select_all)
-        self.table.horizontalHeaderItem(0).setText("")
-        self.table.setItemDelegateForColumn(11, StatusPillDelegate(self.table))
+        self.table.setItemDelegateForColumn(_STATUS_COLUMN, StatusPillDelegate(self.table))
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.verticalHeader().hide()
@@ -65,7 +96,9 @@ class PipeOverview(QWidget):
         self.table.cellDoubleClicked.connect(
             lambda row, _: self.object_requested.emit(tuple(self.table.item(row, 1).data(Qt.UserRole))))
         layout.addWidget(self.table)
-        buttons = QHBoxLayout()
+        self.batch_bar = QWidget()
+        buttons = QHBoxLayout(self.batch_bar)
+        buttons.setContentsMargins(0, 0, 0, 0)
         self.batch = QPushButton("批量设置施工参数")
         self.batch.clicked.connect(lambda: self.batch_requested.emit(self.checked_keys()))
         self.batch.setEnabled(False)
@@ -74,30 +107,44 @@ class PipeOverview(QWidget):
         buttons.addWidget(self.selection_count)
         buttons.addStretch(1)
         buttons.addWidget(self.batch)
-        layout.addLayout(buttons)
+        self.batch_bar.hide()
+        layout.addWidget(self.batch_bar)
 
     def checked_keys(self, *, visible_only=True):
+        if not self._batch_enabled:
+            return ()
         keys = []
         for row in range(self.table.rowCount()):
             item = self.table.item(row, 0)
             if item and (not visible_only or not self.table.isRowHidden(row)) and item.checkState() == Qt.Checked:
-                keys.extend(map(tuple, item.data(Qt.UserRole)))
+                keys.extend(map(tuple, item.data(Qt.UserRole) or ()))
         return tuple(dict.fromkeys(keys))
 
     def _position_select_all(self, *_):
+        if not self._batch_enabled:
+            self.select_all.hide()
+            return
         header = self.table.horizontalHeader()
         x = header.sectionViewportPosition(0) + 4
         self.select_all.setGeometry(x, 0, max(0, header.sectionSize(0) - 5), header.height())
+        self.select_all.show()
 
-    def _toggle_all(self, checked):
+    def set_all_checked(self, checked, *, visible_only=True):
+        if not self._batch_enabled:
+            return
         with QSignalBlocker(self.table):
             for index in range(self.table.rowCount()):
                 item = self.table.item(index, 0)
-                if not self.table.isRowHidden(index) and item and item.data(Qt.UserRole):
+                if item and item.data(Qt.UserRole) and (not visible_only or not self.table.isRowHidden(index)):
                     item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
         self._selection_changed()
 
     def _selection_changed(self, *_):
+        if not self._batch_enabled:
+            self.selection_count.setText("已选 0 段")
+            self.batch.setEnabled(False)
+            self.select_all.setEnabled(False)
+            return
         count = len(self.checked_keys())
         available = sum(bool(self.table.item(i, 0).data(Qt.UserRole))
                         for i in range(self.table.rowCount()) if not self.table.isRowHidden(i))
@@ -110,7 +157,7 @@ class PipeOverview(QWidget):
     def filter_status(self, state):
         self._status_filter = state
         for row in range(self.table.rowCount()):
-            cell = self.table.item(row, 11)
+            cell = self.table.item(row, _STATUS_COLUMN)
             self.table.setRowHidden(row, bool(state and state not in (cell.data(Qt.UserRole) or ())))
         self._selection_changed()
 
@@ -144,9 +191,16 @@ class PipeOverview(QWidget):
         else:
             issue = ""
         segments = {}
-        for members in objects.values():
-            for owner, part in members:
-                segments.setdefault((route_identity(owner), asset_root(part)), []).append((owner, part))
+        all_members = [member for members in objects.values() for member in members]
+        effective = effective_pipe_sections(part for _, part in all_members)
+        for (owner, source), part in zip(all_members, effective, strict=True):
+            segments.setdefault((route_identity(owner), asset_root(source)), []).append((owner, part))
+        length_overrides = length_material_batch_overrides(inputs, segments, groups=groups, include_fixed_slopes=True)
+        allow_batch = sum(1 for target in segments if target in available) > 1
+        self._batch_enabled = allow_batch
+        self.batch_bar.setVisible(allow_batch)
+        self.select_all.setVisible(allow_batch)
+        self.table.horizontalHeaderItem(0).setText("" if allow_batch else "线路")
         blocker = QSignalBlocker(self.table)
         self.table.setRowCount(len(segments))
         for row, (target, members) in enumerate(segments.items()):
@@ -164,10 +218,6 @@ class PipeOverview(QWidget):
             bounds = (info["station_start"], info["station_end"])
             span = " ～ ".join(format_station(n, prefix) for n in bounds) if None not in bounds else "待补"
             percent, length = info["special_percent"], info["axis_length_m"]
-            bedding = [_get(part, "construction.pipe_seat.base_thickness") for part in parts]
-            for i, value in enumerate(bedding):
-                if value is None:
-                    bedding[i] = _get(parts[i], "construction.bedding_thickness")
             special = f"{len(records)} / " + (f"{percent:.1f}%" if percent is not None else "—")
             if pooled:
                 pooled_records = [record for group in pooled for record in segment_records(group)]
@@ -175,27 +225,31 @@ class PipeOverview(QWidget):
                 share = (f"{sum(record['length'] for record in pooled_records) / pooled_length:.1%}"
                          if pooled_length and all(r["length"] is not None for r in pooled_records) else "待生成")
                 special += f"（另有整管 {len(pooled_records)} 条 / {share}）"
-            slopes = [_get(part, "construction.excavation_slope_" + side)
-                      for part in parts for side in ("left", "right")]
+            overrides = length_overrides.get(target, ())
+            slopes = _joined(excavation_slope_text(part) for part in parts)
+            spaces = _joined(paired_values(part.get("construction") or {}, "working_space") for part in parts)
             values = (first.route_name if first else target[0], building_display_name(parts[0]), span,
                       f"{length:.3f}" if length is not None else "待生成",
                       _joined(profile_source_badge(part) for part in parts),
                       _size(dimensions, "nominal_diameter_m", 1000),
                       _size(dimensions, "construction_wall_thickness_m", 1000),
-                      _size(dimensions, "outer_diameter"), _joined("—" if n is None else f"{n:g}" for n in bedding),
-                      _joined(" / ".join("—" if n is None else str(n) for n in pair)
-                              for pair in zip(slopes[::2], slopes[1::2])),
+                      _size(dimensions, "outer_diameter"), _batch_values(parts, "bedding_thickness"),
+                      _with_length_values(slopes, parts, overrides, "excavation_slope"), _batch_values(parts, "bedding_angle"),
+                      _with_length_values(spaces, parts, overrides, "working_space"),
+                      _batch_values(parts, "manual_backfill_height"),
                       "待核对" if issue else special,
                       "")
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
-                item.setToolTip(issue if column == 10 and issue else value)
+                item.setToolTip(issue if column == _SPECIAL_COLUMN and issue else value)
                 if column == 0:
-                    editable = [key for key in keys if key in available]
+                    editable = [key for key in keys if key in available] if allow_batch else []
                     item.setData(Qt.UserRole, editable)
                     if editable:
                         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
                         item.setCheckState(Qt.Checked if checked.issuperset(editable) else Qt.Unchecked)
+                    else:
+                        item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable)
                 if column == 1:
                     item.setData(Qt.UserRole, target)
                 self.table.setItem(row, column, item)
@@ -203,7 +257,8 @@ class PipeOverview(QWidget):
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(header.sectionSizeHint(1))
         self.table.resizeColumnsToContents()
-        self.table.setColumnWidth(0, max(self.table.columnWidth(0), self.select_all.sizeHint().width() + 14))
+        if allow_batch:
+            self.table.setColumnWidth(0, max(self.table.columnWidth(0), self.select_all.sizeHint().width() + 14))
         self._position_select_all()
         blocker.unblock()
         self._rendered, self._rendered_inputs = snapshot, inputs
@@ -227,7 +282,7 @@ class PipeOverview(QWidget):
         with QSignalBlocker(self.table):
             for row in range(self.table.rowCount()):
                 target = tuple(self.table.item(row, 1).data(Qt.UserRole))
-                cell = self.table.item(row, 11)
+                cell = self.table.item(row, _STATUS_COLUMN)
                 label, states = statuses.get(target, ("待补资料", ["pending"]))
                 cell.setText(label)
                 cell.setToolTip(label)

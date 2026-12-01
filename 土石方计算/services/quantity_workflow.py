@@ -68,7 +68,7 @@ def discover_quantity_cases(folder):
             raise ValueError("工程量流程清单没有算例")
         return cases
     workbooks = sorted(p for p in base.glob("*.xlsx") if not p.name.startswith("~$"))
-    terrains = sorted([*base.glob("*.dwg"), *base.glob("*.npz"), *base.glob("*.3dm")])
+    terrains = sorted([*base.glob("*.dwg"), *base.glob("*.npz")])
     profiles = sorted(p for p in base.glob("*.dxf") if "地形" not in p.stem)
     cases = []
     for workbook in workbooks:

@@ -87,7 +87,7 @@ def test_pipeline_overview_selects_only_checked_root_segments_of_a_shared_pipe(u
     assert panel.channel_batch_button.isHidden()
     app.processEvents()
     table = overview.table
-    assert table.rowCount() == 3 and table.columnCount() == 12 and not overview.batch.isEnabled()
+    assert table.rowCount() == 3 and table.columnCount() == 15 and not overview.batch.isEnabled()
     targets = [tuple(table.item(row, 1).data(Qt.UserRole)) for row in range(3)]
     assert len(set(targets)) == 3
     overview.select_all.click()
@@ -99,8 +99,14 @@ def test_pipeline_overview_selects_only_checked_root_segments_of_a_shared_pipe(u
     chosen = []
 
     def inspect_batch(dialog):
+        assert dialog._lock_targets
+        assert dialog.targets.isHidden()
+        assert all(button.isHidden() for button in dialog._selection_buttons)
+        assert dialog.targets_label.text() == "将应用到已选 2 个管段"
         chosen.extend(dialog._keys())
-        for name, value in (("nominal_mm", "800"), ("wall_mm", "10")):
+        for name, value in (("nominal_mm", "800"), ("wall_mm", "10"),
+                            ("bedding_thickness", "0.22"), ("bedding_angle", "150"),
+                            ("excavation_slope_left", "0.75"), ("excavation_slope_right", "1.25")):
             dialog.field_checks[name].setChecked(True)
             dialog.edits[name].setText(value)
         dialog.accept()
@@ -115,14 +121,43 @@ def test_pipeline_overview_selects_only_checked_root_segments_of_a_shared_pipe(u
     for index in (0, 2):
         assert rows[index]["construction_wall_thickness_m"] == .01
         assert rows[index]["outer_diameter"] == pytest.approx(.82)
-    assert "待补地形" in table.item(1, 11).text()
+        assert table.item(index, 8).text() == "0.22"
+        assert table.item(index, 9).text() == "0.75 / 1.25"
+    assert table.item(1, 8).text() == "0.15"
+    assert table.item(1, 9).text() == "— / —"
+    status_column = table.columnCount() - 1
+    assert "待补地形" in table.item(1, status_column).text()
     table.cellDoubleClicked.emit(1, 1)
     assert panel.section_views.currentWidget() is panel.pipe_page
     assert panel.pipe_general._members == (targets[1],)
     panel.pipe_general.edits["construction.working_space_left"].setText(".88")
     panel._refresh_section_preparation()
     overview._populate()
-    assert ["有未应用修改" in table.item(row, 11).text() for row in range(3)] == [False, True, False]
+    assert ["有未应用修改" in table.item(row, status_column).text() for row in range(3)] == [False, True, False]
+
+
+def test_single_pipe_hides_overview_batch_controls_and_workspace_header_has_no_duplicate_batch_button(ui):
+    app, create, _, warnings = ui
+    panel = create()
+    panel._inputs = inputs(pipe=True)
+    panel._refresh_assets()
+    panel.show()
+    assert panel._show_preparation_overview()
+    overview = panel.pipe_overview
+    panel.preparation_tabs.setCurrentWidget(overview)
+    app.processEvents()
+    assert overview.table.rowCount() == 1
+    assert overview.batch_bar.isHidden()
+    assert overview.select_all.isHidden()
+    assert overview.table.horizontalHeaderItem(0).text() == "线路"
+    assert not (overview.table.item(0, 0).flags() & Qt.ItemIsUserCheckable)
+    assert overview.table.item(0, 0).data(Qt.CheckStateRole) is None
+    assert overview.checked_keys() == ()
+
+    open_pipe_object(app, panel)
+    assert not hasattr(panel, "pipe_batch_button")
+    assert not any(button.text() == "批量设参" for button in panel.pipe_header.findChildren(QPushButton))
+    assert not warnings
 
 
 def test_special_section_popup_keeps_highlighted_text_visible(ui):
@@ -683,6 +718,8 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
     panel._inputs = project
     panel._refresh_assets()
     panel.show()
+    panel.section_page_button.click()
+    app.processEvents()
     scopes, = panel._preparation_pipe_special_items
     profile_scope, = panel._preparation_pipe_profile_items
     special_item = panel._preparation_pipe_special_items[scopes]
@@ -691,7 +728,9 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
     assert panel._preparation_pipe_profile_items[profile_scope] is special_item
     assert special_item.parent() is route and special_item.childCount() >= 3
     assert "真实纵断面" in special_item.toolTip(0)
-    special_item.setExpanded(True)
+    assert special_item.isExpanded()
+    assert all(panel.preparation_tree.visualItemRect(special_item.child(i)).isValid()
+               for i in range(special_item.childCount()))
     panel._refresh_assets()
     assert panel._preparation_pipe_special_items[scopes].isExpanded()
     members = panel._pipe_member_ids(scopes)
@@ -702,6 +741,10 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
         assert panel.pipe_general.isVisible() and panel.pipe_general._members == (member,)
         assert not panel.pipe_segments.isVisible() and not panel.pipe_profile_editor.isVisible()
         assert panel.preparation_tree.currentItem() is panel._preparation_items[member]
+
+    panel._preparation_pipe_special_items[scopes].setExpanded(False)
+    panel._refresh_assets()
+    assert not panel._preparation_pipe_special_items[scopes].isExpanded()
 
     board = open_pipe_specials(app, panel, scopes)
     assert "K0+000 ～ K0+050" in panel.pipe_special_span.text()

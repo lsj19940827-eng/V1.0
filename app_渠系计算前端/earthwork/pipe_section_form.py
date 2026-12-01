@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from 土石方计算.services.pipe_construction_defaults import excavation_slope_mode
+
 from .theme import WORKBENCH_STYLE, set_role
 from .parameter_section_view import ParameterSectionView
 
@@ -19,6 +21,41 @@ LEFT = "construction.working_space_left"
 RIGHT = "construction.working_space_right"
 SLOPES = {"construction.excavation_slope_left": "左开挖坡比",
           "construction.excavation_slope_right": "右开挖坡比"}
+
+
+def construction_value_text(value):
+    if value is None:
+        return "—"
+    try:
+        return f"{float(value):g}"
+    except (ValueError, TypeError):
+        return str(value)
+
+
+def paired_values(construction, field):
+    return " / ".join(construction_value_text(construction.get(field + "_" + side)) for side in ("left", "right"))
+
+
+def excavation_side_text(part, side):
+    construction = part.get("construction") or {}
+    mode = excavation_slope_mode(part, side)
+    if mode == "分层放坡":
+        cover = construction_value_text(construction.get("overburden_slope_" + side))
+        rock = construction_value_text(construction.get("bedrock_slope_" + side))
+        return f"{mode}（覆盖层 {cover}，基岩 {rock}）"
+    if mode == "分级放坡":
+        stages = construction.get("excavation_stages_" + side) or []
+        grades = "、".join(construction_value_text(stage.get("slope")) for stage in stages if isinstance(stage, dict))
+        return mode + " " + (grades or "—")
+    return construction_value_text(construction.get("excavation_slope_" + side))
+
+
+def excavation_slope_text(part):
+    construction = part.get("construction") or {}
+    if excavation_slope_mode(part, "left") == "分层放坡":
+        return (f"分层放坡　覆盖层 {paired_values(construction, 'overburden_slope')}，"
+                f"基岩 {paired_values(construction, 'bedrock_slope')}")
+    return " / ".join(excavation_side_text(part, side) for side in ("left", "right"))
 
 
 def nominal_text(part):

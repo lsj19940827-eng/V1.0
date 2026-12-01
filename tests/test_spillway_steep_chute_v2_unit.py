@@ -559,101 +559,49 @@ def test_formula_cards_can_render_to_svg_with_subscripts_and_double_prime():
     assert all(render_latex_svg(card["latex"], fontsize=14) for card in cards)
 
 
-def test_calculation_principles_cover_audit_level_core_steps():
-    """计算原理应覆盖审查所需的完整流程、公式和本次代入值。"""
-    core = _core_module()
-    from app_渠系计算前端.formula_renderer import render_latex_svg
+def test_calculation_principles_combine_main_hydraulics_in_four_steps():
     from app_渠系计算前端.spillway_steep_chute.principles import build_calculation_principles
 
-    result = core.quick_calculate_spillway_steep_chute(_base_rectangular_case())
-    principles = build_calculation_principles(result)
-    names = [item["step"] for item in principles]
-    formula_text = "\n".join(item["formula"] for item in principles)
-    substituted_text = "\n".join(item["substitution"] for item in principles)
-    user_text = "\n".join(
-        str(item.get(key, ""))
-        for item in principles
-        for key in ("step", "purpose", "formula_text", "variables", "substitution", "result", "explanation", "source")
-    )
-    forbidden_text = [
-        "trapezoidal",
-        "rectangular",
-        "manual",
-        "backwater",
-        "control",
-        "wall",
-        "cap",
-        "Qcap",
-        "Hwall",
-        "hcontrol",
-        "L_delta_b",
-        "Lmin",
-        r"begin{cases}",
-        r"end{cases}",
-    ]
-
-    assert len(principles) >= 8
-    for expected in ["基础断面与水力要素", "正常水深", "临界水深", "坡型判别", "水面线逐段计算", "掺气水深与侧墙高度", "水跃与消力池", "出口整流段"]:
-        assert expected in names
-    assert r"\chi=b+2h\sqrt{1+m^2}" in formula_text
-    assert r"R=\frac{A}{\chi}" in formula_text
-    assert "χ 为湿周" in user_text
-    assert "P 为湿周" not in user_text
-    assert r"Q_{\text{过流}}" in formula_text
-    assert r"h_c''" in formula_text
-    assert r"L_r" in formula_text
-    assert all(render_latex_svg(item["formula"], fontsize=14) for item in principles)
-    for forbidden in forbidden_text:
-        assert forbidden not in formula_text
-        assert forbidden not in user_text
-    for forbidden in ["alpha", "epsilon", "zeta", "Delta"]:
-        assert forbidden not in user_text
-    assert "本次" not in substituted_text
-    assert "Q=" in substituted_text
-    assert "n=0.0140" in substituted_text
-    assert "i=0.010000" in substituted_text
+    result = _core_module().quick_calculate_spillway_steep_chute(_base_trapezoidal_case(inlet_enabled=False, basin_enabled=False))
+    steps = build_calculation_principles(result)
+    assert [step["step"] for step in steps] == ["断面水深与坡型", "沿程水面线", "掺气水深与侧墙高度", "理论水跃"]
+    assert all(step["substitution"] and step["result"] and step["source"] for step in steps)
+    assert "χ=b+2h√(1+m²)" in steps[0]["formula_text"]
+    assert "R=A/χ" in steps[0]["formula_text"]
+    assert "M(h₁)=M(h₂)" in steps[-1]["formula_text"]
+    assert "消力池" not in str(steps)
+    assert "n=0.0140" in steps[0]["substitution"]
+    assert "i=0.020000" in steps[0]["substitution"]
 
 
-def test_precalculation_principles_show_formulas_inputs_and_pending_results():
-    """计算前原理预览应展示公式、当前输入和待计算结果占位。"""
-    from app_渠系计算前端.formula_renderer import render_latex_svg
-    from app_渠系计算前端.spillway_steep_chute.principles import build_precalculation_principles
+@pytest.mark.parametrize("mode", ["LENGTH_BY_TWO_DEPTHS", "FULL_CURVE_TO_NORMAL"])
+def test_length_solving_modes_present_calculated_length_and_endpoint_depths(mode):
+    from app_渠系计算前端.spillway_steep_chute.principles import build_calculation_principles, core_metrics
 
-    principles = build_precalculation_principles(
-        {
-            "project_name": "预览工况",
-            "section_type": "矩形",
-            "design_flow": "12.5",
-            "channel_width": "2.0",
-            "side_slope": "",
-            "chute_length": "30",
-            "bed_slope": "0.01",
-            "roughness": "0.014",
-            "profile_mode_label": "已知长度求末端水深",
-            "control_depth_mode_label": "取临界水深",
-            "aeration_coefficient": "1.2",
-            "sidewall_freeboard_m": "0.4",
-            "pool_depth_factor": "1.10",
-            "outlet_rectification_factor": "10.0",
-        }
-    )
-    names = [item["step"] for item in principles]
-    visible_text = "\n".join(
-        str(item.get(key, ""))
-        for item in principles
-        for key in ("step", "purpose", "formula", "variables", "substitution", "result", "explanation", "source")
-    )
+    result = _core_module().quick_calculate_spillway_steep_chute(_base_trapezoidal_case(profile_mode=mode, end_depth=1.3))
+    profile = result["profile"]
+    assert profile["available"]
+    metrics = core_metrics(result)
+    assert metrics["计算长度"] == f"{profile['length_m']:.3f} m"
+    assert "末端水深" not in metrics and len(metrics) <= 8
+    step = build_calculation_principles(result)[1]
+    assert f"起点水深={result['start_control']['depth_m']:.3f} m" in step["substitution"]
+    assert f"末端水深={profile['end_depth_m']:.3f} m" in step["result"]
+    assert f"计算长度={profile['length_m']:.3f} m" in step["result"]
 
-    assert len(principles) >= 10
-    for expected in ["基础断面与水力要素", "正常水深", "临界水深", "坡型判别", "水面线逐段计算", "水跃与消力池", "规范校核与风险提示"]:
-        assert expected in names
-    assert "Q=12.5" in visible_text
-    assert "b=2.0" in visible_text
-    assert "n=0.014" in visible_text
-    assert "i=0.01" in visible_text
-    assert r"\chi=b+2h\sqrt{1+m^2}" in visible_text
-    assert "χ 为湿周" in visible_text
-    assert "P 为湿周" not in visible_text
-    assert "计算后生成" in visible_text
-    assert "PRD" not in visible_text
-    assert all(render_latex_svg(item["formula"], fontsize=14) for item in principles)
+
+@pytest.mark.parametrize(("inlet", "basin"), [(True, False), (False, True), (True, True)])
+def test_optional_formulas_only_cover_selected_extensions(inlet, basin):
+    from app_渠系计算前端.spillway_steep_chute.principles import build_calculation_principles
+
+    params = _base_rectangular_case(inlet_enabled=inlet, inlet_head=2.2, inlet_weir_width=2, inlet_connection_type="扭曲面连接",
+                                    basin_enabled=basin, downstream_tailwater_depth=1.5)
+    result = _core_module().quick_calculate_spillway_steep_chute(params)
+    steps = build_calculation_principles(result)
+    assert len(steps) == 4 + inlet + basin
+    assert "√(1+8Fr₁²)" in steps[3]["formula_text"]
+    names = {step["step"] for step in steps}
+    assert ("入口过流能力校核" in names) == inlet
+    assert ("消力池与出口整流初拟" in names) == basin
+    assert all(step["substitution"] and step["result"] and step["source"] for step in steps)
+    assert "PRD" not in str(steps)

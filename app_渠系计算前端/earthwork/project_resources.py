@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -21,8 +22,25 @@ def _hash_file(path):
 
 
 def _references(payload):
-    if payload.get("kind")=="section_workbench":
+    if payload.get("kind") == "section_workbench":
         yield from _section_references(payload)
+    yield from _archived_input_references(payload)
+    result = payload.get("last_result")
+    if not isinstance(result, dict):
+        return
+    if result.get("model_path"):
+        yield "last_result.model_path", result, "model_path", "model_sha256", "model"
+    for field in ("calculation_input", "calculation_snapshot"):
+        if isinstance(result.get(field), dict):
+            for key, node, path, digest, role in _archived_input_references(result[field]):
+                yield f"last_result.{field}/" + key, node, path, digest, role
+    if result.get("calculation_snapshot_path"):
+        yield ("last_result.calculation_snapshot_path", result, "calculation_snapshot_path",
+               "calculation_snapshot_sha256", "calculation_snapshot")
+
+
+def _archived_input_references(payload):
+    """Locate historical project attachments by their saved identity."""
     terrain = payload.get("terrain")
     if isinstance(terrain, dict) and terrain.get("mesh_path"):
         yield "terrain.mesh_path", terrain, "mesh_path", "mesh_sha256", "terrain"
@@ -34,9 +52,6 @@ def _references(payload):
                                     ("height_resolution_path", "height_resolution_sha256", "terrain_audit")):
             if evidence.get(field):
                 yield f"terrain.source_preprocessing.{field}", evidence, field, digest, role
-    result = payload.get("last_result")
-    if isinstance(result, dict) and result.get("model_path"):
-        yield "last_result.model_path", result, "model_path", "model_sha256", "model"
     for asset in payload.get("assets", []):
         alignment = asset.get("alignment") or {}
         for field, digest in (("native_curve_path", "native_curve_sha256"), ("native_axis_path", "native_axis_sha256")):
@@ -45,14 +60,6 @@ def _references(payload):
         for index, curve in enumerate(alignment.get("native_pipe_curves", [])):
             if curve.get("path"):
                 yield f"assets/{asset.get('asset_id')}/alignment/native_pipe_curves/{index}", curve, "path", "sha256", "native_curve"
-    if isinstance(result, dict):
-        for field in ("calculation_input", "calculation_snapshot"):
-            if isinstance(result.get(field), dict):
-                for key, node, path, digest, role in _references(result[field]):
-                    yield f"last_result.{field}/" + key, node, path, digest, role
-        if result.get("calculation_snapshot_path"):
-            yield ("last_result.calculation_snapshot_path", result, "calculation_snapshot_path",
-                   "calculation_snapshot_sha256", "calculation_snapshot")
 
 
 def _section_references(payload):
@@ -110,28 +117,68 @@ def _atomic_copy(source, target, digest):
             temporary.unlink()
 
 
-def _resource_extension(role,path=None):
-    if role in {"terrain_source_file","terrain_cache","input_file"}:
-        extension=Path(path).suffix.lower() if path else ""
-        if extension and (len(extension)>12 or not extension[1:].isalnum()):
-            raise ValueError("断面工作台资源扩展名无效")
-        return extension or ".bin"
-    return {"terrain": ".json", "terrain_source": ".jsonl", "terrain_audit": ".json",
-            "calculation_snapshot": ".json"}.get(role, ".3dm")
+def _resource_extension(role, path):
+    extensions = {"terrain": ".json", "terrain_source": ".jsonl", "terrain_audit": ".json",
+                  "calculation_snapshot": ".json"}
+    if role in extensions:
+        return extensions[role]
+    extension = Path(path).suffix.lower()
+    if extension and (len(extension) > 12 or not extension[1:].isalnum()):
+        raise ValueError("挖填资源扩展名无效")
+    return extension or ".bin"
+
+
+def _archived_snapshot_content(snapshot):
+    value = copy.deepcopy(snapshot)
+    for _, owner, field, digest, _ in _archived_input_references(value):
+        owner[field] = "sha256:" + str(owner.get(digest, ""))
+    return value
+
+
+def _archived_snapshot_has_credentials(value):
+    if isinstance(value, dict):
+        hidden = {"token", "access_token", "refresh_token", "authorization", "client_secret"}
+        return any(str(key).lower() in hidden or _archived_snapshot_has_credentials(child)
+                   for key, child in value.items())
+    if isinstance(value, list):
+        return any(_archived_snapshot_has_credentials(child) for child in value)
+    return False
+
+
+def _check_archived_calculation_snapshot(result):
+    if result.get("calculation_snapshot_verified") is not True:
+        return
+    snapshot = result.get("calculation_snapshot")
+    path = result.get("calculation_snapshot_path")
+    if not isinstance(snapshot, dict) or not path or not result.get("calculation_snapshot_sha256"):
+        raise ValueError("成果缺少实际计算快照证据")
+    raw = _filesystem_path(path).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != result["calculation_snapshot_sha256"]:
+        raise ValueError("实际计算快照校验失败")
+    frozen = json.loads(raw.decode("utf-8-sig"))
+    if (not isinstance(frozen, dict)
+            or _archived_snapshot_has_credentials(frozen)
+            or _archived_snapshot_content(frozen) != _archived_snapshot_content(snapshot)
+            or snapshot.get("input_hash") != result.get("input_hash")
+            or snapshot.get("snapshot_id") != result.get("calculation_snapshot_id")):
+        raise ValueError("实际计算快照内容或冻结身份校验失败")
 
 
 def prepare_project_resources(data, project_path, *, cancel_check=None):
     """先完成资源快照，调用方随后才原子提交工程正文。"""
     saved = copy.deepcopy(data)
-    payload = saved.get("earthwork_panel")
+    _prepare_payload_resources(saved.get("earthwork_panel"), project_path, cancel_check)
+    return saved
+
+
+def _prepare_payload_resources(payload, project_path, cancel_check):
     if not isinstance(payload, dict) or not payload:
-        return saved
-    section_workbench=payload.get("kind")=="section_workbench"
+        return
+    section_workbench = payload.get("kind") == "section_workbench"
     if section_workbench and not payload.get("project_id"):
         payload["project_id"]=str(uuid.uuid4())
     if not section_workbench and payload.get("result_status") != "MISSING":
-        from 土石方计算.services.workspace import EarthworkWorkspace
-        EarthworkWorkspace._check_calculation_snapshot(payload.get("last_result") or {})
+        _check_archived_calculation_snapshot(payload.get("last_result") or {})
     project = _resolved_path(project_path)
     resource_dir = project.with_name(project.name + ".resources")
     if not _resolved_path(resource_dir).is_relative_to(project.parent):
@@ -172,20 +219,29 @@ def prepare_project_resources(data, project_path, *, cancel_check=None):
         payload["resource_issues"] = retained_issues
     else:
         payload.pop("resource_issues", None)
+    if section_workbench:
+        archived = payload.get("legacy_payload")
+        if isinstance(archived, dict) and archived.get("relative_resource_paths"):
+            _prepare_payload_resources(archived, project_path, cancel_check)
     if cancel_check:
         cancel_check()
-    return saved
 
 
 def restore_project_resources(data, project_path, *, copy_input=True):
     """先核对随工程携带的文件，再恢复到该工程专属计算缓存。"""
     restored = copy.deepcopy(data) if copy_input else data
-    payload = restored.get("earthwork_panel")
+    _restore_payload_resources(restored.get("earthwork_panel"), project_path)
+    return restored
+
+
+def _restore_payload_resources(payload, project_path):
     if not isinstance(payload, dict):
-        return restored
+        return
+    if payload.get("kind") == "section_workbench":
+        _restore_payload_resources(payload.get("legacy_payload"), project_path)
     portable = payload.get("relative_resource_paths")
     if not portable:
-        return restored
+        return
     if not isinstance(portable, dict):
         raise ValueError("挖填相对资源索引必须为对象")
     project = _resolved_path(project_path)
@@ -223,8 +279,7 @@ def restore_project_resources(data, project_path, *, copy_input=True):
         node[path_field] = str(_filesystem_path(_resolved_path(target)))
         node[hash_field] = digest
     if not issues and payload.get("kind")!="section_workbench":
-        from 土石方计算.services.workspace import EarthworkWorkspace
-        EarthworkWorkspace._check_calculation_snapshot(payload.get("last_result") or {})
+        _check_archived_calculation_snapshot(payload.get("last_result") or {})
     if issues:
         payload["resource_issues"] = issues
         if payload.get("last_result"):
@@ -232,4 +287,3 @@ def restore_project_resources(data, project_path, *, copy_input=True):
             if payload.get("kind")=="section_workbench":payload["valid_result"]=False
     else:
         payload.pop("resource_issues", None)
-    return restored

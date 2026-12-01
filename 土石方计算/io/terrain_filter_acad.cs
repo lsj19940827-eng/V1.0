@@ -164,7 +164,7 @@ namespace QxTerrainFilter
                                 using (var data = new ResultBuffer(new TypedValue(1001, ProvenanceApp), new TypedValue(1000, "CONTOUR_CENTERLINE"), new TypedValue(1000, originalHandle),new TypedValue(1000,originalLayer))) entity.XData = data;
                                 if(gcdContourHandles.Contains(originalHandle))entity.LayerId=layers["SQX"];
                             }
-                            // 宽度属于显示属性：只输出中心线，防止 Rhino 将宽多段线展开为两侧轮廓。
+                            // 宽度属于显示属性，地形筛选输出多段线中心线。
                             entity.LineWeight = LineWeight.LineWeight000;
                             bool hadWidth = false;
                             var line = entity as Polyline;

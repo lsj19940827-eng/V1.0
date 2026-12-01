@@ -14,6 +14,7 @@ from 土石方计算.services.section_parameter_decisions import (
     section_parameter_decisions, unresolved_pipe_size_field,
 )
 from 土石方计算.services.section_scheme_bindings import _check_constraints, _get, _same
+from 土石方计算.services.section_scheme_catalog import fixed_excavation_fields
 from 土石方计算.services.special_pipe_materials import _number
 
 from .theme import set_state
@@ -114,7 +115,7 @@ def _numeric_fields(source, scheme, required, *, located, terrain_case, fixed_di
             side = path.rsplit("_", 1)[-1]
             if (not construction.get("excavation_stages_" + side)
                     and construction.get("excavation_layer_mode") != "surface_thickness"
-                    and scheme.get("scheme_id") != "tzk_pipe_paddy"):
+                    and path not in fixed_excavation_fields(scheme.get("scheme_id"))):
                 fields[path] = label
     details = pipe_standard_drawing_details(scheme, terrain_case)
     if located and details and details.shows_crown_partition:

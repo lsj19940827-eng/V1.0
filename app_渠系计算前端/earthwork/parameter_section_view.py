@@ -8,7 +8,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPainterPathStrok
 from PySide6.QtWidgets import QApplication, QGraphicsPathItem, QGraphicsSimpleTextItem
 from shapely.geometry import box
 from 土石方计算.services.dedicated_structure_geometry import TUNNEL_TYPES
-from 土石方计算.services.pipe_construction_defaults import PIPE_BACKFILL_HEIGHT_PATH
+from 土石方计算.services.pipe_construction_defaults import PIPE_BACKFILL_HEIGHT_PATH, sand_angle_controls_geometry
 from 土石方计算.services.pipe_dimensions import CONSTRUCTION_WALL, MATERIAL_OUTER
 from 土石方计算.services.section_scheme_catalog import drawing_workspace_dimension, encasement_uniform_dimension
 from 土石方计算.services.section_scheme_components import PROFILE_FIELDS
@@ -418,17 +418,17 @@ class ParameterSectionView(SectionSchemeView):
                     name = "垫层  "+_fmt(thickness)+" m"
                 seat = c.get("pipe_seat") or c.get("pipe_support") or {}
                 if seat.get("enabled", True) and seat.get("material_role") == "bedding":
-                    prefix = "construction.pipe_seat."
+                    prefix = "construction.pipe_seat." if c.get("pipe_seat") else "construction.pipe_support."
                     path = prefix+"base_thickness"
                     aliases = ["construction.bedding_thickness", *aliases] if thickness else []
                     aliases.extend(prefix+k for k in seat)
                     depth = float(seat.get("base_thickness") or 0)
                     self._detail(path, ((cx,base-depth),(cx,base)), "底厚 "+_fmt(depth)+" m")
                     name = (seat.get("name") or "包角垫层") + "  " +_fmt(depth)+" m"
-                    angle = seat.get("support_angle")
+                    angle = seat.get("support_angle", seat.get("angle", 120.))
                     if angle and model.drawing_details:
                         name += " / " + _fmt(angle) + "°"
-                    if angle and len(s.get("pipes", ())) == 1 and (seat.get("height") is None or seat.get("bottom_width_mode") == "trench_bottom"):
+                    if angle and len(s.get("pipes", ())) == 1 and sand_angle_controls_geometry(seat):
                         x, z = s["pipe_centers"][0]
                         self._angles[prefix+"support_angle"] = (x, z, s["pipes"][0]["outer_diameter"]/2, float(angle))
             else:
