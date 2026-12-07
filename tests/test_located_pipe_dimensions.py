@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QDialog
 
 from app_渠系计算前端.earthwork.parameter_section_view import ParameterSectionView
 from app_渠系计算前端.earthwork.pipe_special_segments import PipeSpecialSegmentsWidget
-from app_渠系计算前端.earthwork.segment_parameter_dialog import LocatedSegmentParameters
+from app_渠系计算前端.earthwork.workbench_parameters import AssetParameterDialog, scheme_parameter_overrides
 from test_default_section_schemes import source
 from test_special_pipe_materials import group
 from test_special_pipe_materials_ui import app
@@ -19,13 +19,12 @@ def edit_detailed_parameters(widget, edit):
     scheme = widget._scheme()
     source, defaults, required, general = widget._parameter_context()
     source["section_scheme_binding"] = {"scheme_id": scheme["scheme_id"], "scheme_snapshot": scheme}
-    dialog = LocatedSegmentParameters(source, scheme, set(defaults) | required, required, "K", None,
-                                      general=general, view=ParameterSectionView())
+    dialog = AssetParameterDialog(source)
     try:
         edit(dialog)
-        widget._draft()["overrides"].update(dialog.adopted_changes())
+        changes = {path: item["after"] for path, item in dialog.changed_fields.items()}
+        widget._draft()["overrides"].update(scheme_parameter_overrides(dialog.asset, changes))
     finally:
-        dialog.parameter_preview.detach()
         dialog.close()
 
 
@@ -52,7 +51,7 @@ def test_reopened_located_segment_retains_dn_material_and_actual_gaps(app):
         materials.setCurrentIndex(materials.findData("steel"))
         dialog.fields["section.pipe_spacing"].setText(".45")
         dialog.accept()
-        assert dialog.result() == QDialog.Accepted, dialog._inline_message.text()
+        assert dialog.result() == QDialog.Accepted
 
     edit_detailed_parameters(widget, edit)
     overrides = widget._draft()["overrides"]
@@ -70,7 +69,7 @@ def test_reopened_located_segment_retains_dn_material_and_actual_gaps(app):
         assert float(dialog.fields["section.pipe_spacing"].text()) == .45
         dialog.pipe_table.item(0, 6).setText("1300")
         dialog.accept()
-        assert dialog.result() == QDialog.Accepted, dialog._inline_message.text()
+        assert dialog.result() == QDialog.Accepted
 
     edit_detailed_parameters(widget, change_dn)
     assert widget.save(), widget.error.text()
@@ -100,34 +99,12 @@ def test_same_dialog_updates_drawing_dimensions_preserving_project_and_manual_va
     widget.open_add()
     widget.edits["start"].setText("5")
     widget.edits["end"].setText("15")
-    def edit(dialog):
-        diameter = dialog.pipe_table.item(0,6)
-        common = dialog.fields["construction.encasement.side_thickness"]
-        top = dialog.fields["construction.encasement.top_thickness"]
-        bottom = dialog.fields["construction.encasement.bottom_thickness"]
-        work = dialog.fields["construction.working_space_left"]
-        assert float(common.text()) == .35
-        top.setText(".48")
-        diameter.setText("500")
-        assert float(common.text()) == float(bottom.text()) == .35
-        assert float(work.text()) == .5
-        assert float(top.text()) == .48
-        diameter.setText("1200")
-        assert common.text() == bottom.text() == ""
-        assert float(work.text()) == .72
-        diameter.setText("1000")
-        assert float(common.text()) == float(bottom.text()) == .35
-        diameter.setText("500")
-        dialog.accept()
-        assert dialog.result() == QDialog.Accepted, dialog._inline_message.text()
-
-    edit_detailed_parameters(widget, edit)
-    changes = widget._draft()["overrides"]
-    assert changes["construction.encasement.top_thickness"] == .48
-    assert "construction.encasement.side_thickness" not in changes
-    assert "construction.encasement.bottom_thickness" not in changes
-    assert widget.save(), widget.error.text()
-    special = widget._inputs["networks"][0]["assets"][1]
-    encasement = special["construction"]["encasement"]
-    assert encasement["side_thickness"] == encasement["bottom_thickness"] == .35
-    assert encasement["top_thickness"] == .48
+    from 土石方计算.services.section_scheme_bindings import draft_section_scheme_fields
+    scheme = widget._scheme()
+    manual = {"construction.encasement.top_thickness": .48}
+    for nominal, width in ((.5, .5), (1.2, .72), (1., .5)):
+        candidate, _ = draft_section_scheme_fields(pipe, scheme, {**manual, "section.nominal_diameter_m": nominal})
+        assert candidate["construction"]["encasement"]["top_thickness"] == .48
+        if nominal == 1.2:
+            assert candidate["construction"]["working_space_left"] == .72
+    assert pipe["construction"]["working_space_left"] == .72

@@ -17,6 +17,10 @@
 """
 
 import math
+try:
+    from calc_渠系计算算法内核.velocity_limits import velocity_range_text
+except ModuleNotFoundError:  # 直接运行单个水力计算脚本
+    from velocity_limits import velocity_range_text
 from typing import Dict, Any, Tuple
 
 # ============================================================
@@ -504,7 +508,7 @@ def quick_calculate_rectangular_culvert(Q: float, n: float, slope_inv: float,
         if outputs_design['V'] < v_min or outputs_design['V'] > v_max:
             result['error_message'] = (
                 f"计算失败：固定宽高 B={B:.3f} m、H={H_trial:.3f} m 下设计流速 "
-                f"V={outputs_design['V']:.3f} m/s 不满足 {v_min:.3f}~{v_max:.3f} m/s。"
+                f"V={outputs_design['V']:.3f} m/s，须满足 {velocity_range_text(v_min, v_max, spec='.3f')}。"
             )
             return result
 

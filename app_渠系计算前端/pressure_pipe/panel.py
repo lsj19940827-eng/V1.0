@@ -25,12 +25,6 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QThread, Signal, QRect, QPoint, QSize, QTimer
 from PySide6.QtGui import QPainter, QPen, QColor
-try:
-    from PySide6.QtWebEngineWidgets import QWebEngineView
-    _WEB_ENGINE_IMPORT_ERROR = None
-except ImportError as _web_engine_error:
-    QWebEngineView = None
-    _WEB_ENGINE_IMPORT_ERROR = _web_engine_error
 
 from qfluentwidgets import (
     ComboBox, PushButton, PrimaryPushButton, LineEdit,
@@ -64,6 +58,7 @@ from calc_渠系计算算法内核.pipe_product_catalog import (
     get_ductile_iron_specs,
 )
 
+from app_渠系计算前端.hydraulic_panel_actions import HydraulicActionBar, successful_results
 from app_渠系计算前端.styles import (
     P, S, W, E, BG, CARD, BD, T1, T2,
     INPUT_LABEL_STYLE, INPUT_SECTION_STYLE, INPUT_HINT_STYLE
@@ -95,7 +90,7 @@ from app_渠系计算前端.increase_input_helper import (
     normalize_increase_mode,
     resolve_increase_input,
 )
-from app_渠系计算前端.webview_compat import create_web_view, scroll_view_to_anchor
+from app_渠系计算前端.webview_compat import create_web_view, get_web_engine_import_error, scroll_view_to_anchor
 from app_渠系计算前端.result_navigation import (
     CaseResultNavigationBar,
     apply_case_result_state,
@@ -605,7 +600,7 @@ class PressurePipePanel(QWidget):
         self._build_input(inp_w)
         self._input_scroll.setWidget(inp_w)
         self._input_scroll.setMinimumWidth(420)
-        self._splitter.addWidget(self._input_scroll)
+        self._splitter.addWidget(self.action_bar.attach(self._input_scroll))
 
         # 右侧: 输出区
         out_w = QWidget()
@@ -648,7 +643,9 @@ class PressurePipePanel(QWidget):
         lay.setSpacing(6)
         self._input_title = QLabel("输入参数")
         self._input_title.setStyleSheet("font-size:18px;font-weight:700;color:#0E5DB8;padding:0 2px 2px 2px;")
-        lay.addWidget(self._input_title)
+        self.input_mode = ComboBox()
+        self.input_mode.addItems(["单次计算", "范围批量扫描"])
+        lay.addWidget(self.input_mode)
         self._case_strip = _CaseWorkbenchStrip(parent)
         self._case_strip.add_requested.connect(self._add_case)
         self._case_strip.case_switched.connect(self._switch_case)
@@ -797,7 +794,7 @@ class PressurePipePanel(QWidget):
 
         # 可选参数
         fl.addWidget(self._sep())
-        fl.addWidget(self._slbl("【可选参数】"))
+        fl.addWidget(self._slbl("【断面几何参数】"))
         self.D_lbl, self.D_edit = self._field2(fl, "指定水力内径 D (m):", "")
         self.D_edit.setPlaceholderText("留空则自动推荐经济管径")
         self.pe_dn_lbl, self.pe_dn_edit = self._field2(fl, "指定 PE 公称外径 DN (mm):", "")
@@ -896,20 +893,16 @@ class PressurePipePanel(QWidget):
         fl.addWidget(self._sep())
 
         # 按钮
-        br = QHBoxLayout()
         self._calc_btn = PrimaryPushButton("计算")
         self._calc_btn.setCursor(Qt.PointingHandCursor)
         self._calc_btn.clicked.connect(self._calculate)
-        clb = PushButton("清空")
+        clb = PushButton("清空结果")
         clb.setCursor(Qt.PointingHandCursor)
         clb.clicked.connect(self._clear)
         ew = PushButton("导出Word")
         ew.setCursor(Qt.PointingHandCursor)
         ew.clicked.connect(self._export_word)
-        br.addWidget(self._calc_btn)
-        br.addWidget(clb)
-        br.addWidget(ew)
-        fl.addLayout(br)
+        self.action_bar = HydraulicActionBar(self._calc_btn, clb, (ew,))
 
         lay.addWidget(grp)
 
@@ -1093,6 +1086,14 @@ class PressurePipePanel(QWidget):
         fl2.addLayout(br2)
 
         lay.addWidget(grp2)
+        def switch_mode(index):
+            single = index == 0
+            grp.setVisible(single)
+            grp2.setVisible(not single)
+            self._case_strip.setVisible(single)
+            self.action_bar.setVisible(single)
+        self.input_mode.currentIndexChanged.connect(switch_mode)
+        switch_mode(0)
         lay.addStretch()
 
     # ----------------------------------------------------------------
@@ -1115,7 +1116,7 @@ class PressurePipePanel(QWidget):
         gl.addWidget(self._result_case_nav)
         self.result_view = _create_result_view()
         gl.addWidget(self.result_view)
-        if _WEB_ENGINE_IMPORT_ERROR is not None:
+        if get_web_engine_import_error() is not None:
             warn = QLabel("当前环境未能加载 Qt WebEngine，结果页已自动降级为简化 HTML 视图。")
             warn.setWordWrap(True)
             warn.setStyleSheet("font-size:12px;color:#a15c00;padding:4px 0;")
@@ -1923,7 +1924,11 @@ class PressurePipePanel(QWidget):
         self._case_tag_container.updateGeometry()
         self._case_tag_container.update()
 
+    def _refresh_result_actions(self):
+        self.action_bar.update_state(bool(self._all_results), not self._results_dirty and successful_results(self._all_results))
+
     def _update_calc_btn_text(self):
+        self._refresh_result_actions()
         n = len(self._cases)
         if n <= 1:
             self._calc_btn.setText("计算")
@@ -1988,6 +1993,7 @@ class PressurePipePanel(QWidget):
             return
         if self._has_rendered_results or self._all_results:
             self._results_dirty = True
+            self._refresh_result_actions()
             if not hasattr(self, "_stale_result_case_indexes"):
                 self._stale_result_case_indexes = set()
             if all_cases:
@@ -2008,6 +2014,7 @@ class PressurePipePanel(QWidget):
         self._stale_result_case_indexes = set()
         self._all_results_stale = False
         self._has_rendered_results = bool(self._all_results)
+        self._refresh_result_actions()
 
     def _show_result_jump_hint(self, stale=False, reason=None):
         title, content = case_result_jump_hint(stale=stale, reason=reason)
@@ -2592,6 +2599,7 @@ class PressurePipePanel(QWidget):
 
         # 显示结果
         self._display_all_results()
+        self.notebook.setCurrentIndex(0)
         self.data_changed.emit()
 
     def _build_result_card_html(self, case_idx, inp, result):
@@ -3020,14 +3028,13 @@ class PressurePipePanel(QWidget):
         return self
 
     def _export_word(self):
+        if self._results_dirty or not successful_results(self._all_results):
+            InfoBar.warning("请先计算", "计算完成后即可导出当前参数的计算书。", parent=self._info_parent())
+            return
         if not WORD_EXPORT_AVAILABLE:
             InfoBar.warning("缺少依赖",
-                "Word导出需要安装 python-docx、latex2mathml、lxml。请执行: pip install python-docx latex2mathml lxml",
+                "当前安装包缺少 Word 导出组件，请重新安装完整版。",
                 parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
-            return
-        if not self._all_results:
-            InfoBar.warning("提示", "请先进行计算后再导出。",
-                parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP)
             return
         meta = load_meta()
         has_pe_product_specs = _results_have_pe_product_specs(self._all_results)
@@ -3050,13 +3057,12 @@ class PressurePipePanel(QWidget):
         self._word_export_meta = dlg.get_meta()
         self._word_export_purpose = dlg.get_calc_purpose()
         self._word_export_refs = dlg.get_references()
-        filepath, _ = QFileDialog.getSaveFileName(self, "保存Word报告", "", "Word文档 (*.docx);;所有文件 (*.*)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "保存计算书", "有压管道水力计算书.docx", "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath:
             return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}",
-                parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "请关闭同名Word文档后重试。",
@@ -3925,3 +3931,5 @@ class PressurePipePanel(QWidget):
                 if isinstance(tab_idx, int):
                     tab_idx = max(0, min(tab_idx, self.notebook.count() - 1))
                     self.notebook.setCurrentIndex(tab_idx)
+        if hasattr(self, "action_bar"):
+            self._refresh_result_actions()

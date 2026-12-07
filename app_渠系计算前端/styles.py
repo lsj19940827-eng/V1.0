@@ -3,9 +3,38 @@
 共享样式常量 —— 所有模块面板统一使用
 """
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox
+from PySide6.QtWidgets import QDialogButtonBox, QProxyStyle, QStyle, QToolButton, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, Signal, QTimer
 from PySide6.QtGui import QFont
+
+
+class DialogActionStyle(QProxyStyle):
+    """Use secondary actions on the left and the accepting action on the right."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.SH_DialogButtonLayout:
+            return QDialogButtonBox.GnomeLayout.value
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def order_dialog_actions(box, primary_text=None):
+    style = DialogActionStyle("Fusion")
+    style.setParent(box)
+    box.setStyle(style)
+    if primary_text:
+        for button in box.buttons():
+            if box.buttonRole(button) == QDialogButtonBox.AcceptRole:
+                button.setText(primary_text)
+                button.setDefault(True)
+            elif box.buttonRole(button) == QDialogButtonBox.RejectRole:
+                button.setText("取消")
+
+
+def _order_fluent_actions(box):
+    layout = box.buttonGroup.layout()
+    if layout is not None:
+        layout.removeWidget(box.yesButton)
+        layout.addWidget(box.yesButton)
 
 
 class CollapsibleGroupBox(QWidget):
@@ -19,10 +48,12 @@ class CollapsibleGroupBox(QWidget):
         self._collapsed = collapsed
 
         # 标题栏
-        self._header = QLabel()
+        self._header = QToolButton()
+        self._header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self._header.setCursor(Qt.PointingHandCursor)
         self._header.setFixedHeight(26)
-        self._header.mousePressEvent = lambda e: self.toggle()
+        self._header.setCheckable(True)
+        self._header.toggled.connect(lambda checked: self.set_collapsed(not checked))
 
         # 内容容器
         self._content = QWidget()
@@ -31,7 +62,10 @@ class CollapsibleGroupBox(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self._header)
+        self.header_layout = QHBoxLayout()
+        self.header_layout.setContentsMargins(0, 0, 0, 0)
+        self.header_layout.addWidget(self._header, 1)
+        lay.addLayout(self.header_layout)
         lay.addWidget(self._content)
 
         self._title = title
@@ -41,15 +75,16 @@ class CollapsibleGroupBox(QWidget):
             self._content.setVisible(False)
 
     def _update_header(self):
-        arrow = "▶" if self._collapsed else "▼"
-        self._header.setText(f"  {arrow}  {self._title}")
+        self._header.setChecked(not self._collapsed)
+        self._header.setText(self._title)
+        self._header.setArrowType(Qt.RightArrow if self._collapsed else Qt.DownArrow)
         self._header.setStyleSheet(
-            "QLabel {"
+            "QToolButton { text-align: left;"
             "  font-size: 13px; font-weight: bold; color: #1976D2;"
             "  background: #EEF2F7; border: 1px solid #E0E0E0;"
             "  border-radius: 4px; padding: 2px 6px;"
             "}"
-            "QLabel:hover { background: #E3EBF5; }"
+            "QToolButton:hover { background: #E3EBF5; }"
         )
 
     toggled = Signal(bool)  # collapsed state
@@ -101,6 +136,9 @@ class CollapsibleGroupBox(QWidget):
     def is_collapsed(self) -> bool:
         return self._collapsed
 
+    def header_button(self):
+        return self._header
+
     def content_widget(self) -> QWidget:
         """返回内容容器，调用方在此容器上设置布局和子控件。"""
         return self._content
@@ -151,7 +189,8 @@ QGroupBox {{
 }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; background: {CARD}; }}
 QLabel {{ font-family: 'Microsoft YaHei', sans-serif; color: {T1}; font-size: 13px; }}
-QTextEdit {{ border: 1px solid {BD}; border-radius: 4px; background: #f5f5f5; }}
+QTextEdit {{ border: 1px solid {BD}; border-radius: 4px; background: white; }}
+QTextEdit[readOnly="true"] {{ background: #f5f5f5; }}
 QTabWidget::pane {{ border: 1px solid {BD}; border-radius: 4px; background: {CARD}; }}
 QTabBar::tab {{ background: #E8EAF6; color: {T1}; padding: 8px 18px; margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; font-size: 12px; }}
 QTabBar::tab:selected {{ background: {P}; color: white; font-weight: bold; }}
@@ -299,6 +338,7 @@ def fluent_info(parent, title, content):
     from PySide6.QtWidgets import QTextEdit
     w = MessageBox(title, content, parent)
     w.setAttribute(Qt.WA_DeleteOnClose)
+    _order_fluent_actions(w)
     w.yesButton.setText("确定")
     w.cancelButton.hide()
     if len(content) > 500 or content.count('\n') > 15:
@@ -422,6 +462,7 @@ def fluent_error(parent, title, content):
     """错误提示（仅确定按钮），替代 QMessageBox.critical"""
     from qfluentwidgets import MessageBox
     w = MessageBox(title, content, parent)
+    _order_fluent_actions(w)
     w.yesButton.setText("确定")
     w.cancelButton.hide()
     w.exec()
@@ -432,6 +473,7 @@ def fluent_question(parent, title, content, yes_text="是", no_text="否"):
     返回 True 表示点击了"是"按钮"""
     from qfluentwidgets import MessageBox
     w = MessageBox(title, content, parent)
+    _order_fluent_actions(w)
     w.yesButton.setText(yes_text)
     w.cancelButton.setText(no_text)
     return bool(w.exec())
@@ -445,6 +487,7 @@ def file_action_prompt(parent, title, content, action_text, cancel_text):
     box.setAttribute(Qt.WA_DeleteOnClose)
     box.contentLabel.setTextFormat(Qt.PlainText)
     box.setContentCopyable(True)
+    _order_fluent_actions(box)
     box.yesButton.setText(action_text)
     box.yesButton.setAutoDefault(False)
     box.cancelButton.setText(cancel_text)
@@ -463,6 +506,7 @@ def fluent_select(parent, title, content, items, default_index=0):
     combo.setCurrentIndex(default_index)
     combo.setFixedWidth(200)
     w.textLayout.addWidget(combo)
+    _order_fluent_actions(w)
     w.yesButton.setText("确定")
     w.cancelButton.setText("取消")
     ok = bool(w.exec())
@@ -524,14 +568,12 @@ def fluent_save_discard_cancel(parent, title, content, save_text="保存", disca
             save_btn.setFixedHeight(32)
             save_btn.setMinimumWidth(88)
             save_btn.clicked.connect(lambda: self._on_button_clicked('save'))
-            button_layout.addWidget(save_btn)
             
             # 放弃按钮（次要按钮）
             discard_btn = PushButton(discard_text)
             discard_btn.setFixedHeight(32)
             discard_btn.setMinimumWidth(88)
             discard_btn.clicked.connect(lambda: self._on_button_clicked('discard'))
-            button_layout.addWidget(discard_btn)
             
             # 取消按钮（次要按钮）
             cancel_btn = PushButton(cancel_text)
@@ -539,6 +581,8 @@ def fluent_save_discard_cancel(parent, title, content, save_text="保存", disca
             cancel_btn.setMinimumWidth(88)
             cancel_btn.clicked.connect(lambda: self._on_button_clicked('cancel'))
             button_layout.addWidget(cancel_btn)
+            button_layout.addWidget(discard_btn)
+            button_layout.addWidget(save_btn)
             
             layout.addLayout(button_layout)
             
@@ -586,7 +630,8 @@ QGroupBox {{
 }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; background: {CARD}; }}
 QLabel {{ font-family: 'Microsoft YaHei', sans-serif; color: {T1}; font-size: 13px; }}
-QTextEdit {{ border: 1px solid {BD}; border-radius: 4px; background: #f5f5f5; }}
+QTextEdit {{ border: 1px solid {BD}; border-radius: 4px; background: white; }}
+QTextEdit[readOnly="true"] {{ background: #f5f5f5; }}
 """
 
 

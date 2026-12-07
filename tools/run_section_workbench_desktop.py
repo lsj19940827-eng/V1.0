@@ -25,10 +25,10 @@ def main():
     initialize_runtime_environment();ensure_qfluentwidgets_compat()
     if not _check_license():return 1
     context=build_startup_context(update_checks_enabled=False)
-    if context is None:return 2
     app=ensure_application(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     from app_渠系计算前端.app import MainWindow
-    window=MainWindow(context);window.setWindowTitle("渠系计算 · 土石方工作台验收")
+    window=MainWindow(context, defer_initial_panel=True);window.setWindowTitle("渠系计算 · 土石方工作台验收")
     index=next(i for i,d in enumerate(window._panel_registry.descriptors) if d.key=="earthwork")
     window._switch_to(index);panel=window.earthwork_panel
     events=[]
@@ -36,7 +36,7 @@ def main():
         ROOT/"app_渠系计算前端/app.py",ROOT/"app_渠系计算前端/earthwork/project_resources.py",
         ROOT/"app_渠系计算前端/earthwork/workbench_panel.py",ROOT/"app_渠系计算前端/earthwork/workbench_parameters.py",
         ROOT/"app_渠系计算前端/earthwork/engineering_drawings_dialog.py",
-        ROOT/"app_渠系计算前端/earthwork/aqueduct_frames_dialog.py",
+        ROOT/"app_渠系计算前端/earthwork/aqueduct_substructure_dialog.py",
         ROOT/"app_渠系计算前端/earthwork/section_scheme_view.py",
         ROOT/"土石方计算/services/section_scheme_catalog.py",
         ROOT/"土石方计算/services/section_scheme_bindings.py",
@@ -84,10 +84,11 @@ def main():
         window.grab().save(str(evidence/"main_project_reopened.png"))
     record("main_window_ready",process_id=os.getpid(),window_id=int(window.winId()),new_page_type=type(panel).__name__)
     if args.verify_editors:
-        from PySide6.QtCore import QTimer
+        from PySide6.QtCore import QThreadPool, QTimer
         from PySide6.QtWidgets import QApplication
-        from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
-        from app_渠系计算前端.earthwork.aqueduct_frames_dialog import AqueductFramesDialog
+        from qfluentwidgets import MessageBox
+        from app_渠系计算前端.earthwork.engineering_drawings_dialog import ConstructionSectionWorkspace
+        from app_渠系计算前端.earthwork.aqueduct_substructure_dialog import AqueductSubstructureDialog
         from app_渠系计算前端.earthwork.slope_support_dialog import SlopeSupportDialog
         phase={"value":"board","board":None}
         timer=QTimer(window);timer.setInterval(120)
@@ -98,23 +99,25 @@ def main():
         def inspect_editor():
             widgets=QApplication.topLevelWidgets()
             if phase["value"]=="board":
-                board=next((w for w in widgets if isinstance(w,EngineeringDrawingsDialog) and w.isVisible()),None)
+                board=next((w for w in panel.findChildren(ConstructionSectionWorkspace) if w.isVisible()),None)
                 if board is None:return
                 if board._debounce.isActive() or board.runner.isRunning() or board._preview_pending:return
                 phase["board"]=board
                 component_choice=getattr(board,"aqueduct_component_choice",None)
-                if board.structure_choice.currentText()=="渡槽" and component_choice is not None:
+                if (board._current_part() or {}).get("section_type") in {"aqueduct_u", "aqueduct_rectangular"}:
                     original=json.dumps(board.updated_inputs,ensure_ascii=False,sort_keys=True,default=str)
                     modified=board.has_changes
                     board.grab().save(str(evidence/"board_body_actual.png"))
-                    for component in ("columns","foundation","body",args.aqueduct_component):
-                        component_choice.setCurrentIndex(component_choice.findData(component));app.processEvents()
+                    for component in ("columns", "body", "columns"):
+                        index = next(i for i in range(board.channel_tabs.count()) if board.channel_tabs.tabData(i) == component)
+                        board.channel_tabs.setCurrentIndex(index)
+                        app.processEvents()
                     preserved=(original==json.dumps(board.updated_inputs,ensure_ascii=False,sort_keys=True,default=str)
                         and modified==board.has_changes)
                     record("aqueduct_hierarchy_verified",structure_group="渡槽",
                         components=[component_choice.itemText(i) for i in range(component_choice.count())],
                         selected_component=component_choice.currentData(),browse_preserved_inputs=preserved,
-                        component_panel_visible=board.aqueduct_component_panel.isVisible())
+                        component_panel_visible=board.substructure_panel.isVisible())
                     if not preserved:raise RuntimeError("Browsing aqueduct components changed engineering inputs")
                 phase["value"]="component"
                 return
@@ -127,34 +130,39 @@ def main():
                 board.grab().save(str(evidence/"board_actual.png"))
                 phase["value"]="editor"
                 QTimer.singleShot(250,inspect_editor)
-                (board.frame_button if board.frame_button.isEnabled() and board.frame_button.isVisible() else board.support_button).click()
+                if board.frame_button.isEnabled() and board.frame_button.isVisible():
+                    if args.aqueduct_component == "foundation":
+                        board._configure_frames_from_scope("foundation")
+                    else:
+                        board.frame_button.click()
+                else:
+                    board.support_button.click()
             elif phase["value"]=="editor":
-                editor=next((w for w in widgets if isinstance(w,(AqueductFramesDialog,SlopeSupportDialog)) and w.isVisible()),None)
-                if editor is None:return
+                editor=next((w for w in widgets if isinstance(w,(AqueductSubstructureDialog,SlopeSupportDialog)) and w.isVisible()),None)
+                if editor is None:
+                    upgrade = next((box for box in window.findChildren(MessageBox) if box.isVisible()
+                                    and box.yesButton.text() == "升级并编辑"), None)
+                    if upgrade is not None:
+                        QTimer.singleShot(250, inspect_editor)
+                        upgrade.yesButton.click()
+                    return
                 app.processEvents();editor.grab().save(str(evidence/"editor_entry_actual.png"))
-                if isinstance(editor,AqueductFramesDialog):
-                    entry_target=(editor.foundation_length_edit if editor.initial_component=="foundation"
-                        and editor.foundation_mode_combo.currentData()=="weathering" and editor.foundation_enable_check.isChecked()
-                        else editor.foundation_mode_combo if editor.initial_component=="foundation" else editor.columns_table)
-                    entry_point=entry_target.mapTo(editor._scroll_area.viewport(),entry_target.rect().center())
-                    record("frame_entry_verified",initial_component=editor.initial_component,title=editor.windowTitle(),
-                        intended_field_visible=editor._scroll_area.viewport().rect().contains(entry_point))
-                    preview=editor.preview();ok=preview is not None
-                    config=preview["section"]["aqueduct_frame_layout"] if ok else {}
-                    record("frame_editor_verified",preview_valid=ok,column_count=editor.preview_table.rowCount(),
-                        message=editor.status_label.text(),foundation_mode=config.get("foundation_mode","offset"),
-                        initial_component=editor.initial_component,
-                        weathering_foundation=config.get("weathering_foundation"),
-                        foundation=config.get("foundation"),
-                        foundation_count=len((config.get("generated_snapshot") or {}).get("foundations",[])),
-                        columns=(config.get("generated_snapshot") or {}).get("columns",[]))
+                if isinstance(editor,AqueductSubstructureDialog):
+                    record("frame_entry_verified", initial_component=editor.initial_component, title=editor.windowTitle(),
+                           intended_field_visible=editor.table.isVisibleTo(editor))
+                    preview = editor.preview()
+                    config = preview["section"]["aqueduct_frame_layout"] if preview else {}
+                    piers = config.get("generated_snapshot", {}).get("piers", [])
+                    record("frame_editor_verified", preview_valid=bool(preview), pier_count=len(piers),
+                           message=editor.status_label.text(), initial_component=editor.initial_component,
+                           stations=[pier["station"] for pier in piers])
                 else:
                     if editor.rows:editor._select_row(min(2,len(editor.rows)-1))
                     record("support_editor_verified",row_count=len(editor.rows),template_count=len(editor.templates))
                 app.processEvents();editor.grab().save(str(evidence/"editor_actual.png"))
                 phase["value"]="close";editor.reject()
             elif phase["value"]=="close":
-                phase["board"].reject();timer.stop()
+                timer.stop()
                 # Observe the parent after the modal exec() has unwound and
                 # re-enabled it, rather than while reject() is still on stack.
                 QTimer.singleShot(100,finish_probe)
@@ -162,6 +170,9 @@ def main():
         QTimer.singleShot(300,panel.open_engineering_drawings)
         QTimer.singleShot(30000,app.quit)
     result=app.exec()
+    if args.verify_editors:
+        panel.shutdown()
+        QThreadPool.globalInstance().waitForDone()
     if args.verify_editors and not any(item["action"]=="editor_probe_completed" for item in events):
         record("editor_probe_incomplete",phase=phase["value"])
         return 4

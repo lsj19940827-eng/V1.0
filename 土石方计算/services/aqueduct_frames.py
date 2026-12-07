@@ -338,6 +338,28 @@ def _foundation_column_base(config, ground, footprint):
     return foundation_top, evidence
 
 
+def _shift_member_stations(section, delta):
+    for member in section.get("discrete_components", ()):
+        for key in ("station_start", "station_end"):
+            if member.get(key) is not None:
+                member[key] += delta
+
+
+def _frame_source_asset(asset):
+    """Undo the workbench's measurement-chainage shift before querying the source route."""
+    offset = float(asset.get("station_offset", 0.))
+    if not offset:
+        return asset
+    from .workbench_calculator import _shift_profile
+    source = deepcopy(asset)
+    source["station_offset"] = 0.
+    source["station_start"] -= offset
+    source["station_end"] -= offset
+    _shift_profile(source, -offset)
+    _shift_member_stations(source["section"], -offset)
+    return source
+
+
 def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
     """Return a new asset with deterministic column boxes and inspectable sources.
 
@@ -347,6 +369,21 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
     silently added.  Stations refer to column centres, and the full column
     length must lie inside the owning aqueduct range.
     """
+    source = _frame_source_asset(asset)
+    generated = _generate_source_frames(source, tin, layout=layout, alignment=alignment)
+    if source is asset:
+        return generated
+    # Only member intervals move into measurement chainage. Layout, physical
+    # column centres, XY, elevations and their source evidence stay on the route.
+    result = deepcopy(asset)
+    result["section"] = generated["section"]
+    _shift_member_stations(result["section"], float(asset["station_offset"]))
+    if "quantity_scope_notes" in generated:
+        result["quantity_scope_notes"] = generated["quantity_scope_notes"]
+    return result
+
+
+def _generate_source_frames(asset, tin, *, layout, alignment):
     if asset.get("section_type") not in AQUEDUCT_TYPES:
         raise ConstructionInputError("按地形生成排架仅适用于U形或矩形渡槽")
     if tin is None or getattr(tin, "is_empty", True):
@@ -356,6 +393,9 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
     result = deepcopy(asset)
     section = result.setdefault("section", {})
     raw = layout if layout is not None else section.get("aqueduct_frame_layout")
+    if isinstance(raw, dict) and raw.get("schema_version") == 2:
+        from .aqueduct_substructure_generation import generate
+        return generate(asset, tin, raw, alignment)
     config, stations = _canonical_layout(asset, raw)
     line = _alignment(asset, alignment)
     try:
@@ -382,11 +422,13 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
             center = line.get_xy_at_station(station)
             angle = line.get_tangent_angle_at_station(station)
         except ValueError as error:
-            raise ConstructionInputError(f"第{row+1}排 K{station:.3f}：{error}") from error
+            from .section_scheme_bindings import format_station
+            raise ConstructionInputError(f"第{row+1}排 {format_station(station, fixed_precision=True)}：{error}") from error
         # Existing discrete foundations and section geometry use the right normal.
         normal = (math.sin(angle), -math.cos(angle))
+        from .section_scheme_bindings import format_station
         for column in config["columns"]:
-            label = f"第{row+1}排 K{station:.3f} · {column['name']}"
+            label = f"第{row+1}排 {format_station(station, fixed_precision=True)} · {column['name']}"
             start, end = station-column["length"]/2, station+column["length"]/2
             if start < lower-1e-8 or end > upper+1e-8:
                 raise ConstructionInputError(label+"：完整柱截面超出渡槽区段，请调整中心桩号或沿线厚度")
@@ -467,7 +509,8 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
                 continue  # Existing input validation reports incomplete manual rows.
             if min(ds, dx, dz) > 1e-8:
                 generated_member = member if _is_generated(member) else other
-                raise ConstructionInputError(f"排架 K{generated_member['frame_station']:.3f} · {member.get('name', member.get('component_id'))} 与 {other.get('name',other.get('component_id'))} 实体重叠，请核对布置")
+                from .section_scheme_bindings import format_station
+                raise ConstructionInputError(f"排架 {format_station(generated_member['frame_station'], fixed_precision=True)} · {member.get('name', member.get('component_id'))} 与 {other.get('name',other.get('component_id'))} 实体重叠，请核对布置")
         if math.isfinite(station_start) and math.isfinite(station_end):
             active.append(member)
     occupied_ids = {member.get("component_id") for member in retained}
@@ -497,20 +540,35 @@ def generate_aqueduct_frames(asset, tin, *, layout=None, alignment=None):
 
 
 def frame_sources_changed(asset, *, alignment, terrain_basis=None):
-    """Compare the adopted layout's source identities without regenerating geometry."""
+    return bool(frame_source_changes(asset, alignment=alignment, terrain_basis=terrain_basis))
+
+
+def frame_source_changes(asset, *, alignment, terrain_basis=None):
+    """Name the source changes requiring a fresh generated snapshot."""
     config = asset.get("section", {}).get("aqueduct_frame_layout")
     if not config:
-        return False
+        return []
     basis = (config.get("generated_snapshot") or {}).get("source_basis") or {}
     try:
-        current_layout, _ = _canonical_layout(asset, config)
-        return (basis.get("asset_range") != [asset.get("station_start"), asset.get("station_end")]
-                or basis.get("layout_sha256") != content_hash(current_layout)
-                or basis.get("profile_sha256") != content_hash(normalize_design_profile(asset))
-                or basis.get("alignment_sha256") != content_hash(_alignment(asset, alignment).to_dict())
-                or terrain_basis is not None and basis.get("terrain") != terrain_basis)
+        asset = _frame_source_asset(asset)
+        if config.get("schema_version") == 2:
+            from .aqueduct_substructure_generation import canonical_layout, source_basis
+            current = source_basis(asset, canonical_layout(asset, config), _alignment(asset, alignment),
+                                   normalize_design_profile(asset), terrain_basis if terrain_basis is not None else basis.get("terrain"))
+        else:
+            current_layout, _ = _canonical_layout(asset, config)
+            current = dict(asset_range=[asset.get("station_start"), asset.get("station_end")],
+                           layout_sha256=content_hash(current_layout), profile_sha256=content_hash(normalize_design_profile(asset)),
+                           alignment_sha256=content_hash(_alignment(asset, alignment).to_dict()),
+                           terrain=terrain_basis if terrain_basis is not None else basis.get("terrain"))
+        labels = {"asset_range":"计量范围", "layout_sha256":"排架参数", "profile_sha256":"设计纵断面",
+                  "alignment_sha256":"线路平面", "terrain":"地形", "body_supports_sha256":"槽身布跨与支承接口"}
+        changed = [labels.get(key, "排架生成依据") for key, value in current.items() if basis.get(key) != value]
+        if config.get("schema_version") == 2 and basis.keys() - current.keys():
+            changed.append("排架生成依据")
+        return list(dict.fromkeys(changed))
     except (TypeError, ValueError, KeyError):
-        return True
+        return ["排架生成依据"]
 
 
 def validate_aqueduct_frame_generation(asset, tin, *, alignment=None):
@@ -528,6 +586,14 @@ def validate_aqueduct_frame_generation(asset, tin, *, alignment=None):
     if recorded.get("source_basis") != expected["source_basis"]:
         raise ConstructionInputError("渡槽排架的水面线、地形、路线或布置已变化，请重新生成排架后计算")
     comparable = lambda value: {key: item for key, item in value.items() if key != "terrain_file_provenance"}
-    if (content_hash([_member_values(member) for member in members]) != expected["generated_members_sha256"]
+    if config.get("schema_version") == 2:
+        if members or comparable(recorded) != comparable(expected):
+            raise ConstructionInputError("渡槽下部结构生成明细已变化，请重新生成后计算")
+        return
+    member_hash = expected["generated_members_sha256"]
+    if asset.get("station_offset"):
+        member_hash = content_hash([_member_values(m) for m in regenerated["section"]["discrete_components"]
+                                    if _is_generated(m)])
+    if (content_hash([_member_values(member) for member in members]) != member_hash
             or comparable(recorded) != comparable(expected)):
         raise ConstructionInputError("渡槽排架生成构件或取高记录已变化，请重新生成排架后计算")

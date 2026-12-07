@@ -1,9 +1,13 @@
 """Design profile sources for the quantity workbench."""
 from __future__ import annotations
 
+from app_渠系计算前端.export_utils import choose_input_path
+
 from copy import deepcopy
 from math import isfinite
 from pathlib import Path
+
+from app_渠系计算前端.styles import order_dialog_actions
 
 from PySide6.QtCore import Qt, QSignalBlocker, Signal
 from PySide6.QtWidgets import (
@@ -16,9 +20,9 @@ from .pipe_profile_mapping import (
     ROUTE, apply_mapped_profiles, eligible_objects, mapped_profiles, profile_key,
     profile_objects, source_bounds, suggest_assignments, trenchless_targets,
 )
-from .profile_file import DXF_PROFILE_FILTER, read_dxf_candidates
+from .profile_file import DXF_PROFILE_FILTER, read_dxf_curves
 from .pipe_design_preview import ProfilePreviewPane, ProfilePreviewSeries, show_profile_preview
-from .theme import set_state
+from .theme import WORKBENCH_STYLE, set_state
 from .choice_display import ChoiceDisplay
 from .pipe_construction_objects import profile_source_groups, source_scope_asset, source_scope_key
 from 土石方计算.services.batch_cover_profiles import DEFAULT_WORKBENCH_COVER_M
@@ -31,22 +35,23 @@ from 土石方计算.services.design_profiles import clip_design_profile, sync_b
 from 土石方计算.services.section_scheme_bindings import format_station
 
 
+_UNIT_NAMES = {"m": "米", "mm": "毫米", "cm": "厘米", "in": "英寸", "ft": "英尺"}
+
+
 def _name(asset):
     from .section_preparation import building_display_name
     return building_display_name(asset)
 
 
-def _station(s):
-    mm = round(abs(float(s))*1000)
-    km, remainder = divmod(mm, 1_000_000)
-    return f"{'-' if s < 0 else ''}K{km}+{remainder/1000:07.3f}".rstrip("0").rstrip(".")
+def _station(value, prefix):
+    return format_station(value, prefix, fixed_precision=True)
 
 
-def _span(a, b):
-    return "桩号待补" if a is None or b is None else f"{_station(a)} ～ {_station(b)}"
+def _span(a, b, prefix):
+    return "桩号待补" if a is None or b is None else f"{_station(a, prefix)} ～ {_station(b, prefix)}"
 
 
-def _blank_station_details(start, end, tunnels, pending):
+def _blank_station_details(start, end, tunnels, pending, prefix):
     intervals = [(max(a, start), min(b, end), label) for a, b, label in (*tunnels, *pending)
                  if min(b, end) - max(a, start) > .001]
     bounds = sorted({start, end, *(s for a, b, _ in intervals for s in (a, b))})
@@ -59,12 +64,12 @@ def _blank_station_details(start, end, tunnels, pending):
             sections[-1] = (sections[-1][0], b, label)
         else:
             sections.append((a, b, label))
-    return "、".join(f"{_span(a, b)}　{label}" for a, b, label in sections)
+    return "、".join(f"{_span(a, b, prefix)}　{label}" for a, b, label in sections)
 
 
 def _object_label(network, asset):
     route = network.get("name") or network.get("route_id") or network.get("network_id") or ""
-    return f"{route} · {_name(asset)}　{_span(asset.get('station_start'),asset.get('station_end'))}"
+    return f"{route} · {_name(asset)}　{_span(asset.get('station_start'),asset.get('station_end'),network.get('station_prefix') or 'K')}"
 
 
 class PipeObjectChoice(QComboBox):
@@ -193,14 +198,35 @@ def profile_source_label(asset):
     return str(original.get("filename") or Path(original.get("path","")).name or "已采用设计纵断面")
 
 
+def profile_source_details(asset):
+    mapping = asset.get("profile_import_mapping") or {}
+    origin = asset.get("profile_source_file") or (asset.get("siphon_axis_input") or {}).get("source") or mapping
+    details = list(dict.fromkeys((profile_source_badge(asset), profile_source_label(asset))))
+    for curve in origin.get("curves") or [origin]:
+        offset = curve.get("station_offset_m", curve.get("station_offset", mapping.get("station_offset_m")))
+        for label, value in (("文件", curve.get("path") or curve.get("filename")),
+                             ("图层", curve.get("layer")), ("起桩偏移", None if offset is None else f"{offset} m")):
+            if value is not None:
+                details.append(f"{label} {value}")
+    reference = (asset.get("design_profile") or asset.get("trenchless_route_profile") or origin).get("reference")
+    if reference:
+        details.append("高程基准 " + {"pipe_axis": "管轴", "inner_invert": "净内底",
+                                     "common_outer_bottom": "共同外管底"}.get(reference, reference))
+    return "\n".join(details)
+
+
+def profile_scope_details(members):
+    return "\n\n".join(dict.fromkeys(profile_source_details(asset) for _, asset in members))
+
+
 def profile_scope_source_label(members, *, detail=False):
     labels = [profile_source_label(asset) for _, asset in members]
     if len(set(labels)) == 1:
         return labels[0]
     if not detail:
         return "纵断面采用多种来源"
-    return "\n".join(f"{_span(asset.get('station_start'), asset.get('station_end'))}　{label}"
-                     for (_, asset), label in zip(members, labels, strict=True))
+    return "\n".join(f"{_span(asset.get('station_start'), asset.get('station_end'), owner.get('station_prefix') or 'K')}　{label}"
+                     for (owner, asset), label in zip(members, labels, strict=True))
 
 
 def profile_source_badge(asset):
@@ -211,7 +237,9 @@ def profile_source_badge(asset):
             return "覆土推算（分段）"
         depth = construction.get("cover_depth")
         return f"覆土推算（{float(DEFAULT_WORKBENCH_COVER_M if depth is None else depth):g} m）"
-    return {"current": "真实纵断面", "water": "水面线纵断面"}.get(mode, "缺口待补")
+    return {"current": "真实纵断面", "water": "水面线纵断面", "": "待选来源",
+            "pending": "纵断面待补", "mismatch": "桩号待核对", "pending_gap": "部分缺口待补",
+            "water_parts": "分段待确认"}[mode]
 
 
 def _cover_candidate(asset, depth, *, keep_segments=False):
@@ -246,11 +274,13 @@ def _cover_candidate(asset, depth, *, keep_segments=False):
 
 class DxfProfileMappingDialog(QDialog):
     """Review files, candidate lines, stationing and object assignments together."""
-    def __init__(self, inputs, selected, paths, parent=None, *, exact=False):
+    def __init__(self, inputs, selected, paths, parent=None, *, exact=False, loaded=None):
         super().__init__(parent)
+        self.setStyleSheet(WORKBENCH_STYLE)
         self.inputs = inputs
         objects = profile_objects(inputs)
         self.network, self.asset = objects[selected]
+        self.station_prefix = self.network.get("station_prefix") or "K"
         self.siphon = is_siphon_axis_asset(self.asset)
         self.targets = {selected: objects[selected]} if exact else eligible_objects(objects, selected)
         tunnels = []
@@ -288,15 +318,7 @@ class DxfProfileMappingDialog(QDialog):
         self.route_tunnels = tunnels
         self.tunnel_ranges = [(a["station_start"],a["station_end"]) for a in tunnels
                               if a.get("station_start") is not None and a.get("station_end") is not None]
-        self.curves = []
-        self.file_errors = []
-        for path in dict.fromkeys(paths):
-            try:
-                lines,source = read_dxf_candidates(path)
-                lines.sort(key=lambda c: c["profile"]["station_start"] if "profile" in c else float("inf"))
-                self.curves.extend(dict(c, source=source) for c in lines)
-            except (ValueError,OSError) as error:
-                self.file_errors.append(f"{Path(path).name}：{error}")
+        self.curves, self.file_errors = loaded if loaded is not None else read_dxf_curves(paths)
         self.updated_inputs = None
         self.setWindowTitle("倒虹吸 DXF 多段线匹配" if self.siphon else "有压管道 DXF 多段线匹配")
         valid_count = sum("profile" in curve for curve in self.curves)
@@ -317,17 +339,17 @@ class DxfProfileMappingDialog(QDialog):
             from .pipe_profile_layout import DrawingProfileLayout
             self.drawing_layout = DrawingProfileLayout()
             layout.addWidget(self.drawing_layout)
-        self.table = QTableWidget(len(self.curves),6)
+        self.table = QTableWidget(len(self.curves),4)
         self.table.setObjectName("dxfProfileMappingTable")
-        self.table.setHorizontalHeaderLabels(["文件 / 图层", "图面 X 范围 (m)",
-                                              "坐标单位","采用对象","对应起桩 (m)","高程基准"])
+        self.table.setHorizontalHeaderLabels(["文件 / 图层", "图面 X 范围（m）",
+                                              "采用对象","对应起桩（m）"])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.verticalHeader().hide()
         header=self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Interactive)
-        header.setSectionResizeMode(3,QHeaderView.Stretch)
-        for i,size in ((0,220),(1,164),(2,88),(4,118),(5,115)):
+        header.setSectionResizeMode(2,QHeaderView.Stretch)
+        for i,size in ((0,220),(1,164),(3,118)):
             self.table.setColumnWidth(i,size)
         layout.addWidget(self.table,1)
         self.controls = []
@@ -347,18 +369,19 @@ class DxfProfileMappingDialog(QDialog):
             if "error" in curve:
                 item=QTableWidgetItem(curve["error"])
                 item.setToolTip(curve["error"])
-                self.table.setSpan(row,1,1,5)
+                self.table.setSpan(row,1,1,3)
                 self.table.setItem(row,1,item)
                 self.controls.append(None)
                 continue
-            self.table.setItem(row, 2, QTableWidgetItem("米"))
-            self.table.setItem(row, 5, QTableWidgetItem("管道中心线"))
+            unit = curve["units"]
+            if unit != "m":
+                source_item.setText(source_item.text() + f"（已按图纸标注{_UNIT_NAMES[unit]}自动换算为米）")
             target = None
             if fixed_target is not None:
                 target_label = _object_label(*self.display_targets[fixed_target])
                 target_item = QTableWidgetItem(target_label)
                 target_item.setToolTip(target_label)
-                self.table.setItem(row, 3, target_item)
+                self.table.setItem(row, 2, target_item)
             else:
                 target = PipeObjectChoice()
                 target.addItem("跳过此线", None)
@@ -368,15 +391,15 @@ class DxfProfileMappingDialog(QDialog):
                     target.addItem(_object_label(network, asset), key)
                 target.setCurrentIndex(max(0, target.findData(self.display_keys.get(suggested, suggested))))
                 target.setMinimumWidth(95)
-                self.table.setCellWidget(row, 3, target)
+                self.table.setCellWidget(row, 2, target)
             position=QDoubleSpinBox()
             position.setDecimals(6)
             position.setRange(-1e9,1e9)
             position.setKeyboardTracking(False)
             position.setValue(origin)
-            self.table.setCellWidget(row, 4, position)
+            self.table.setCellWidget(row, 3, position)
             self.controls.append((target, position))
-            start, end = source_bounds(curve, "m")
+            start, end = source_bounds(curve, unit)
             self.table.setItem(row, 1, QTableWidgetItem(f"{start:.3f} ～ {end:.3f}"))
         for i, controls in enumerate(self.controls):
             if controls is None:
@@ -395,13 +418,29 @@ class DxfProfileMappingDialog(QDialog):
         self.tunnels=QLabel()
         self.tunnels.setWordWrap(True)
         if tunnels:
-            spans = [_name(a)+"　"+_span(a.get("station_start"),a.get("station_end")) for a in tunnels]
+            spans = [_name(a)+"　"+_span(a.get("station_start"),a.get("station_end"),self.station_prefix) for a in tunnels]
             self.tunnels.setText("隧洞沿用各自纵断面　"+"；".join(spans))
         self.tunnels.setVisible(bool(self.tunnels.text()))
         if self.file_errors:
             failures=QLabel("以下文件未列入本次匹配\n"+"\n".join(self.file_errors))
             failures.setWordWrap(True)
             layout.addWidget(failures)
+        self.unit_options = QPushButton("导入选项")
+        self.unit_options.setCheckable(True)
+        layout.addWidget(self.unit_options, 0, Qt.AlignLeft)
+        options = QWidget()
+        option_form = QFormLayout(options)
+        for source_path in dict.fromkeys(curve["source"]["path"] for curve in self.curves):
+            combo = QComboBox()
+            for unit, name in _UNIT_NAMES.items():
+                combo.addItem(f"{name}（{unit}）", unit)
+            first = next(curve for curve in self.curves if curve["source"]["path"] == source_path)
+            combo.setCurrentIndex(combo.findData(first["units"]))
+            combo.currentIndexChanged.connect(lambda _, p=source_path, c=combo: self._change_file_units(p, c.currentData()))
+            option_form.addRow(Path(source_path).name + " 坐标单位", combo)
+        options.hide()
+        self.unit_options.toggled.connect(options.setVisible)
+        layout.addWidget(options)
         self.status=QLabel()
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -428,7 +467,8 @@ class DxfProfileMappingDialog(QDialog):
         self.keep_covered.setObjectName("dxfAcceptCoveredRanges")
         self.keep_covered.toggled.connect(self._update_apply)
         layout.addWidget(self.keep_covered)
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        order_dialog_actions(buttons, "应用修改")
         self.apply=buttons.button(QDialogButtonBox.Ok)
         self.apply.setText("采用所列匹配")
         buttons.button(QDialogButtonBox.Cancel).setText("返回")
@@ -437,10 +477,29 @@ class DxfProfileMappingDialog(QDialog):
         layout.addWidget(buttons)
         self._refresh()
 
+    def _change_file_units(self, path, unit):
+        rows = [i for i, curve in enumerate(self.curves) if curve["source"]["path"] == path and self.controls[i]]
+        for i in rows:
+            curve = self.curves[i]
+            curve["units"] = unit
+            lo, hi = source_bounds(curve, unit)
+            self.table.item(i, 1).setText(f"{lo:.3f} ～ {hi:.3f}")
+            self.table.item(i, 0).setText(f"{curve['source']['filename']}\n{curve['layer']}（按所选单位{_UNIT_NAMES[unit]}读取）")
+        self.suggestions = suggest_assignments(self.curves, self.targets, siphon=self.siphon, tunnel_ranges=self.tunnel_ranges)
+        for i in rows:
+            target, position = self.controls[i]
+            proposed, origin = self.suggestions[i]
+            if target is not None:
+                with QSignalBlocker(target):
+                    target.setCurrentIndex(max(0, target.findData(self.display_keys.get(proposed, proposed))))
+            with QSignalBlocker(position):
+                position.setValue(origin)
+        self._refresh()
+
     def _change_target(self, row):
         target, position = self.controls[row]
         dest = target.currentData()
-        start, end = source_bounds(self.curves[row], "m")
+        start, end = source_bounds(self.curves[row], self.curves[row]["units"])
         suggested, origin = self.suggestions[row]
         if dest is not None and dest == self.display_keys.get(suggested, suggested):
             start = origin
@@ -455,11 +514,11 @@ class DxfProfileMappingDialog(QDialog):
 
     def _assignments(self):
         result=[]
-        for controls in self.controls:
+        for curve, controls in zip(self.curves, self.controls):
             if controls:
                 target, station = controls
                 destination = target.currentData() if target is not None else self.fixed_target
-                result.append((destination, "m", station.value(), "pipe_axis"))
+                result.append((destination, curve["units"], station.value(), "pipe_axis"))
             else:result.append((None,"m",0.,"pipe_axis"))
         return result
 
@@ -503,11 +562,11 @@ class DxfProfileMappingDialog(QDialog):
                     continue
                 start, end = upstream[1], downstream[0]
                 if abs(start-end) <= .001:
-                    detail = f"两侧管段在 {_station(start)} 相接"
+                    detail = f"两侧管段在 {_station(start, self.station_prefix)} 相接"
                 elif start > end:
-                    detail = f"左段止于 {_station(start)}，右段起于 {_station(end)}，请核对顺序"
+                    detail = f"左段止于 {_station(start, self.station_prefix)}，右段起于 {_station(end, self.station_prefix)}，请核对顺序"
                 else:
-                    detail = _blank_station_details(start, end, tunnels, pending)
+                    detail = _blank_station_details(start, end, tunnels, pending, self.station_prefix)
                     shown_tunnels.update((a, b) for a, b, _ in tunnels if start <= a and b <= end)
                 lines.append(f"第 {i} 处　{detail}")
         if self.route_tunnels and all((a.get("station_start"), a.get("station_end")) in shown_tunnels
@@ -527,9 +586,9 @@ class DxfProfileMappingDialog(QDialog):
             labels=[]
             for k,coverage in self.mapped.items():
                 name=_name(self.targets[k][1])
-                spans="、".join(_span(p["station_start"],p["station_end"]) for p,_ in coverage.runs)
+                spans="、".join(_span(p["station_start"],p["station_end"],self.station_prefix) for p,_ in coverage.runs)
                 labels.append(f"{name}　采用 {spans}")
-                if coverage.gaps:labels.append("缺口待补　"+"、".join(_span(a,b) for a,b in coverage.gaps))
+                if coverage.gaps:labels.append("缺口待补　"+"、".join(_span(a,b,self.station_prefix) for a,b in coverage.gaps))
             skipped = sum(1 for curve, (target, *_) in zip(self.curves, assignments)
                           if "profile" in curve and target is None)
             if skipped:
@@ -633,6 +692,10 @@ class _ProfileSourceForm:
         self.status=QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        if embedded:
+            self.import_terrain = QPushButton("去导入地形图")
+            layout.addWidget(self.import_terrain, 0, Qt.AlignLeft)
+            self.import_terrain.hide()
         self.confirm_water_parts=QCheckBox("仅采用已覆盖管段，所列缺口待补")
         self.confirm_water_parts.setObjectName("waterProfileAcceptCoveredRanges")
         self.confirm_water_parts.toggled.connect(self._allow_water_parts)
@@ -649,12 +712,14 @@ class _ProfileSourceForm:
             self.apply.setObjectName("pipeProfileApply")
             self.apply.clicked.connect(self._adopt)
             actions = QHBoxLayout()
-            actions.addStretch()
+            self.cancel.setProperty("ewRole", "ghostDanger")
             actions.addWidget(self.cancel)
+            actions.addStretch()
             actions.addWidget(self.apply)
             layout.addLayout(actions)
         else:
             buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+            order_dialog_actions(buttons, "应用修改")
             self.apply = buttons.button(QDialogButtonBox.Ok)
             self.apply.setText("应用修改")
             buttons.button(QDialogButtonBox.Cancel).setText("关闭")
@@ -698,7 +763,7 @@ class _ProfileSourceForm:
                     start, end = bounds["station_start"], bounds["station_end"]
                     prefix = owner.get("station_prefix") or "K"
                     label = ("桩号待补" if start is None or end is None else
-                             f"{format_station(start, prefix)} ～ {format_station(end, prefix)}")
+                             f"{format_station(start, prefix, fixed_precision=True)} ～ {format_station(end, prefix, fixed_precision=True)}")
                 else:
                     label = _object_label(owner, bounds)
                 self.object_choice.addItem(label, key)
@@ -721,11 +786,13 @@ class _ProfileSourceForm:
         self.status.clear()
         if not self.scopes:
             self.current_source.setText("当前对象暂无可用纵断面")
+            self.current_source.setToolTip("")
             for w in (self.dxf_row,self.cover_row,self.preview_design,self.apply,self.confirm_water_parts,self.siphon_alignment):w.hide()
             return
         members = self._members()
         _, asset = members[0]
         self.current_source.setText(profile_scope_source_label(members, detail=True))
+        self.current_source.setToolTip(profile_scope_details(members))
         self.siphon_alignment.setVisible(is_siphon_axis_asset(asset))
         self.files.setText("选择倒虹吸 DXF（可多选）" if is_siphon_axis_asset(asset) else "选择有压管道 DXF")
         depth=asset.get("construction",{}).get("cover_depth")
@@ -760,6 +827,9 @@ class _ProfileSourceForm:
         if self._embedded:
             self._clear_inline_preview()
         mode=self.source.currentData()
+        prefix = self._members()[0][0].get("station_prefix") or "K"
+        if self._embedded:
+            self.import_terrain.hide()
         self.cover_row.setVisible(mode=="cover")
         self.dxf_row.setVisible(mode=="dxf")
         self.preview_design.setVisible(not self._embedded and mode in {"water","water_parts","current"})
@@ -778,13 +848,16 @@ class _ProfileSourceForm:
             from 土石方计算.services.pipe_profile_sources import water_profile_spans
             spans=[span for _, asset in self._members() if asset.get("water_profile_parts")
                    for span in water_profile_spans(asset)]
-            message="\n".join(("水面线已覆盖　" if kind=="mapped" else "缺口待补　")+_span(left,right)
+            message="\n".join(("水面线已覆盖　" if kind=="mapped" else "缺口待补　")+_span(left,right,prefix)
                               for left,right,kind in spans)
         elif mode=="cover":
             if self._keep_cover_segments():
                 segments = [row for _, asset in self._members() for row in self._asset_cover_segments(asset)]
-                message="\n".join(f"{_span(row['station_start'],row['station_end'])}　覆土 {float(row['cover_depth']):g} m"
+                message="\n".join(f"{_span(row['station_start'],row['station_end'],prefix)}　覆土 {float(row['cover_depth']):g} m"
                                   for row in segments)
+            elif self.uniform_cover.isChecked() and not self.uniform_cover.isHidden():
+                segments = sum(len(self._asset_cover_segments(member)) for _, member in self._members())
+                message = f"应用后将清除原有 {segments} 段分段覆土，统一使用 {self.depth.value():g} m。"
             elif not self._embedded:
                 message="覆土厚度按原地面至管外顶的垂直距离填写。"
             else:
@@ -822,16 +895,56 @@ class _ProfileSourceForm:
     def _choose_files(self):
         _,asset=self.targets[self.selected_key]
         if is_siphon_axis_asset(asset):
-            paths,_=QFileDialog.getOpenFileNames(self,"选择各倒虹吸的纵断面 DXF","",DXF_PROFILE_FILTER)
+            paths,_=choose_input_path(self,"选择各倒虹吸的纵断面 DXF","",DXF_PROFILE_FILTER,multiple=True)
         else:
-            path,_=QFileDialog.getOpenFileName(self,"选择有压管道纵断面 DXF","",DXF_PROFILE_FILTER)
+            path,_=choose_input_path(self,"选择有压管道纵断面 DXF","",DXF_PROFILE_FILTER)
             paths=[path] if path else []
         if not paths:return
-        dialog=DxfProfileMappingDialog(self.inputs, self.selected_key, paths, self,
-                                       exact=self._embedded and self._requested_exact)
+        if not self._embedded:
+            self._review_files(paths, read_dxf_curves(paths))
+            return
+        from app_渠系计算前端.task_runner import TaskRunner
+        if not hasattr(self, "_dxf_runner"):
+            self._dxf_runner = TaskRunner(self)
+            self._dxf_runner.running_changed.connect(self.files.setDisabled)
+        snapshot, key, exact = self.inputs, self.selected_key, self._requested_exact
+        self.status.setText("正在读取 DXF 轴线和图纸单位…")
+        self.status.show()
+        def current():
+            return self.inputs is snapshot and self.selected_key == key and self._requested_exact == exact
+        def ready(loaded):
+            if current():
+                self._review_files(paths, loaded)
+        def failed(error):
+            if current():
+                self.status.setText(f"纵断面图读取失败。请核对所选文件后重试。{error}")
+                self.status.show()
+        self._dxf_runner.submit(lambda token: read_dxf_curves(paths, token), on_success=ready, on_error=failed)
+
+    def _review_files(self, paths, loaded):
+        dialog = DxfProfileMappingDialog(self.inputs, self.selected_key, paths, self, loaded=loaded,
+                                         exact=self._embedded and self._requested_exact)
         try:
-            if dialog.exec()==QDialog.Accepted and dialog.updated_inputs is not None:
+            simple = (len(paths) == len(dialog.curves) == len(dialog.targets) == 1 and not dialog.file_errors
+                      and dialog.apply.isEnabled() and not dialog.has_gaps)
+            if simple:
+                from .aqueduct_widgets import confirm_aqueduct_change
+                curve = dialog.curves[0]
+                unit = _UNIT_NAMES.get(curve["units"], curve["units"])
+                start, _ = source_bounds(curve, curve["units"])
+                offset = dialog.controls[0][1].value() - start
+                if not confirm_aqueduct_change(self, "采用设计纵断面", f"{Path(paths[0]).name} · 图纸单位 {unit} · 起桩偏移 {offset:+.3f} m", "采用纵断面"):
+                    return
+                dialog._apply()
+            if dialog.updated_inputs is None:
+                dialog.exec()
+            if dialog.updated_inputs is not None:
                 self._accept_inputs(dialog.updated_inputs)
+                caption = "已采用 DXF 已覆盖的管段，缺口待补。" if dialog.has_gaps else "已采用 DXF 纵断面，图面范围与当前对象匹配。"
+                if simple and dialog.curves[0]["units"] != "m":
+                    caption += f"已按图纸标注{_UNIT_NAMES[dialog.curves[0]['units']]}自动换算为米。"
+                self.status.setText(caption)
+                self.status.show()
         finally:dialog.deleteLater()
 
     def _preview_axis(self, *, mode=None):
@@ -875,9 +988,8 @@ class _ProfileSourceForm:
                 else:
                     profile = water_axis(member) if source_mode == "water" else _adopted_design_profile(member)
                     if profile:
-                        if self._embedded and source_mode == "current" and _profile_mode(member) == "cover":
-                            profile = ProfilePreviewSeries(profile, "cover")
-                        profiles.append(profile)
+                        role = "cover" if source_mode == "current" and _profile_mode(member) == "cover" else "pipe"
+                        profiles.append(ProfilePreviewSeries(profile, role, member))
             if self._embedded:
                 return profiles + [ProfilePreviewSeries(profile, "trenchless") for profile in bore_profiles]
             return profiles + bore_profiles
@@ -1002,24 +1114,13 @@ class _ProfileSourceForm:
         return target
 
 
-class PipeProfileSourcesDialog(QDialog, _ProfileSourceForm):
-    def __init__(self, inputs, parent=None, *, selected=None, terrain=None, initial_action="source"):
-        super().__init__(parent)
-        self.setWindowTitle("管线纵断面来源")
-        self.resize(690, 330)
-        self._build_source_form(QVBoxLayout(self), embedded=False)
-        self._load_source_context(inputs, selected, terrain, initial_action)
-
-    def _finish_selection(self):
-        self.accept()
-
-
 class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
     """Edit the selected construction object's adopted profile in place."""
 
     inputs_applied = Signal(object, object)
     cover_preview_requested = Signal(object, object, object, object)
     cover_generation_requested = Signal(object)
+    preview_notice_changed = Signal(str)
     draft_changed = Signal()
 
     def __init__(self, parent=None):
@@ -1053,6 +1154,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         form.insertWidget(form.count() - 1, self.axis_length)
         self._preview = ProfilePreviewPane(self)
         self._preview.setObjectName("inlinePipeProfilePreview")
+        self.preview_notice_changed.connect(self._preview.chart.set_draft_notice)
         layout.addWidget(self._preview, 1)
         self._preview.hide()
         self.apply.setProperty("ewRole", "primary")
@@ -1104,7 +1206,7 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         super().hideEvent(event)
 
     def _show_source_preview(self):
-        if not self.isVisible() or not self.scopes or self.property("routeProfileSourceBar"):
+        if not self.isVisible() or not self.scopes:
             return
         mode = self.source.currentData()
         if mode not in {"water", "water_parts", "current"}:
@@ -1137,6 +1239,17 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         finally:
             self._loading = False
         self._show_source_preview()
+        self._update_cover_notice()
+
+    def _update_cover_notice(self):
+        draft = self._drafts.get((self.object_choice.currentData(), self._requested_exact)) or {}
+        message = ""
+        if draft.get("mode") == "cover":
+            count = sum(len(self._asset_cover_segments(asset)) for _, asset in self._members()) if draft.get("uniform") else 0
+            message = (f"应用后将清除原有 {count} 段分段覆土。 " if count else "") + f"覆土厚度已改为 {self.depth.value():g} m，应用后刷新管轴。"
+            self.status.setText(message)
+            self.status.show()
+        self.preview_notice_changed.emit(message)
 
     def _source_values(self):
         mode = self.source.currentData() or ""
@@ -1166,6 +1279,9 @@ class PipeProfileSourcesWidget(QWidget, _ProfileSourceForm):
         current = self._drafts.get(identity)
         self._mark_source_changes()
         self.cancel.setVisible(current is not None)
+        if not current and previous and values["mode"] == "cover":
+            self._source_changed()
+        self._update_cover_notice()
         if current != previous:
             self.draft_changed.emit()
 

@@ -44,6 +44,7 @@ MATERIAL_ROLES = ("concrete", "bedding")
 RAW_ROLES = ("excavation", "permanent", "measured", "open_air", "target", "removal")
 LAYER_ROLES = ("overburden", "bedrock", "unclassified_excavation")
 FIXED_INTEGRATION_METHOD = "exact_tin_average_end_sections"
+SUBSTRUCTURE_PIT_INTEGRATION = "exact_tin_fixed_grid_with_substructure_pit_Simpson"
 FIXED_SAMPLING_CONTRACT = "route_grid_curves_2"
 FIXED_SAMPLING_POLICY = "route_grid_with_curve_sections"
 CURVE_MAX_TURN_ANGLE_DEG = 5.0
@@ -104,7 +105,7 @@ def section_result_publishable(payload):
             and validation.get("sampling_mode")=="fixed"
             and validation.get("fixed_sampling_contract")==FIXED_SAMPLING_CONTRACT
             and validation.get("sampling_policy")==FIXED_SAMPLING_POLICY
-            and payload.get("integration_method")==FIXED_INTEGRATION_METHOD
+            and payload.get("integration_method") in (FIXED_INTEGRATION_METHOD, SUBSTRUCTURE_PIT_INTEGRATION)
             and len(history)==1 and sections and segments):
         return False
     run=history[0]
@@ -138,15 +139,26 @@ def section_result_publishable(payload):
     section_ids={s.get("section_id") for s in sections}
     if any(not isinstance(s,str) or not s for s in section_ids) or len(section_ids)!=len(sections):return False
     lookup={s["section_id"]:s for s in sections}
-    if not all(s.get("integration_rule")=="average_end_sections"
-        and isinstance(s.get("length"),(int,float)) and math.isfinite(s["length"]) and s["length"]>0
-        and not s.get("mid_section_id") and s.get("start_section_id") in section_ids
+    if not all(isinstance(s.get("length"),(int,float)) and math.isfinite(s["length"]) and s["length"]>0
+        and s.get("start_section_id") in section_ids
         and s.get("end_section_id") in section_ids for s in segments):return False
+    pit_ids={a.get("asset_id") for a in (payload.get("assets") or []) if isinstance(a,dict) and a.get("substructure_pier_id")}
+    if bool(pit_ids)!=(payload.get("integration_method")==SUBSTRUCTURE_PIT_INTEGRATION):return False
     for segment in segments:
         start,end=segment.get("station_start"),segment.get("station_end")
         if (not isinstance(start,(int,float)) or not isinstance(end,(int,float))
                 or not math.isfinite(start) or not math.isfinite(end)
                 or not math.isclose(segment["length"],end-start,rel_tol=1e-10,abs_tol=1e-7)):
+            return False
+        if segment.get("asset_id") in pit_ids:
+            mid=lookup.get(segment.get("mid_section_id"),{})
+            if (segment.get("integration_rule")!="actual_midpoint_Simpson" or
+                    mid.get("asset_id")!=segment.get("asset_id") or
+                    not isinstance(mid.get("station"),(float,int)) or
+                    mid.get("station")!=segment.get("mid_station") or
+                    not math.isclose(mid["station"],start+(end-start)/2,rel_tol=0.,abs_tol=1e-7)):
+                return False
+        elif segment.get("integration_rule")!="average_end_sections" or segment.get("mid_section_id"):
             return False
         for end in ("start","end"):
             record=lookup[segment[end+"_section_id"]]
@@ -505,7 +517,7 @@ class _Sections:
                     if _ground_at(ground, crown) < crest-1e-8:
                         hit = CrossSectionCalculator._ray_ground_hit((crown, crest), (direction*float(c["bank_slope_"+name]), -1), ground)
                         if hit is None:
-                            raise ConstructionInputError("填坡在有效地形内未首次接地")
+                            raise ConstructionInputError("填筑边坡超出当前地形覆盖范围，请补充更宽的地形图或核对填坡坡比")
                         target_bounds[i] = hit[1][0]
             lower, upper = min(self.zmin, floor)-2, max(self.zmax, crest)+2
             roles["excavation"] = _polygonal(roles["excavation"].intersection(box(*[daylight[0], lower, daylight[1], upper])))
@@ -614,7 +626,11 @@ class _Sections:
                 if not dynamic:
                     if len(self.structure_templates)>=128:self.structure_templates.pop(next(iter(self.structure_templates)))
                     self.structure_templates[case_key]=translate_structure(structure,-z)
-        left,floor,right,crest=structure["occupancy"].bounds
+        # An open expansion joint has no physical concrete. Follow the adjacent
+        # shell width only for the terrain query when no pier occupies the cut.
+        section_bounds = (structure["aqueduct_joint_bounds"] if structure["outer"].is_empty and
+                          "aqueduct_joint_bounds" in structure else structure["outer"].bounds)
+        left,floor,right,crest=section_bounds if structure["occupancy"].is_empty else structure["occupancy"].bounds
         seat=c.get("pipe_seat") or c.get("pipe_support") or {}
         full_trench=seat.get("enabled",True) and seat.get("bottom_width_mode")=="trench_bottom"
         if c.get("working_space_reference")=="pipe_outer" or full_trench:
@@ -624,8 +640,8 @@ class _Sections:
                 left,right=structure["outer"].bounds[0],structure["outer"].bounds[2]
         elif c.get("working_space_reference") == "pipe_foundation" and structure.get("pipe_foundation_span"):
             left, right = structure["pipe_foundation_span"]
-        required=(min(left-float(c.get("working_space_left",0)), structure["outer"].bounds[0]-float(c.get("bank_top_width_left",0))),
-                  max(right+float(c.get("working_space_right",0)), structure["outer"].bounds[2]+float(c.get("bank_top_width_right",0))))
+        required=(min(left-float(c.get("working_space_left",0)), section_bounds[0]-float(c.get("bank_top_width_left",0))),
+                  max(right+float(c.get("working_space_right",0)), section_bounds[2]+float(c.get("bank_top_width_right",0))))
         if asset["section_type"] in {"u_channel", "trapezoidal_channel"} and not c.get("floor_steps") and not unburied:
             from .section_geometry import channel_crown_excavation_path
             crown_path = channel_crown_excavation_path(asset, structure)
@@ -709,7 +725,7 @@ class _Sections:
                         required_cover=float(segment["cover_depth"]);break
                 if c.get("burial_mode")=="cover_depth" and pipe["actual_cover"]<required_cover-1e-6:
                     raise ConstructionInputError(f"第{pi+1}根管实际覆土不足设定埋深；请调整并重新确认轴线")
-        if min(1+curvature*structure["outer"].bounds[i] for i in (0,2))<=0:
+        if min(1+curvature*section_bounds[i] for i in (0,2))<=0:
             raise AssetDataPending("永久结构跨越曲率中心，待核实际转弯半径与结构宽度", code="unsupported_section_geometry")
         roles=prepared["roles"]
         state=compute_construction_state(prepared["soil"],roles["excavation"],prepared["target"],
@@ -966,8 +982,9 @@ def _net_section(evaluator, value, sampled, lateral_step):
                                     "overlap_area_m2":overlap_area,"policy":"concrete_priority_bedding_trim",
                                     **(joint or {"joint_scope":"same_asset_adjacent_elements"})})
                                 continue
+                            from .section_scheme_bindings import format_station
                             raise NetworkSectionCalculationError(
-                                f"{part['asset_id']} K{s:.6f} 与 {foreign['asset_id']} K{other_s:.6f}：{other_role}/{role}占位冲突",code="material_conflict",
+                                f"{part['asset_id']} {format_station(s, fixed_precision=True)} 与 {foreign['asset_id']} {format_station(other_s, fixed_precision=True)}：{other_role}/{role}占位冲突",code="material_conflict",
                                 diagnostics=[{"asset_id":part['asset_id'],"station":s,"part_id":part['part_id'],
                                     "other_asset_id":foreign['asset_id'],"other_station":other_s,"other_part_id":pid,
                                     "material":other_role,"other_material":role,"offset_interval":[a,b],
@@ -1093,6 +1110,8 @@ def _section_structure_fields(value, net, *, geometry_mapper=mapping):
     structure=value["structure"]
     return {"structure_geometry":structure_mapping(structure,geometry_mapper=geometry_mapper),
             "material_areas":{**{r:float(net.get(r,g).area) for r,g in structure["materials"].items()},
+                              **({"concrete":math.fsum(structure["aqueduct_body_rates"].values())}
+                                 if "aqueduct_body_rates" in structure else {}),
                               **{r:float(g.area) for r,g in net.items() if r.startswith("component__")}},
             "net_material_geometry":{r:geometry_mapper(g) for r,g in net.items() if r not in ROLES+LAYER_ROLES+OPTIONAL_EARTHWORK_ROLES},
             **({"backfill_split_elevation": value["backfill_split_elevation"]} if "backfill_split_elevation" in value else {}),
@@ -1433,7 +1452,15 @@ def _fixed_route_sampling(evaluator, catalog, assets, profile_step, *, cancelled
         for left,right in zip(stations,stations[1:]):
             left_key=keys[(left,"right")]
             right_key=keys[(right,"left" if right in breaks or right==b else "right")]
-            cells.append((catalog.parts[left_key[0]],left,None,right))
+            midpoint = None
+            if asset.get("substructure_pier_id"):
+                # Each boundary of a pit primitive is retained above. One
+                # true midpoint integrates the quadratic area on an end slope.
+                midpoint = left+(right-left)/2
+                value = evaluator.exact(catalog.parts[left_key[0]], midpoint, "right")
+                value.update(sampling_reasons=["pit_integration_midpoint"],curve_added=False,curve_station_added=False)
+                sampled[left_key[0]].append(value)
+            cells.append((catalog.parts[left_key[0]],left,midpoint,right))
             crossed=[p for p in parts if p["station_start"]<right and p["station_end"]>left]
             cell_keys[(ai,left,right)]=(left_key,right_key,crossed)
     curve_summary["arc_count"]=len(arc_ids)
@@ -1528,6 +1555,9 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
     from .layered_excavation import validate_layer_asset
     layered_ids=[]
     for asset in assets:
+        if asset.get("section", {}).get("aqueduct_body") is not None:
+            asset["workbench_geometry"] = True
+            overlap_policy = "independent_sections"
         try:
             config=validate_layer_asset(asset)
         except ValueError as error:
@@ -1722,7 +1752,7 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                     roles[role]["quantity_method"]="normal_material_area_endpoint_average_axis_factor" if fixed else "normal_material_area_actual_spatial_axis_length"
                     value.setdefault("gross_pipe_component_rates",{})[role]=gross_rate
                 component_samples[key] = section_components(value.get("effective_asset",asset), value, net, roles)
-                if fixed:
+                if fixed and not asset.get("substructure_pier_id"):
                     for component in component_samples[key]:
                         component["method"]=component.get("method","").replace("actual_midpoint_Simpson","average_end_sections").replace("_Simpson","_average_end_sections")
                 value["quantity_components"] = component_samples[key]
@@ -1746,12 +1776,22 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
             if fixed:
                 left_key,right_key,crossed=fixed_keys[(part["asset_index"],a,b)]
                 keys=[left_key,right_key]
+                if m is not None:
+                    keys.insert(1,(pid,m,"right"))
             else:
                 keys=[(pid,a,"right"),(pid,m,"right"),(pid,b,"left" if (pid,b,"left") in weighted else "right")]
-            weights=(.5,.5) if fixed else (1/6,4/6,1/6)
+            weights=(.5,.5) if m is None else (1/6,4/6,1/6)
             segment_roles = qroles+tuple(role for role in OPTIONAL_EARTHWORK_ROLES if any(role in weighted[k] for k in keys))
             volumes={r:(b-a)*sum(c*weighted[k].get(r,0.) for c,k in zip(weights,keys)) for r in segment_roles}
             gross_volumes={r:(b-a)*sum(c*gross_weighted[k].get(r,0.) for c,k in zip(weights,keys)) for r in segment_roles}
+            asset = assets[part["asset_index"]]
+            items = (_integrate_endpoint_components if m is None else integrate_components)(
+                [component_samples[k] for k in keys], b-a, asset, a, b)
+            body_method = {}
+            if asset.get("section", {}).get("aqueduct_body") is not None:
+                from .aqueduct_body_takeoff import integration_items, POLICY
+                volumes["concrete"] = gross_volumes["concrete"] = integration_items(asset, a, b, items)
+                body_method["concrete_integration_rule"] = POLICY
             row = row_values[part["asset_index"]]
             for r, volume in volumes.items():
                 row[r] = row.get(r,0.)+volume
@@ -1767,17 +1807,16 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                     "primitive_ids":[p["primitive_id"] for p in crossed]} if fixed else {}),
                 "station_start":a,"station_end":b,"length":b-a,
                 "start_section_id":section_lookup[keys[0]],"end_section_id":section_lookup[keys[-1]],
-                **({"mid_station":m,"mid_section_id":section_lookup[keys[1]]} if not fixed else {}),
-                **_with_fill(volumes),"integration_rule":"average_end_sections" if fixed else "actual_midpoint_Simpson", "gross_volumes":_with_fill(gross_volumes),
-                "quantity_items":(_integrate_endpoint_components if fixed else integrate_components)(
-                    [component_samples[k] for k in keys], b-a, assets[part["asset_index"]], a, b)})
+                **({"mid_station":m,"mid_section_id":section_lookup[keys[1]]} if m is not None else {}),
+                **_with_fill(volumes),"integration_rule":"average_end_sections" if m is None else "actual_midpoint_Simpson", "gross_volumes":_with_fill(gross_volumes),
+                **body_method, "quantity_items":items})
         if "topsoil_stripping" in totals:
             for volumes in (totals, gross_totals):
                 volumes["ordinary_excavation"] = volumes["excavation"] - volumes["topsoil_stripping"]
                 volumes["backfill_before_topsoil"] = volumes["backfill"] + volumes["topsoil_backfill_deduction"]
         rows=[{"asset_id":a["asset_id"],"name":a.get("name",a["asset_id"]),"kind":a.get("kind"),"section_type":a["section_type"],
                **{key:deepcopy(a[key]) for key in ("generated_aqueduct_foundation","parent_asset_id","parent_component_id",
-                   "parent_route_id","parent_station_start","parent_station_end","flow_section") if key in a},
+                   "parent_route_id","parent_station_start","parent_station_end","flow_section","substructure_pier_id","foundation_kind") if key in a},
                "station_start":a["station_start"],"station_end":a["station_end"],**_with_fill(v)} for a,v in zip(assets,row_values)]
         quantity_items=aggregate_components(segments, assets)
         for item in quantity_items:
@@ -1788,6 +1827,8 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
                 for key in ("parent_asset_id","parent_component_id","parent_route_id","parent_station_start","parent_station_end"):
                     item[key]=owner[key]
                 item["scope_category"]="foundation"
+                if owner.get("substructure_pier_id"):
+                    item.update(substructure_pier_id=owner["substructure_pier_id"],foundation_kind=owner["foundation_kind"])
         for row in rows:
             row["quantity_items"] = [x for x in quantity_items if x["asset_id"] == row["asset_id"]]
         checks=[]
@@ -1860,7 +1901,8 @@ def calculate_network_sections(tin, network, *, profile_step=20., relative_toler
         **({"curve_sampling":deepcopy(evaluator.curve_sampling)} if fixed else {}),
         "sampling_mode":sampling_mode,"profile_step":profile_step,"convergence_checked":not fixed,
         "fixed_spacing_complete":fixed,
-        "integration_method":FIXED_INTEGRATION_METHOD if fixed else "exact_tin_actual_midpoint_section_integration",
+        "integration_method":(SUBSTRUCTURE_PIT_INTEGRATION if fixed and any(a.get("substructure_pier_id") for a in assets)
+                              else FIXED_INTEGRATION_METHOD if fixed else "exact_tin_actual_midpoint_section_integration"),
         "sampling_policy":FIXED_SAMPLING_POLICY if fixed else "adaptive_failed_intervals" if adaptive else "uniform_nested",
         "relative_tolerance":relative_tolerance,"absolute_tolerance_m3":absolute_tolerance,
         "per_asset_relative_tolerance":asset_tolerance,"per_asset_absolute_tolerance_m3":asset_absolute,"lateral_refinement":bool(lateral_refinement) and not fixed,

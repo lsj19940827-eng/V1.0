@@ -1,11 +1,12 @@
 """Review and adopt pressure-pipe axes from a CAD sheet in drawing order."""
+from test_support.pipe_profile_form import PipeProfileSourcesDialog
 from copy import deepcopy
 
 import pytest
 from PySide6.QtWidgets import QDialog, QFileDialog
 
 from app_渠系计算前端.earthwork.pipe_profile_sources import (
-    DxfProfileMappingDialog, PipeProfileSourcesDialog,
+    DxfProfileMappingDialog,
 )
 from test_pipe_profile_sources_ui import dxf
 from test_section_workbench_ui import inputs, ui
@@ -37,9 +38,9 @@ def test_offset_panels_are_assigned_in_chainage_order_through_metric_import(ui, 
     original_assets = deepcopy(data["networks"][0]["assets"])
     # Entity order is right, left, middle; the right-hand axis was drawn in reverse.
     path = dxf(tmp_path / "分幅管线.dxf", [
-        ("轴线", [(122, 9, 0), (120, 8, 0)]),
-        ("轴线", [(40, 3, 0), (42, 4, 0)]),
-        ("轴线", [(70, 5.5, 0), (72, 6.5, 0)]),
+        ("轴线", [(122000, 9000, 0), (120000, 8000, 0)]),
+        ("轴线", [(40000, 3000, 0), (42000, 4000, 0)]),
+        ("轴线", [(70000, 5500, 0), (72000, 6500, 0)]),
     ], units=4)
     selected = ("N", "P2")
     review = []
@@ -57,9 +58,9 @@ def test_offset_panels_are_assigned_in_chainage_order_through_metric_import(ui, 
     try:
         sources.files.click()
         assert review == [
-            (40, ("N", "P1"), "m", 100.),
-            (70, ("N", "P2"), "m", 104.),
-            (120, ("N", "P3"), "m", 108.),
+            (40000, ("N", "P1"), "mm", 100.),
+            (70000, ("N", "P2"), "mm", 104.),
+            (120000, ("N", "P3"), "mm", 108.),
         ]
         assert sources.result() == QDialog.Accepted
         assets = {a["asset_id"]: a for a in sources.updated_inputs["networks"][0]["assets"]}

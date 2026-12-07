@@ -32,10 +32,13 @@ class SiphonCanvasViewerDialog(QDialog):
         tb.setSpacing(6)
 
         self.btn_view_profile = PushButton("纵断面")
+        self.btn_view_profile.setCheckable(True)
+        self.btn_view_profile.setChecked(True)
         self.btn_view_profile.clicked.connect(lambda: self._change_view_mode("profile"))
         tb.addWidget(self.btn_view_profile)
 
         self.btn_view_plan = PushButton("平面图")
+        self.btn_view_plan.setCheckable(True)
         self.btn_view_plan.clicked.connect(lambda: self._change_view_mode("plan"))
         tb.addWidget(self.btn_view_plan)
 
@@ -88,10 +91,16 @@ class SiphonCanvasViewerDialog(QDialog):
             self.canvas.set_view_mode(view_mode)
         else:
             self.canvas.auto_select_view()
+        self._sync_view_buttons()
         if fit_to_content:
             self.canvas.fit_to_content()
         self._resize_for_content()
         self._update_zoom_label()
+
+    def _sync_view_buttons(self):
+        current = self.canvas.get_view_mode()
+        self.btn_view_profile.setChecked(current == "profile")
+        self.btn_view_plan.setChecked(current == "plan")
 
     def show_and_focus(self):
         self.show()
@@ -100,6 +109,7 @@ class SiphonCanvasViewerDialog(QDialog):
 
     def _change_view_mode(self, mode: str):
         self.canvas.set_view_mode(mode)
+        self._sync_view_buttons()
         self.canvas.fit_to_content()
         self.view_mode_changed.emit(mode)
         self._resize_for_content()

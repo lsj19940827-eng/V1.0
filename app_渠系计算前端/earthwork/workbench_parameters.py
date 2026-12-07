@@ -16,9 +16,14 @@ from 土石方计算.services.topsoil_quantities import (
     DEFAULT_TOPSOIL_STRIPPING_THICKNESS_M, TOPSOIL_STRIPPING_THICKNESS_KEY, topsoil_stripping_applicable,
 )
 from 土石方计算.io.network_exporter import SECTION_NAMES
+from 土石方计算.io.concise_quantities import UNITS
+
+from app_渠系计算前端.styles import CollapsibleGroupBox, order_dialog_actions
+from .field_applicability import field_applies
+from .input_feedback import input_warning
 
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QFormLayout,QLabel,QLineEdit,
-    QComboBox,QPushButton,QDialogButtonBox,QTableWidget,QTableWidgetItem,QMessageBox,QTabWidget,QWidget,QCheckBox,QPlainTextEdit,QGroupBox,QToolButton,
+    QComboBox,QPushButton,QDialogButtonBox,QTableWidget,QTableWidgetItem,QTabWidget,QWidget,QCheckBox,QPlainTextEdit,QGroupBox,QToolButton,
     QScrollArea,QFrame,QHeaderView,QToolTip)
 from PySide6.QtCore import Qt
 
@@ -29,7 +34,7 @@ AQUEDUCT_SCOPE_LABELS=tuple(QUANTITY_SCOPE_CATEGORIES["aqueduct"].items())
 TUNNEL_SCOPE_LABELS=tuple(QUANTITY_SCOPE_CATEGORIES["tunnel"].items())
 LAYERED_EXCAVATION_FIELDS=("excavation_layer_mode","overburden_thickness",
     "overburden_slope_left","overburden_slope_right","bedrock_slope_left","bedrock_slope_right")
-LAYERED_EXCAVATION_SECTION_TYPES={"trapezoidal_channel","rectangular_channel","u_channel",
+LAYERED_EXCAVATION_SECTION_TYPES={"compound_trapezoidal_channel","trapezoidal_channel","rectangular_channel","u_channel",
     "rectangular_culvert","circular_culvert","arch_culvert","circular_siphon","circular_channel"}
 TOPSOIL_THICKNESS_PATH = "construction." + TOPSOIL_STRIPPING_THICKNESS_KEY
 
@@ -99,53 +104,24 @@ def _uniform_chamfer(value):
     return sizes[0] if all(item==sizes[0] for item in sizes) else None
 
 
-class CollapsibleParameterGroup(QWidget):
-    """Keep optional controls available without disabling or clearing their values."""
-    def __init__(self,title,parent=None,*,expanded=False):
-        super().__init__(parent)
-        layout=QVBoxLayout(self);layout.setContentsMargins(0,2,0,2);layout.setSpacing(4)
-        self.toggle=QToolButton();self.toggle.setText(title);self.toggle.setCheckable(True)
-        self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.toggle.setStyleSheet("QToolButton { border:0; padding:6px 0; font-weight:600; }")
-        layout.addWidget(self.toggle)
-        self.body=QWidget();self.form=QFormLayout(self.body)
-        self.form.setContentsMargins(12,4,8,8);self.form.setVerticalSpacing(10)
-        layout.addWidget(self.body);self.toggle.toggled.connect(self.setExpanded)
-        self.setExpanded(expanded)
+class CollapsibleParameterGroup(CollapsibleGroupBox):
+    def __init__(self, title, parent=None, *, expanded=False):
+        super().__init__(title, parent, collapsed=not expanded)
+        self.body = self.content_widget()
+        self.form = QFormLayout(self.body)
+        self.form.setContentsMargins(12, 4, 8, 8)
+        self.form.setVerticalSpacing(10)
 
-    def setExpanded(self,expanded):
-        self.toggle.setChecked(expanded)
-        self.toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
-        self.body.setVisible(expanded)
+    def setExpanded(self, expanded):
+        self.set_collapsed(not expanded)
 
     def isExpanded(self):
-        return self.toggle.isChecked()
+        return not self.is_collapsed()
 
 
-class StageDialog(QDialog):
-    def __init__(self,values,parent=None):
-        super().__init__(parent);self.setWindowTitle("分级边坡与马道");self.resize(490,330)
-        layout=QVBoxLayout(self);layout.addWidget(QLabel("从该结构的起坡点向外依次填写；最后一级延伸至原地面，其级高不限制接地。"))
-        self.table=QTableWidget(0,3);self.table.setHorizontalHeaderLabels(["级高 m","坡比 1:m","马道宽 m"]);layout.addWidget(self.table)
-        for value in values:self.add_row(value)
-        if not values:self.add_row()
-        row=QHBoxLayout();add=QPushButton("增加一级");add.clicked.connect(lambda:self.add_row());row.addWidget(add)
-        remove=QPushButton("删除选中级");remove.clicked.connect(lambda:self.table.removeRow(self.table.currentRow()) if self.table.currentRow()>=0 else None);row.addWidget(remove);layout.addLayout(row)
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
+from .slope_stages_dialog import SlopeStagesDialog
 
-    def add_row(self,value=None):
-        value=value or {};row=self.table.rowCount();self.table.insertRow(row)
-        for i,key in enumerate(("height","slope","berm_width")):self.table.setItem(row,i,QTableWidgetItem(str(value.get(key,""))))
 
-    def accept(self):
-        try:
-            self.values=[]
-            for row in range(self.table.rowCount()):
-                v=[float(self.table.item(row,c).text()) for c in range(3)]
-                if not all(math.isfinite(x) for x in v) or v[0]<=0 or min(v[1:])<0:raise ValueError("级高须大于零，坡比和马道宽须为非负数")
-                self.values.append(dict(zip(("height","slope","berm_width"),v)))
-        except (ValueError,AttributeError) as exc:QMessageBox.warning(self,"参数未完整",str(exc));return
-        super().accept()
 
 
 class QuantityRuleDialog(QDialog):
@@ -159,12 +135,12 @@ class QuantityRuleDialog(QDialog):
         from PySide6.QtWidgets import QScrollArea
         page=QWidget();form=QFormLayout(page);scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(page);layout.addWidget(scroll);self._rule_form=form
         self.rule.setdefault("id",self.rule.get("component_id") or "item_"+uuid.uuid4().hex[:12])
-        for key,name in (("name","项目名称"),("id","分项编号（英文）"),("material","材质"),("grade","材料等级")):
+        for key,name in (("name","项目名称"),("material","材质"),("grade","材料等级")):
             field=QLineEdit(str(self.rule.get(key) or ""));self.fields[key]=field;form.addRow(name,field)
         categories=AQUEDUCT_SCOPE_LABELS if kind=="aqueduct" else TUNNEL_SCOPE_LABELS if kind=="tunnel" else tuple(dict(AQUEDUCT_SCOPE_LABELS+TUNNEL_SCOPE_LABELS).items())
         self.scope_category=_scope_box(categories,self.rule.get("scope_category"));form.addRow("计量范围类别",self.scope_category)
         self.unit=QComboBox()
-        for name,value in (("体积 m³","m3"),("面积 m²","m2"),("长度 m","m"),("质量 kg","kg"),("个/件/处","count")):self.unit.addItem(name,value)
+        for name,value in (("体积 m³","m3"),("面积 m²","m2"),("长度 m","m"),("质量 kg","kg"),("数量 件","count")):self.unit.addItem(name,value)
         self.unit.setCurrentIndex(max(0,self.unit.findData(self.rule.get("unit","count"))));form.addRow("计量单位",self.unit)
         self.mode=QComboBox()
         for name,value in (("已知总量","quantity"),("单件计量值 × 件数","quantity_per_unit"),("按尺寸或件数计量","dimensions")):self.mode.addItem(name,value)
@@ -177,7 +153,9 @@ class QuantityRuleDialog(QDialog):
         hint=QLabel("尺寸量：m³填长×宽×高，或截面积×长；m²填长×宽；m填长；kg填单件质量。指定桩号与起止桩号任选一种；留空作用于本区段。")
         hint.setWordWrap(True);form.addRow(hint)
         self.mode.currentIndexChanged.connect(self.refresh_measure_fields);self.unit.currentIndexChanged.connect(self.refresh_measure_fields);self.refresh_measure_fields()
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        order_dialog_actions(buttons, "应用修改")
+        buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
 
     def refresh_measure_fields(self):
         mode=self.mode.currentData();unit=self.unit.currentData()
@@ -188,12 +166,13 @@ class QuantityRuleDialog(QDialog):
     def accept(self):
         try:
             rule=copy.deepcopy(self.rule)
-            for key in ("name","id","material","grade"):
+            for key in ("name","material","grade"):
                 value=self.fields[key].text().strip()
                 if value:rule[key]=value
                 else:rule.pop(key,None)
             if not rule.get("name") or not rule.get("material"):raise ValueError("请填写项目名称和材质")
-            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",rule.get("id","")):raise ValueError("编号须为字母开头的英文、数字或下划线，最长80字符")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",rule.get("id","")):
+                rule["id"] = "item_" + uuid.uuid4().hex[:12]
             if "component_id" in rule:rule["component_id"]=rule["id"]
             category=self.scope_category.currentData()
             if category:rule["scope_category"]=category
@@ -225,7 +204,7 @@ class QuantityRuleDialog(QDialog):
                     if key in numeric:rule[key]=numeric[key]
             if mode!="quantity":rule["count"]=numeric.get("count",1.)
             rule["unit"]=unit;self.rule=rule
-        except (ValueError,TypeError) as exc:QMessageBox.warning(self,"分项规则需要核对",str(exc));return
+        except (ValueError,TypeError) as exc:input_warning(self,"分项规则需要核对",str(exc));return
         super().accept()
 
 
@@ -315,7 +294,7 @@ class AssetParameterDialog(QDialog):
                 selected="manual"
             self.tunnel_lining_choice.setCurrentIndex(max(0,self.tunnel_lining_choice.findData(selected)))
             structure.addRow("水面线二衬方案",self.tunnel_lining_choice)
-            self.number(structure,"section.base_thickness","底板厚度 t₀",nonnegative=True)
+            self.number(structure,"section.base_thickness","底板厚度 t0",nonnegative=True)
             self.number(structure,"section.lining_thickness","边墙／顶拱二衬法向厚度 t",nonnegative=True)
             for key,label in (("wall_thickness_left","来源左墙厚度"),("wall_thickness_right","来源右墙厚度"),("roof_thickness","来源顶拱厚度")):
                 if asset.get("section",{}).get(key) is not None:self.number(structure,"section."+key,label,nonnegative=True)
@@ -362,7 +341,11 @@ class AssetParameterDialog(QDialog):
             # transferring a bare QLayoutItem can double-delete it at Qt shutdown.
             pipe_controls=QWidget();row=QHBoxLayout(pipe_controls);row.setContentsMargins(0,0,0,0)
             add=QPushButton("增加管道");add.clicked.connect(self.add_pipe_row);row.addWidget(add)
-            remove=QPushButton("删除最后一根");remove.clicked.connect(lambda:self.pipe_table.removeRow(self.pipe_table.rowCount()-1) if self.pipe_table.rowCount()>1 else None);row.addWidget(remove);row.addStretch();structure.addRow(pipe_controls)
+            row.addStretch()
+            remove = QPushButton("删除选中管")
+            remove.clicked.connect(lambda: self._remove_component_row(self.pipe_table, self.pipe_table.currentRow(), self.add_pipe_row) if self.pipe_table.rowCount() > 1 else None)
+            row.addWidget(remove)
+            structure.addRow(pipe_controls)
             self.number(structure,"section.pipe_spacing","相邻管净距")
             gap=asset.get("section",{}).get("pipe_spacing")
             if isinstance(gap,list):self.fields["section.pipe_spacing"].setText(", ".join(str(value) for value in gap))
@@ -586,9 +569,9 @@ class AssetParameterDialog(QDialog):
             self.scope.setCurrentIndex(2 if template else 0);scope.addWidget(QLabel("应用范围"));scope.addWidget(self.scope);self.application_options.form.addRow(scope)
             override=QHBoxLayout();self.start=QLineEdit(str(asset.get("station_start","")));self.end=QLineEdit(str(asset.get("station_end","")))
             override.addWidget(QLabel("本区段覆盖起止桩号 m"));override.addWidget(self.start);override.addWidget(self.end);self.application_options.form.addRow(override)
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("应用修改")
-        buttons.button(QDialogButtonBox.Cancel).setText("放弃修改")
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        order_dialog_actions(buttons, "确定（暂存）" if not show_scope or context_title else "应用修改")
+        buttons.button(QDialogButtonBox.Cancel).setText("取消")
         buttons.button(QDialogButtonBox.Ok).setObjectName("saveParameters")
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)
         self._organize_parameter_pages(structure,construction)
@@ -609,18 +592,49 @@ class AssetParameterDialog(QDialog):
             self.select_page("pipe_support")
             self.tabs.tabBar().moveTab(self.tabs.currentIndex(),0)
         self.select_page(initial_page)
+        if not self.pipe and not self.aqueduct:
+            self._link_symmetric_fields()
+        self._refresh_finish_fields()
+        finish_mode = self.combos.get("construction.target_mode")
+        if finish_mode is not None:
+            finish_mode.currentIndexChanged.connect(self._refresh_finish_fields)
         if hasattr(self,"layer_mode"):
             self.layer_mode.currentIndexChanged.connect(self.refresh_layered_excavation)
             installation=self.combos.get("construction.installation_mode")
             if installation is not None:installation.currentIndexChanged.connect(self.refresh_layered_excavation)
             self.refresh_layered_excavation()
 
+        for path, field in self.fields.items():
+            if not self._field_applies(path):
+                self._field_visible(field, False)
         if not defer_preview:
             from .parameter_section_view import supports_parameter_section
             if supports_parameter_section(self.asset):
                 from .parameter_preview_binding import attach_parameter_preview
                 scheme = preview_scheme or (self.asset.get("section_scheme_binding") or {}).get("scheme_snapshot") or {}
                 self.parameter_preview = attach_parameter_preview(self, self.tabs, self.asset, scheme)
+        self._initial_form = self._form_snapshot()
+
+    def _form_snapshot(self):
+        widgets = {**self.fields, **self.text_fields, **self.combos}
+        values = {key: (widget.currentData() if isinstance(widget, QComboBox) else widget.isChecked() if isinstance(widget, QCheckBox) else widget.text()) for key, widget in widgets.items()}
+        tables = []
+        for table in self.findChildren(QTableWidget):
+            cells = []
+            for row in range(table.rowCount()):
+                for column in range(table.columnCount()):
+                    widget = table.cellWidget(row, column)
+                    item = table.item(row, column)
+                    cells.append(widget.currentData() if isinstance(widget, QComboBox) else widget.isChecked() if isinstance(widget, QCheckBox) else item.text() if item else None)
+            tables.append((table.rowCount(), cells))
+        return values, tables, copy.deepcopy(self.stages), {k: v.isChecked() for k, v in getattr(self, "not_applicable_scope", {}).items()}
+
+    def reject(self):
+        if self.isVisible() and self._form_snapshot() != self._initial_form:
+            from app_渠系计算前端.styles import file_action_prompt
+            if not file_action_prompt(self, "施工参数有未应用修改", "关闭后将放弃本次编辑。", "放弃修改", "留在此页").exec():
+                return
+        super().reject()
 
     def form_page(self,name):
         page=QWidget();page.setObjectName("parameterPage")
@@ -750,8 +764,42 @@ class AssetParameterDialog(QDialog):
         if value is not None and box.findData(value)<0:box.addItem("保留原管材："+str(value),value)
         box.setCurrentIndex(max(0,box.findData(value)));return box
 
-    def add_pipe_row(self):
-        row=self.pipe_table.rowCount();self.pipe_table.insertRow(row)
+    def _remove_component_row(self, table, row, create_row):
+        if row < 0:
+            return
+        items, choices = {}, {}
+        for column in range(table.columnCount()):
+            item = table.item(row, column)
+            if item is not None:
+                items[column] = item.clone()
+            field = table.cellWidget(row, column)
+            if isinstance(field, QComboBox):
+                choices[column] = (field.currentData(), field.currentText())
+            elif isinstance(field, QCheckBox):
+                choices[column] = field.isChecked()
+        table.removeRow(row)
+        def restore():
+            idx = min(row, table.rowCount())
+            create_row(row=idx)
+            for column, item in items.items():
+                table.setItem(idx, column, item)
+            for column, value in choices.items():
+                field = table.cellWidget(idx, column)
+                if isinstance(field, QComboBox):
+                    data, text = value
+                    selected = field.findData(data)
+                    if selected < 0:
+                        field.addItem(text, data)
+                        selected = field.count() - 1
+                    field.setCurrentIndex(selected)
+                else:
+                    field.setChecked(value)
+        from .undo_feedback import offer_undo
+        offer_undo(self, "已删除 " + (items[0].text() if 0 in items and items[0].text() else f"第 {row + 1} 行"), restore)
+
+    def add_pipe_row(self, *, row=None):
+        row = self.pipe_table.rowCount() if row is None else row
+        self.pipe_table.insertRow(row)
         for column in (0,1,2,6):self.pipe_table.setItem(row,column,QTableWidgetItem(""))
         self.pipe_table.setCellWidget(row,3,self.pipe_material_box(self.combos["section.material"].currentData()))
         self.pipe_table.setItem(row,4,QTableWidgetItem("0"))
@@ -932,7 +980,7 @@ class AssetParameterDialog(QDialog):
         self.choice(form,"construction.excavation_layer_mode","开挖分层方式",
             [("原单层/分级边坡","none"),("简化分层：原地面竖直下移厚度","surface_thickness")],default="none")
         self.layer_mode=self.combos["construction.excavation_layer_mode"]
-        self.layer_hint=QLabel("基覆界面按各位置原地面高程减去覆盖层竖直厚度生成，属于简化假定。与管顶覆土厚度无关；两层坡比均须由用户提供。已有开挖分级/马道须先清空，才能启用简化分层。")
+        self.layer_hint=QLabel("基覆界面按各位置原地面高程减去覆盖层竖直厚度生成，属于简化假定。与管顶覆土厚度无关；两层坡比均须由用户提供。切回分级边坡时恢复原马道。")
         self.layer_hint.setWordWrap(True);form.addRow(self.layer_hint)
         self.number(form,"construction.overburden_thickness","覆盖层竖直厚度",nonnegative=True)
         for layer,name in (("overburden","覆盖层"),("bedrock","基岩")):
@@ -944,34 +992,102 @@ class AssetParameterDialog(QDialog):
                 self.fields["construction."+layer+"_slope_right"].setText(self.fields["construction."+layer+"_slope_left"].text())
         self.layer_link.clicked.connect(copy_left_slopes);form.addRow(self.layer_link)
 
+    def _link_symmetric_fields(self):
+        self._symmetry_groups = []
+        for title in ("开挖与工作面", "回填与完成面", "结构厚度"):
+            group = self.parameter_groups.get(title)
+            if group is None:
+                continue
+            form = group.layout()
+            pairs = []
+            for path, left in self.fields.items():
+                if path.endswith("_left") and form.getWidgetPosition(left)[0] >= 0:
+                    right_path = path[:-4] + "right"
+                    right = self.fields.get(right_path)
+                    if right is not None and form.getWidgetPosition(right)[0] >= 0:
+                        pairs.append((path, left, right_path, right))
+            if not pairs:
+                continue
+            sync = QCheckBox("左右对称")
+            sync.setChecked(all(left.text() == right.text() for _, left, _, right in pairs))
+            form.insertRow(0, sync)
+            for _, left, _, right in pairs:
+                left.textEdited.connect(lambda text, peer=right, enabled=sync: peer.setText(text) if enabled.isChecked() else None)
+                right.textEdited.connect(lambda text, peer=left, enabled=sync: peer.setText(text) if enabled.isChecked() else None)
+            def apply_sync(checked, linked=pairs, group_title=title, *, copy_values=True):
+                for _, left, right_path, right in linked:
+                    if checked and copy_values:
+                        right.setText(left.text())
+                    self._field_visible(right, (not checked) and self._field_applies(right_path))
+                if group_title == "开挖与工作面" and hasattr(self, "layer_link"):
+                    active = self.layer_mode.currentData() == "surface_thickness" and self.layer_link.isEnabled()
+                    self._field_visible(self.layer_link, active and not checked)
+            sync.toggled.connect(lambda checked, fn=apply_sync: fn(checked, copy_values=True))
+            self._symmetry_groups.append((sync, apply_sync))
+            apply_sync(sync.isChecked(), copy_values=False)
+
+    def _refresh_symmetry(self):
+        for sync, apply_sync in getattr(self, "_symmetry_groups", ()):
+            apply_sync(sync.isChecked(), copy_values=False)
+
+    @staticmethod
+    def _field_visible(field, visible):
+        if field is None:
+            return
+        layout = field.parentWidget().layout()
+        if isinstance(layout, QFormLayout) and layout.getWidgetPosition(field)[0] >= 0:
+            layout.setRowVisible(field, visible)
+        else:
+            field.setVisible(visible)
+            for label in field.parentWidget().findChildren(QLabel):
+                if label.buddy() is field:
+                    label.setVisible(visible)
+
+    def _field_applies(self, path):
+        construction = self.asset.get("construction") or {}
+        def choice(key):
+            combo = self.combos.get("construction." + key)
+            return combo.currentData() if combo is not None else construction.get(key)
+        return field_applies(path, self.asset.get("section_type"), choice("target_mode"), choice("excavation_layer_mode"))
+
+    def _refresh_finish_fields(self):
+        mode = self.combos.get("construction.target_mode")
+        if mode is None:
+            return
+        visible = mode.currentData() != "restore_terrain"
+        for side in ("left", "right"):
+            for stem in ("bank_top_width_", "bank_slope_"):
+                self._field_visible(self.fields.get("construction." + stem + side), visible)
+            self._field_visible(self.stage_buttons.get("bank_stages_" + side), visible)
+        self._refresh_symmetry()
+
     def refresh_layered_excavation(self):
         asset=copy.deepcopy(self.asset)
         installation=self.combos.get("construction.installation_mode")
         if installation is not None:asset.setdefault("construction",{})["installation_mode"]=installation.currentData()
         applicable=layered_excavation_applicable(asset)
         active=self.layer_mode.currentData()=="surface_thickness"
-        stages=any(self.stages.get("excavation_stages_"+side) for side in ("left","right"))
-        if self.sender() is self.layer_mode and active and stages:
-            QMessageBox.warning(self,"分层开挖需要核对","请先在左右开挖分级/马道中清空已有分级，再启用简化分层；原分级数据已保留。")
-            self.layer_mode.blockSignals(True);self.layer_mode.setCurrentIndex(self.layer_mode.findData("none"));self.layer_mode.blockSignals(False)
-            active=False
         self.layer_mode.setEnabled(applicable or active)
         self.layer_mode.setToolTip("仅适用于普通线性明挖；明管、架空管、隧洞、基坑及专用结构不适用。")
-        for key in LAYERED_EXCAVATION_FIELDS[1:]:self.fields["construction."+key].setEnabled(active and applicable)
-        self.layer_link.setEnabled(active and applicable)
+        for field in (*(self.fields["construction." + key] for key in LAYERED_EXCAVATION_FIELDS[1:]), self.layer_link, self.layer_hint):
+            field.setEnabled(active and applicable)
+            self._field_visible(field, active and applicable)
         for side in ("left","right"):
             field=self.fields.get("construction.excavation_slope_"+side)
-            if field is not None:field.setEnabled(not active)
+            if field is not None:
+                field.setEnabled(not active)
+                self._field_visible(field, not active)
             button=self.stage_buttons.get("excavation_stages_"+side)
-            if button is not None:button.setEnabled(not active or stages)
+            if button is not None:
+                button.setEnabled(not active)
+                self._field_visible(button, not active)
         self.layer_hint.setToolTip("当前敷设方式不进行地表明挖，不能启用简化分层。" if not applicable else "")
+        self._refresh_symmetry()
 
     def validate_layered_excavation(self):
         construction=self.asset.get("construction",{})
         if construction.get("excavation_layer_mode")!="surface_thickness":return
         if not layered_excavation_applicable(self.asset):raise ValueError("简化分层仅适用于普通线性明挖；当前结构或敷设方式不适用")
-        if any(self.stages.get("excavation_stages_"+side,construction.get("excavation_stages_"+side)) for side in ("left","right")):
-            raise ValueError("请先清空左右开挖分级/马道，再启用简化分层；原分级数据已保留")
         for key in LAYERED_EXCAVATION_FIELDS[1:]:
             value=construction.get(key)
             if value is None:raise ValueError("简化分层须填写覆盖层竖直厚度及覆盖层、基岩左右开挖坡比")
@@ -991,11 +1107,13 @@ class AssetParameterDialog(QDialog):
         for component in self._discrete_original:self.add_discrete_row(component)
         form.addRow(self.discrete_table)
         row=QHBoxLayout();add=QPushButton("增加构件");add.clicked.connect(lambda:self.add_discrete_row());row.addWidget(add)
-        remove=QPushButton("删除选中构件");remove.clicked.connect(lambda:self.discrete_table.removeRow(self.discrete_table.currentRow()) if self.discrete_table.currentRow()>=0 else None);row.addWidget(remove);form.addRow(row)
+        remove=QPushButton("删除选中构件");remove.clicked.connect(lambda:self._remove_component_row(self.discrete_table, self.discrete_table.currentRow(), self.add_discrete_row));row.addWidget(remove);form.addRow(row)
         identifiers=QCheckBox("显示构件追踪编号");identifiers.toggled.connect(lambda visible:self.discrete_table.setColumnHidden(10,not visible));form.addRow(identifiers)
 
-    def add_discrete_row(self,component=None):
-        component=copy.deepcopy(component or {});row=self.discrete_table.rowCount();self.discrete_table.insertRow(row)
+    def add_discrete_row(self,component=None, *, row=None):
+        component = copy.deepcopy(component or {})
+        row = self.discrete_table.rowCount() if row is None else row
+        self.discrete_table.insertRow(row)
         component.setdefault("component_id","component_"+uuid.uuid4().hex[:12])
         for column,key in enumerate(("name","material","grade","station_start","station_end","offset","width","bottom_elevation","top_elevation")):
             value=component.get(key)
@@ -1003,7 +1121,10 @@ class AssetParameterDialog(QDialog):
             if column==0:item.setData(Qt.UserRole,component)
             self.discrete_table.setItem(row,column,item)
         check=QCheckBox();check.setChecked(bool(component.get("excavate",False)));self.discrete_table.setCellWidget(row,9,check)
-        self.discrete_table.setItem(row,10,QTableWidgetItem(str(component["component_id"])))
+        identifier = QTableWidgetItem(str(component["component_id"]))
+        identifier.setFlags(identifier.flags() & ~Qt.ItemIsEditable)
+        identifier.setToolTip("系统自动生成编号")
+        self.discrete_table.setItem(row, 10, identifier)
         self.discrete_table.setCellWidget(row,11,_scope_box(AQUEDUCT_SCOPE_LABELS,component.get("scope_category")))
 
     def add_quantity_scope(self):
@@ -1032,12 +1153,17 @@ class AssetParameterDialog(QDialog):
         self.quantity_rules_editor.setPlainText(json.dumps(self.asset.get("section",{}).get("quantity_rules",[]),ensure_ascii=False,indent=2))
         self.quantity_rules_editor.setPlaceholderText('[{"id":"joint_01","name":"止水带","unit":"m","quantity_per_unit":8,"count":4}]')
         self.quantity_rules_editor.setMinimumHeight(200);self.quantity_rules_editor.setVisible(False)
-        advanced=QCheckBox("显示高级规则文本（JSON）");advanced.toggled.connect(self.quantity_rules_editor.setVisible);form.addRow(advanced);form.addRow(self.quantity_rules_editor)
+        self.quantity_rules_editor.setParent(self)
+        self.quantity_rules_editor.hide()
+        self.quantity_rules_table.setColumnHidden(5, True)
         self.quantity_rules_editor.textChanged.connect(self.refresh_quantity_rule_table);self.refresh_quantity_rule_table()
 
     def quantity_rules(self):
-        rules=json.loads(self.quantity_rules_editor.toPlainText().strip() or "[]")
-        if not isinstance(rules,list) or any(not isinstance(rule,dict) for rule in rules):raise ValueError("分项规则须为对象列表")
+        try:
+            rules = json.loads(self.quantity_rules_editor.toPlainText().strip() or "[]")
+        except json.JSONDecodeError as exc:
+            raise ValueError("其他分项规则格式有误，请重新编辑该条规则。") from exc
+        if not isinstance(rules,list) or any(not isinstance(rule,dict) for rule in rules):raise ValueError("其他分项规则格式无效，请重新编辑规则列表。")
         return rules
 
     def refresh_quantity_rule_table(self):
@@ -1046,13 +1172,17 @@ class AssetParameterDialog(QDialog):
         self.quantity_rules_table.setRowCount(len(rules))
         for row,rule in enumerate(rules):
             mode="总量 "+str(rule["quantity"]) if "quantity" in rule else "每件 "+str(rule["quantity_per_unit"]) if "quantity_per_unit" in rule else "构件尺寸"
-            values=(rule.get("name",""),rule.get("material",""),rule.get("unit",""),rule.get("count",1),mode,rule.get("id",""))
+            unit = rule.get("unit", "")
+            count = rule.get("count", 1)
+            if isinstance(count, float) and count.is_integer():
+                count = int(count)
+            values=(rule.get("name",""),rule.get("material",""),UNITS.get(unit, unit),count,mode,rule.get("id",""))
             for column,value in enumerate(values):
                 item=QTableWidgetItem(str(value));item.setFlags(item.flags()&~Qt.ItemIsEditable);self.quantity_rules_table.setItem(row,column,item)
 
     def edit_quantity_rule(self,row=None):
         try:rules=self.quantity_rules()
-        except (ValueError,TypeError) as exc:QMessageBox.warning(self,"分项规则需要核对",str(exc));return
+        except (ValueError,TypeError) as exc:input_warning(self,"分项规则需要核对",str(exc));return
         existing=isinstance(row,int) and 0<=row<len(rules)
         dialog=QuantityRuleDialog(rules[row] if existing else None,self,kind="aqueduct" if self.aqueduct else "tunnel")
         if dialog.exec()==QDialog.Accepted:
@@ -1063,9 +1193,16 @@ class AssetParameterDialog(QDialog):
     def remove_quantity_rule(self):
         row=self.quantity_rules_table.currentRow()
         try:rules=self.quantity_rules()
-        except (ValueError,TypeError) as exc:QMessageBox.warning(self,"分项规则需要核对",str(exc));return
+        except (ValueError,TypeError) as exc:input_warning(self,"分项规则需要核对",str(exc));return
         if 0<=row<len(rules):
-            del rules[row];self.quantity_rules_editor.setPlainText(json.dumps(rules,ensure_ascii=False,indent=2))
+            removed = rules.pop(row)
+            self.quantity_rules_editor.setPlainText(json.dumps(rules, ensure_ascii=False, indent=2))
+            def restore():
+                current = self.quantity_rules()
+                current.insert(min(row, len(current)), removed)
+                self.quantity_rules_editor.setPlainText(json.dumps(current, ensure_ascii=False, indent=2))
+            from .undo_feedback import offer_undo
+            offer_undo(self, "已删除分项 " + str(removed.get("name") or row + 1), restore)
 
     def save_additional_components(self):
         if hasattr(self,"discrete_table"):
@@ -1083,7 +1220,8 @@ class AssetParameterDialog(QDialog):
                         if not math.isfinite(value):raise ValueError("附属构件参数须为有限数字")
                         component[key]=value
                 identifier=self.discrete_table.item(row,10).text().strip()
-                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",identifier) or identifier in identifiers:raise ValueError("附属构件ID须为字母开头的英文、数字或下划线，最长80字符且不得重复")
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", identifier) or identifier in identifiers:
+                    identifier = "component_" + uuid.uuid4().hex[:16]
                 identifiers.add(identifier);component["component_id"]=identifier
                 if not component.get("name") or not component.get("material"):raise ValueError("每项附属构件须填写名称和材质")
                 if component["station_end"]<=component["station_start"] or component["width"]<=0 or component["top_elevation"]<=component["bottom_elevation"]:
@@ -1095,15 +1233,13 @@ class AssetParameterDialog(QDialog):
                 components.append(component)
             self.asset.setdefault("section",{})["discrete_components"]=components
         if hasattr(self,"quantity_rules_editor"):
-            try:rules=json.loads(self.quantity_rules_editor.toPlainText().strip() or "[]")
-            except json.JSONDecodeError as exc:raise ValueError("其他分项规则JSON格式错误："+str(exc)) from exc
-            if not isinstance(rules,list) or any(not isinstance(rule,dict) for rule in rules):raise ValueError("其他分项规则须为JSON对象列表")
+            rules = self.quantity_rules()
             identifiers={component["component_id"] for component in self.asset.get("section",{}).get("discrete_components",[])}
             for rule in rules:
                 identifier=rule.get("id")
-                if not isinstance(identifier,str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",identifier) or identifier in identifiers:raise ValueError("分项规则id须为字母开头的英文、数字或下划线，最长80字符且不得与其他规则或实体构件重复")
+                if not isinstance(identifier,str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",identifier) or identifier in identifiers:raise ValueError("分项规则内部编号重复或无效，请重新添加该条规则。")
                 identifiers.add(identifier)
-                if rule.get("unit") not in {"m3","m2","m","kg","count"}:raise ValueError("分项规则unit须为m3、m2、m、kg或count")
+                if rule.get("unit") not in {"m3","m2","m","kg","count"}:raise ValueError("请选择有效的计量单位（m³、m²、m、kg 或 件）。")
                 for key,value in rule.items():
                     if isinstance(value,(float,int)) and not isinstance(value,bool) and not math.isfinite(value):raise ValueError("分项规则须使用有限数字")
             self.asset.setdefault("section",{})["quantity_rules"]=rules
@@ -1150,11 +1286,20 @@ class AssetParameterDialog(QDialog):
         field.setCurrentIndex(max(0,field.findData(value)));self.combos[path]=field;form.addRow(label,field)
 
     def stage_button(self,form,key,label):
-        self.stages[key]=copy.deepcopy(self.asset.get("construction",{}).get(key,[]))
+        construction = self.asset.get("construction", {})
+        self.stages[key] = copy.deepcopy(construction.get(key, construction.get("saved_excavation_stages", {}).get(key, [])))
         button=QPushButton(label+f"（{len(self.stages[key])}级）")
         def edit():
-            dialog=StageDialog(self.stages[key],self)
-            if dialog.exec()==QDialog.Accepted:self.stages[key]=dialog.values;button.setText(label+f"（{len(dialog.values)}级）")
+            stem = key.rpartition("_")[0]
+            peers = {name: stem + "_" + side for name, side in (("左侧", "left"), ("右侧", "right")) if stem + "_" + side in self.stages}
+            if key not in peers.values():
+                peers = {label: key}
+            dialog = SlopeStagesDialog({name: self.stages[path] for name, path in peers.items()}, self, allow_empty=True)
+            if dialog.exec() == QDialog.Accepted:
+                for name, path in peers.items():
+                    self.stages[path] = [{"height": s["height"], "slope": s["ratio"], "berm_width": s["berm_width"]} for s in dialog.stages[name]]
+                    b = self.stage_buttons[path]
+                    b.setText(b.text().split("（")[0] + f"（{len(self.stages[path])}级）")
         button.clicked.connect(edit);self.stage_buttons[key]=button;form.addRow(button)
 
     def edited_asset(self):
@@ -1166,6 +1311,8 @@ class AssetParameterDialog(QDialog):
             if hasattr(self,"encasement_sides"):
                 side_values={f"construction.{self.enclosure_key}.{k}":v for k,v in self.encasement_sides.values().items()}
             for path,field in self.fields.items():
+                if not self._field_applies(path):
+                    continue
                 if path == TOPSOIL_THICKNESS_PATH and self.combos["construction.installation_mode"].currentData() != "buried":
                     continue
                 if path in side_values:value=side_values[path]
@@ -1250,9 +1397,21 @@ class AssetParameterDialog(QDialog):
             if self.pit and self.asset.get("placement",{}).get("angle_degrees") is not None:
                 angle=math.radians(self.asset["placement"]["angle_degrees"])
                 self.asset["placement"]["direction"]=[math.cos(angle),math.sin(angle)]
-            for key,values in self.stages.items():
-                if values:self.asset.setdefault("construction",{})[key]=values
-                else:self.asset.setdefault("construction",{}).pop(key,None)
+            construction = self.asset.setdefault("construction", {})
+            saved = {}
+            for key, values in self.stages.items():
+                if key.startswith("excavation_stages_") and construction.get("excavation_layer_mode") == "surface_thickness":
+                    if values:
+                        saved[key] = copy.deepcopy(values)
+                    construction.pop(key, None)
+                elif values:
+                    construction[key] = copy.deepcopy(values)
+                else:
+                    construction.pop(key, None)
+            if saved:
+                construction["saved_excavation_stages"] = saved
+            elif self.stages:
+                construction.pop("saved_excavation_stages", None)
             self.validate_layered_excavation()
             if self.pipe:
                 pipes=[];original=self._pipe_original
@@ -1344,13 +1503,18 @@ class AssetParameterDialog(QDialog):
                         seat["side_boundary_mode"]=self.combos[f"construction.{self.seat_key}.side_boundary_mode"].currentData()
             self.save_additional_components()
             normalize_asset_construction(self.asset)
-            self.asset["workbench_geometry"]=True;self.asset["parameter_source"]="user_confirmed"
+            self.asset["workbench_geometry"] = True
             edit_range=self.edit_scope and not self.pit
             self.scope_value=self.scope.currentData() if edit_range else "asset"
             self.override_range=(float(self.start.text()),float(self.end.text())) if edit_range else None
             if self.override_range and not all(math.isfinite(x) for x in self.override_range):raise ValueError("起止桩号须为有限数字")
             if self.override_range and self.override_range[0]>=self.override_range[1]:raise ValueError("起桩须小于止桩")
             self.changed_fields=_parameter_changes(self.original_asset,self.asset)
+            for path, change in self.changed_fields.items():
+                if change["after"] is None:
+                    self.asset.get("parameter_sources", {}).pop(path, None)
+                else:
+                    self.asset.setdefault("parameter_sources", {})[path] = "用户覆盖：施工参数"
             self.changed_paths=tuple(self.changed_fields)
             return self.asset
         finally:
@@ -1360,6 +1524,8 @@ class AssetParameterDialog(QDialog):
         try:
             self.asset = self.edited_asset()
         except (ValueError,TypeError) as exc:
-            QMessageBox.warning(self,"参数需要核对",str(exc))
+            message = str(exc)
+            edit = next((field for field in self.fields.values() if field.accessibleName() and field.accessibleName() in message), None)
+            input_warning(self, "参数需要核对", message, edit)
             return
         super().accept()

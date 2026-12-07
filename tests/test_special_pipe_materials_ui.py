@@ -11,7 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLineEdit
 from PySide6.QtGui import QFont
 
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
+from tests.workspace_history_host import undo_project, workspace_with_history
 from 土石方计算.services.section_scheme_catalog import load_section_schemes
 from 土石方计算.services.section_scheme_bindings import apply_section_scheme
 from 土石方计算.services.special_pipe_materials import list_special_material_groups, apply_length_materials
@@ -33,11 +34,11 @@ def app():
 
 @pytest.fixture
 def dialog(app):
-    board = EngineeringDrawingsDialog(inputs=source())
+    board = workspace_with_history(inputs=source())
     board.show()
     app.processEvents()
     yield board
-    board.reject()
+    board.close()
     board.runner.wait(3000)
     board.deleteLater()
     app.processEvents()
@@ -78,8 +79,8 @@ def test_length_apply_isolated_from_soil_and_undo_restores(dialog):
     assert emitted and dialog.has_changes
     assert not dialog.has_pending_draft()
     assert "土方依据保留" in dialog.notice.text()
-    dialog._undo()
-    assert dialog.updated_inputs == before
+    undo_project(dialog)
+    assert serialize_inputs(dialog.updated_inputs) == serialize_inputs(before)
 
 
 def test_mode_draft_does_not_apply_and_rows_survive_switching(dialog):
@@ -115,7 +116,7 @@ def test_unfinished_length_draft_saved_reopened_without_adoption(dialog,app):
     _add_road(widget," 1e ")
     state=json.loads(json.dumps(dialog.export_workspace_state(),ensure_ascii=False))
     original=deepcopy(dialog.updated_inputs)
-    restored=EngineeringDrawingsDialog(inputs=original)
+    restored=workspace_with_history(inputs=original)
     try:
         assert restored.restore_workspace_state(state)
         assert restored.materials_widget.table.cellWidget(0,1).text()==" 1e "
@@ -123,7 +124,7 @@ def test_unfinished_length_draft_saved_reopened_without_adoption(dialog,app):
         assert restored.updated_inputs == original
         assert not restored.materials_widget.apply_button.isEnabled()
     finally:
-        restored.reject();restored.runner.wait(3000);restored.deleteLater();app.processEvents()
+        restored.close();restored.runner.wait(3000);restored.deleteLater();app.processEvents()
 
 
 def test_existing_station_configuration_kept_and_imported_as_length_draft(app):
@@ -134,7 +135,7 @@ def test_existing_station_configuration_kept_and_imported_as_length_draft(app):
             "construction.encasement.side_thickness":.3,
             "construction.encasement.bottom_thickness":.3,
             "construction.encasement.top_thickness":.3})
-    board=EngineeringDrawingsDialog(inputs=initial)
+    board=workspace_with_history(inputs=initial)
     board.show();app.processEvents()
     try:
         widget=board.materials_widget
@@ -146,7 +147,7 @@ def test_existing_station_configuration_kept_and_imported_as_length_draft(app):
         assert float(widget.table.cellWidget(0,1).text())==pytest.approx(10.)
         assert widget.apply_button.isEnabled(),widget.status_label.text()
         widget.apply()
-        assert board.updated_inputs["networks"]==soil
+        assert serialize_inputs({"networks":board.updated_inputs["networks"]})==serialize_inputs({"networks":soil})
         groups=list_special_material_groups(board.updated_inputs)
         assert all(group["mode"]=="length" for group in groups)
         assert "已有桩号特殊构造" in board.materials_widget.basis_label.text()
@@ -159,9 +160,9 @@ def test_existing_station_configuration_kept_and_imported_as_length_draft(app):
         widget=board.materials_widget
         widget.select_mode("length")
         assert widget.table.rowCount()==0, "已明确清空的长度配置不应从土方桩号自动重新填回"
-        assert board.updated_inputs["networks"]==soil
+        assert serialize_inputs({"networks":board.updated_inputs["networks"]})==serialize_inputs({"networks":soil})
     finally:
-        board.reject();board.runner.wait(3000);board.deleteLater();app.processEvents()
+        board.close();board.runner.wait(3000);board.deleteLater();app.processEvents()
 
 
 def test_paddy_requires_real_replacement_geometry_and_does_not_override_pipe(dialog,app):
@@ -215,7 +216,7 @@ def test_switching_spec_groups_keeps_other_draft_and_blocks_finish(app):
     second["section"].update(inner_diameter=1.5,outer_diameter=1.7)
     second["design_profile"]["elements"][0].update(station_start=25.,station_end=50.)
     data["networks"][0]["assets"].append(second)
-    board=EngineeringDrawingsDialog(inputs=data)
+    board=workspace_with_history(inputs=data)
     board.show();app.processEvents()
     try:
         widget=board.materials_widget
@@ -228,7 +229,7 @@ def test_switching_spec_groups_keeps_other_draft_and_blocks_finish(app):
         widget.group_choice.setCurrentIndex(0)
         assert widget.table.cellWidget(0,1).text()=="bad"
     finally:
-        board.reject();board.runner.wait(3000);board.deleteLater();app.processEvents()
+        board.close();board.runner.wait(3000);board.deleteLater();app.processEvents()
 
 
 def test_apply_station_keeps_inactive_length_text_without_blocking_station(dialog):
@@ -248,7 +249,7 @@ def test_apply_station_keeps_inactive_length_text_without_blocking_station(dialo
 def test_real_pipe_compact_embedded_both_entries_and_actions_fit(app):
     prior_font=app.font()
     app.setFont(QFont("Microsoft YaHei",9))
-    board=EngineeringDrawingsDialog(inputs=source(),embedded=True)
+    board=workspace_with_history(inputs=source())
     board.resize(1100,600);board.show();app.processEvents()
     try:
         widget=board.materials_widget
@@ -277,7 +278,7 @@ def test_invalid_material_settings_visible_recoverable_and_undo_preserves_soil(a
         data["networks"][0]["assets"]=[]
     else:
         data["networks"][0]["assets"][0]["section"].update(inner_diameter=1.5,outer_diameter=1.7)
-    board=EngineeringDrawingsDialog(inputs=data)
+    board=workspace_with_history(inputs=data)
     board.show();app.processEvents()
     try:
         widget=board.materials_widget
@@ -288,14 +289,14 @@ def test_invalid_material_settings_visible_recoverable_and_undo_preserves_soil(a
         if removed:
             assert not widget.length_button.isVisible() and not widget.station_button.isVisible()
         QTest.mouseClick(widget.archive_button,Qt.LeftButton)
-        assert board.updated_inputs["networks"]==soil
+        assert serialize_inputs({"networks":board.updated_inputs["networks"]})==serialize_inputs({"networks":soil})
         config=board.updated_inputs["special_pipe_materials"]
         assert not config["groups"]
         assert config["archived_groups"][0]["configuration"]==next(iter(original_config.values()))
         assert not board.materials_widget.invalid_panel.isVisible()
-        board._undo()
+        undo_project(board)
         assert board.updated_inputs["special_pipe_materials"]["groups"]==original_config
-        assert board.updated_inputs["networks"]==soil
+        assert serialize_inputs({"networks":board.updated_inputs["networks"]})==serialize_inputs({"networks":soil})
         assert board.materials_widget.invalid_panel.isVisible()
     finally:
-        board.reject();board.runner.wait(3000);board.deleteLater();app.processEvents()
+        board.close();board.runner.wait(3000);board.deleteLater();app.processEvents()

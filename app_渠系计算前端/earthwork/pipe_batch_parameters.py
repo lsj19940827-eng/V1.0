@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QListWidgetItem, QPushButton
+from PySide6.QtWidgets import QCheckBox, QLabel, QListWidgetItem, QPushButton
 
 from 土石方计算.services.pipe_batch_parameters import (
     BATCH_FIELDS, apply_pipe_batch_parameters, has_fixed_excavation_slopes, length_material_batch_overrides, pipe_batch_field_values,
@@ -69,6 +69,10 @@ class PipeBatchParametersDialog(BatchParametersDialog):
                 note.hide()
                 self.form.addWidget(note, self.form.rowCount(), 0, 1, 2)
                 self.scope_notes[field] = note
+        self.sync_bores = QCheckBox("同步更新同管线非开挖公称直径")
+        self.form.addWidget(self.sync_bores, self.form.rowCount(), 0, 1, 2)
+        self.sync_bores.setEnabled(self.field_checks["nominal_mm"].isChecked())
+        self.field_checks["nominal_mm"].toggled.connect(self.sync_bores.setEnabled)
         self._refresh_values()
 
     def _target_caption(self, key):
@@ -79,7 +83,7 @@ class PipeBatchParametersDialog(BatchParametersDialog):
         ends = [p.get("station_end") for p in parts]
         if all(v is not None for v in starts + ends):
             prefix = network.get("station_prefix") or "K"
-            span = f"　{format_station(min(starts), prefix)} ～ {format_station(max(ends), prefix)}"
+            span = f"　{format_station(min(starts), prefix, fixed_precision=True)} ～ {format_station(max(ends), prefix, fixed_precision=True)}"
         name = building_display_name(parts[0])
         return f"{route} / {name}　{building_structure(parts[0])}{span}"
 
@@ -108,6 +112,7 @@ class PipeBatchParametersDialog(BatchParametersDialog):
     def _set_field_scope(self, field, enabled, message):
         check, edit = self.fields[field]
         check.setEnabled(enabled)
+        edit.setEnabled(enabled)
         check.setToolTip(message)
         edit.setToolTip(message)
         note = self.scope_notes[field]
@@ -168,7 +173,28 @@ class PipeBatchParametersDialog(BatchParametersDialog):
             self._show_error("请勾选要修改的施工参数。")
             return
         try:
-            self.updated_inputs = apply_pipe_batch_parameters(self.inputs, selected, values)
+            result = apply_pipe_batch_parameters(self.inputs, selected, values)
+            if "nominal_mm" in values and self.sync_bores.isChecked():
+                from 土石方计算.services.earthwork_scope import (
+                    TRENCHLESS_RADIAL_CLEARANCE_M, TRENCHLESS_SECTION_OVERRIDE, trenchless_edit_key, update_trenchless_section,
+                )
+                from 土石方计算.services.pipe_construction_objects import construction_objects, pipe_trenchless_records
+                from 土石方计算.services.section_scheme_bindings import _root, _route
+                diameter = float(values["nominal_mm"]) / 1000
+                targets = set(selected)
+                for members in construction_objects(result).values():
+                    if not any((_route(owner), _root(part)) in targets for owner, part in members):
+                        continue
+                    for record in pipe_trenchless_records(result, members):
+                        key = trenchless_edit_key(record, allow_incomplete=True)
+                        options = record.get(TRENCHLESS_SECTION_OVERRIDE) or {}
+                        override = options.get("bore_diameter_override_m")
+                        if override is not None and override < diameter:
+                            raise ValueError("非开挖手工洞径小于新的公称直径，请先核对该洞段。")
+                        result = update_trenchless_section(result, key, bore_diameter_override_m=override,
+                            radial_clearance_m=options.get("radial_clearance_m", TRENCHLESS_RADIAL_CLEARANCE_M),
+                            nominal_override_m=diameter)
+            self.updated_inputs = result
         except (ValueError, TypeError, KeyError) as error:
             invalid = next((self.edits[key] for key in values if BATCH_FIELDS[key][0] in str(error)), None)
             self._show_error(error, invalid)

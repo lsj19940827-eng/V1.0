@@ -25,8 +25,24 @@ _FLAT_BOTTOM_SECTIONS = {"rectangular_channel", "trapezoidal_channel", "rectangu
 
 
 def connection_needs_settings(candidate):
-    return not candidate.get("auto_applied") and candidate.get("status") not in {
-        "applied", "automatic", "covered", "estimated"}
+    return not candidate.get("omit_from_quantity") and not candidate.get("auto_applied") and candidate.get("status") not in {
+        "applied", "automatic", "covered", "estimated", "excluded", "disabled"}
+
+
+def connection_source_label(candidate):
+    return "建筑物衔接缺口" if candidate.get("source_kind") == "missing_ip_gap" else "水面线渐变段"
+
+
+def connection_state_label(candidate):
+    if candidate.get("omit_from_quantity") or candidate.get("status") in {"disabled", "excluded"}:
+        return "不计"
+    return {"estimated": "默认估算", "applied": "已采用", "automatic": "已自动采用",
+            "covered": "已有对象覆盖"}.get(candidate.get("status"), "待设置")
+
+
+def confirmed_connection_category(section_type):
+    from .structure_quantities import structure_category
+    return structure_category({}, {"kind": CONNECTION_SECTION_KINDS.get(section_type), "section_type": section_type})
 
 
 def connection_flow_section(*sources):
@@ -86,12 +102,32 @@ def transition_section_references(inputs, candidate):
     return result
 
 
-def transition_section_defaults(inputs, candidate, section_type=None):
+def adjoining_connection_sections(inputs, candidate):
+    from .estimated_connections import _touching_sections
+    assets = _touching_sections(inputs, candidate)
+    sides = {}
+    for side, edge, station in (("upstream", "station_end", "station_start"),
+                                ("downstream", "station_start", "station_end")):
+        matches = [asset for asset in assets if asset.get(edge) is not None and
+                   abs(asset[edge] - candidate[station]) <= 1e-7]
+        if len(matches) == 1:
+            sides[side] = matches[0]
+    return sides
+
+
+def transition_section_defaults(inputs, candidate, section_type=None, *, reference_side=None):
     """Provide an editable copy of the selected source geometry and lining."""
-    references = transition_section_references(inputs, candidate)
+    if reference_side:
+        asset = adjoining_connection_sections(inputs, candidate).get(reference_side)
+        if not asset or asset.get("section_type") not in CONNECTION_SECTION_KINDS or (
+                CONNECTION_SECTION_KINDS[asset["section_type"]] != asset.get("kind")):
+            raise ValueError("该侧没有可沿用的明渠或暗涵断面")
+        references = {asset["section_type"]: asset}
+    else:
+        references = transition_section_references(inputs, candidate)
     suggested = candidate.get("suggested_section") or {}
     shape = section_type or next(iter(references), None) or suggested.get("section_type") or "rectangular_channel"
-    defaults = deepcopy(suggested) if shape == suggested.get("section_type") else {}
+    defaults = deepcopy(suggested) if not reference_side and shape == suggested.get("section_type") else {}
     defaults.update(section_type=shape, kind=CONNECTION_SECTION_KINDS.get(shape))
     defaults["section"] = defaults.get("section") or {}
     defaults["construction"] = defaults.get("construction") or {}
@@ -270,7 +306,7 @@ def collect_transition_candidates(inputs, nodes, alignment, *, settings=None):
             length = _finite(transition.get("transition_length"))
             extent_known = length is not None and abs(length - (end - start)) <= 1e-5
             if not extent_known:
-                reasons.append("原生渐变长度与相邻实际里程不一致，需核定施工范围")
+                reasons.append("水面线渐变段长度与相邻实际里程不一致，需核定施工范围")
             if not same_section:
                 reasons.append("渐变两侧施工断面不同，需明确连接构造及尺寸")
             automatic = same_section and candidate_profile is not None and extent_known
@@ -284,6 +320,7 @@ def collect_transition_candidates(inputs, nodes, alignment, *, settings=None):
                 "station_start": a, "station_end": b, "length_m": b - a,
                 "source_node_ids": [upstream.get("profile_row_id"), downstream.get("profile_row_id")],
                 "source_types": [upstream.get("structure_type"), downstream.get("structure_type")],
+                "source_names": [upstream.get("name"), downstream.get("name")],
                 "source_sections": [deepcopy(upstream.get("section_params") or {}),
                                     deepcopy(downstream.get("section_params") or {})],
                 "source_kind": "native_transition",
@@ -305,14 +342,15 @@ def _new_asset(inputs, candidate, options):
     from .pipe_dimensions import mark_imported_pipe_diameter
     from .section_geometry import number
 
-    suggested = candidate["suggested_section"]
-    section_type = options.get("section_type") or suggested["section_type"]
+    suggested = candidate.get("suggested_section") or {}
+    section_type = options.get("section_type") or suggested.get("section_type")
     kind = CONNECTION_SECTION_KINDS.get(section_type)
     if kind is None:
         raise ValueError("请选择已支持的连接段施工断面")
-    use_suggestion = section_type == suggested["section_type"]
+    use_suggestion = section_type == suggested.get("section_type")
     use_envelope = use_suggestion and (suggested.get("section") or {}).get("earthwork_envelope_only")
-    defaults = suggested if use_envelope else transition_section_defaults(inputs, candidate, section_type)
+    defaults = suggested if use_envelope and not options.get("reference_side") else transition_section_defaults(
+        inputs, candidate, section_type, reference_side=options.get("reference_side"))
     section = deepcopy(defaults.get("section") or {})
     supplied_section = deepcopy(options.get("section") or {})
     section.update(supplied_section)
@@ -367,7 +405,6 @@ def _new_asset(inputs, candidate, options):
                 number(construction, "bank_top_width_"+side, 0.)
                 if "bank_slope_"+side in supplied_construction and "bank_stages_"+side not in supplied_construction:
                     construction.pop("bank_stages_"+side, None)
-    missing_ip = candidate.get("source_kind") == "missing_ip_gap"
     asset_id = candidate["candidate_id"]
     points = [{"station": e["station_start"], "elevation": e["z_start"]}
               for e in normalized["elements"]]
@@ -375,7 +412,7 @@ def _new_asset(inputs, candidate, options):
     asset = {"asset_id": asset_id, "name": candidate["name"], "source_identity": asset_id,
         "kind": kind, "section_type": section_type,
         **({"flow_section": candidate["flow_section"]} if candidate.get("flow_section") else {}),
-        "source_type": "缺口施工连接" if missing_ip else "原生渐变施工连接",
+        "source_type": connection_source_label(candidate),
         "station_start": start, "station_end": end, "section": section, "construction": construction,
         "enabled": True, "missing_fields": [], "geometry_sections": [],
         "design_profile": normalized, "profile_points": points,
@@ -389,6 +426,8 @@ def _new_asset(inputs, candidate, options):
         "quantity_scope_notes": ["按已采用施工断面计入对应结构分类。"]}
     if manual_profile:
         asset["connection_profile_override"] = deepcopy(manual_profile)
+    if options.get("reference_side"):
+        asset["connection_reference_side"] = options["reference_side"]
     if diameter is not None:
         mark_imported_pipe_diameter(asset, diameter=diameter, source="用户核定连接圆管涵直径")
     return asset
@@ -407,6 +446,10 @@ def _remove_connections(inputs, ids):
 
 
 def _adopted_settings(candidate, asset):
+    if asset.get("connection_reference_side"):
+        candidate["adopted_reference_side"] = asset["connection_reference_side"]
+    else:
+        candidate.pop("adopted_reference_side", None)
     candidate.update(asset_id=asset["asset_id"], adopted_section_type=asset["section_type"],
                      adopted_section=deepcopy(asset["section"]), adopted_construction=deepcopy(asset["construction"]),
                      adopted_profile={"reference": "inner_invert", "points": deepcopy(asset["profile_points"]),
@@ -418,7 +461,8 @@ def apply_transition_candidates(inputs, candidate_ids, *, section_type="circular
     """Apply a selected batch atomically and return editable copies with a report."""
     from .construction_defaults import apply_assumed_construction
     from .section_geometry import section_structure
-    result = deepcopy(inputs)
+    from .workbench_automatic_ranges import restore_workbench_automatic_ranges
+    result = deepcopy(restore_workbench_automatic_ranges(inputs))
     report = {"valid": True, "applied": [], "failures": [], "skipped": []}
     ids = list(dict.fromkeys(candidate_ids))
     if not confirmed:
@@ -434,6 +478,23 @@ def apply_transition_candidates(inputs, candidate_ids, *, section_type="circular
         if diameter_m is not None:
             options["diameter_m"] = diameter_m
         options.update(deepcopy((overrides or {}).get(identifier) or {}))
+        decision = options.get("decision")
+        if decision in {"omit", "restore", "confirm_estimate"}:
+            if decision == "confirm_estimate":
+                assets = _connection_assets(result, candidate, include_estimates=True)
+                covered = [(a["station_start"], a["station_end"]) for a in assets]
+                if (candidate.get("status") != "estimated" or candidate.get("omit_from_quantity") or not assets
+                        or _uncovered(candidate["station_start"], candidate["station_end"], covered)):
+                    report["failures"].append({"candidate_id": identifier, "message": "当前连接没有可核定的估算断面"})
+                    continue
+                _confirm_estimate(result, candidate, assets)
+            else:
+                _set_omitted(result, candidate, decision == "omit")
+            report["applied"].append({"candidate_id": identifier, "decision": decision})
+            continue
+        if candidate.get("omit_from_quantity") or candidate.get("status") in {"covered", "excluded", "disabled"}:
+            report["skipped"].append({"candidate_id": identifier, "message": "该连接不在本次计量范围"})
+            continue
         if candidate["status"] in {"applied", "automatic", "estimated"} and not options.get("replace_existing"):
             report["skipped"].append({"candidate_id": identifier, "message": "该连接已采用"})
             continue
@@ -475,6 +536,7 @@ def apply_transition_candidates(inputs, candidate_ids, *, section_type="circular
             report["failures"].append({"candidate_id": identifier, "message": str(error)})
     if report["failures"]:
         report["valid"] = False
+        report["applied"].clear()
         return deepcopy(inputs), report
     for candidate, replace_ids, network, assumptions in pending:
         _remove_connections(result, replace_ids)
@@ -498,7 +560,7 @@ def apply_transition_candidates(inputs, candidate_ids, *, section_type="circular
 def automatically_apply_same_section_connections(inputs):
     """Use matching ordinary sections only when the native extent and beds are explicit."""
     ids = [row["candidate_id"] for row in inputs.get("transition_candidates", [])
-           if row.get("auto_applicable") and row["status"] not in {"applied", "automatic"}]
+           if row.get("auto_applicable") and connection_needs_settings(row)]
     if not ids:
         return inputs
     choices = {row["candidate_id"]: {"section_type": row["suggested_section"]["section_type"]}
@@ -528,36 +590,87 @@ def _connection_assets(inputs, candidate, *, include_estimates=False):
     return sorted([asset for network in inputs.get("networks", []) for asset in network.get("assets", [])
                    if asset.get("transition_candidate_id") == identifier
                    or not linked_ids.isdisjoint((asset.get("asset_id"), asset.get("parent_asset_id"),
+                                                  asset.get("section_scheme_root_asset_id"), asset.get("drawing_root_asset_id"),
                                                   asset.get("source_identity")))],
                   key=lambda asset: asset["station_start"])
 
 
-def _has_manual_round_estimate(candidate, assets):
+def _has_manual_estimate(candidate, assets):
     return (candidate.get("status") == "estimated"
-            and candidate.get("adopted_section_type") == "circular_culvert"
             and any(asset.get("parameter_source") == "user_confirmed"
-                    or asset.get("drawing_user_overrides") for asset in assets))
+                    or asset.get("drawing_user_overrides") or asset.get("section_scheme_user_overrides") for asset in assets))
 
 
-def adopt_edited_round_estimates(inputs):
-    """Keep explicit edits made outside the connection dialog as adopted settings."""
-    replaced = set()
+def _set_omitted(inputs, candidate, omitted):
+    parts = _connection_assets(inputs, candidate, include_estimates=True)
+    if omitted and not candidate.get("omit_from_quantity"):
+        disabled = [[a["station_start"], a["station_end"]] for a in parts if not a.get("enabled", True)]
+        if disabled:
+            candidate["omission_disabled_ranges"] = disabled
+    if omitted:
+        candidate["omit_from_quantity"] = True
+    else:
+        candidate.pop("omit_from_quantity", None)
+        candidate.pop("omission_disabled_ranges", None)
+    for asset in parts:
+        if omitted:
+            was_disabled = any(a <= asset["station_start"] and asset["station_end"] <= b
+                               for a, b in candidate.get("omission_disabled_ranges", ()))
+            asset.setdefault("enabled_before_connection_omission", not was_disabled and asset.get("enabled", True))
+            asset["enabled"] = False
+        elif "enabled_before_connection_omission" in asset:
+            asset["enabled"] = asset.pop("enabled_before_connection_omission")
+    for issue in inputs.get("diagnostics", ()):
+        if (issue.get("code") == "unassigned_design_range" and issue.get("station") is not None
+                and candidate["station_start"] <= issue["station"] < candidate["station_end"]
+                and (issue.get("station_end") or candidate["station_end"]) <= candidate["station_end"] + 1e-7):
+            if omitted and not issue.get("resolved"):
+                issue.update(resolved=True, resolution="connection_omitted")
+            elif not omitted and issue.get("resolution") == "connection_omitted":
+                issue.pop("resolution")
+                issue["resolved"] = not connection_needs_settings(candidate)
+
+
+def sync_omitted_connections(inputs):
     for candidate in inputs.get("transition_candidates", ()):
-        if candidate.get("status") != "estimated" or candidate.get("adopted_section_type") != "circular_culvert":
+        if candidate.get("omit_from_quantity"):
+            _set_omitted(inputs, candidate, True)
+    return inputs
+
+
+def _confirm_estimate(inputs, candidate, assets):
+    identifier = candidate["candidate_id"]
+    ids = set(candidate.pop("estimated_asset_ids", ()))
+    for asset in assets:
+        ids.add(asset["asset_id"])
+        notes = [n for n in asset.get("quantity_scope_notes", ()) if not n.endswith(
+            ("该连接工程量单列为估算。", "工程量按估算列示。"))]
+        asset.update(transition_candidate_id=identifier, source_type=connection_source_label(candidate),
+                     parameter_source="user_confirmed", quantity_scope_notes=[*notes, "按核定施工断面计入对应结构分类。"])
+        asset["name"] = (asset.get("name") or candidate.get("name") or "连接段").removesuffix("（估算）")
+        asset.get("original_fields", {}).pop("estimated_connection", None)
+    for network in inputs.get("networks", ()):
+        if (network.get("source") or {}).get("kind") == "estimated_water_profile_connection" and all(
+                a.get("transition_candidate_id") == identifier for a in network.get("assets", ())):
+            network["source"]["kind"] = ("missing_ip_connection" if candidate.get("source_kind") == "missing_ip_gap"
+                                         else "native_transition_connection")
+            network["name"] = candidate.get("name")
+    candidate.update(status="applied", auto_applied=False, asset_ids=[a["asset_id"] for a in assets])
+    _adopted_settings(candidate, assets[0])
+    inputs["connector_estimates"] = [r for r in inputs.get("connector_estimates", ()) if r["asset_id"] not in ids]
+
+
+def adopt_edited_estimates(inputs, *, previous_inputs=None):
+    """Keep explicit edits made outside the connection dialog as adopted settings."""
+    for candidate in inputs.get("transition_candidates", ()):
+        if candidate.get("status") != "estimated" or candidate.get("omit_from_quantity"):
             continue
         assets = _connection_assets(inputs, candidate, include_estimates=True)
-        if not _has_manual_round_estimate(candidate, assets):
-            continue
-        identifier = candidate["candidate_id"]
-        replaced.update(candidate.pop("estimated_asset_ids", ()))
-        for asset in assets:
-            asset.update(transition_candidate_id=identifier, source_type="缺口施工连接")
-            asset.get("original_fields", {}).pop("estimated_connection", None)
-        candidate.update(status="applied", auto_applied=False, asset_ids=[asset["asset_id"] for asset in assets])
-        _adopted_settings(candidate, assets[0])
-    if replaced:
-        inputs["connector_estimates"] = [row for row in inputs.get("connector_estimates", ())
-                                         if row["asset_id"] not in replaced]
+        previous = _connection_assets(previous_inputs, candidate, include_estimates=True) if previous_inputs else []
+        changed = bool(previous and assets and [(a.get("section"), a.get("construction")) for a in previous] !=
+                       [(a.get("section"), a.get("construction")) for a in assets])
+        if changed or _has_manual_estimate(candidate, assets):
+            _confirm_estimate(inputs, candidate, assets)
 
 
 def _replay_connection(inputs, candidate, previous_candidate, previous_assets):
@@ -596,7 +709,7 @@ def _replay_connection(inputs, candidate, previous_candidate, previous_assets):
         a, b = (start, end) if len(previous_assets) == 1 else (previous["station_start"], previous["station_end"])
         asset = deepcopy(fresh)
         for key in ("kind", "section_type", "section", "construction", "enabled", "parameter_source", "parameter_sources",
-                    "drawing_user_overrides", "section_scheme_user_overrides", "workbench_geometry"):
+                    "drawing_user_overrides", "section_scheme_user_overrides", "workbench_geometry", "connection_reference_side"):
             if key in previous:
                 asset[key] = deepcopy(previous[key])
         asset.update(station_start=a, station_end=b)
@@ -629,13 +742,15 @@ def replay_transition_connections(new_inputs, previous_inputs):
     pending = deepcopy(previous_inputs.get("unmatched_transition_choices") or [])
     choices = [row for row in previous_inputs.get("transition_candidates", [])
                if row.get("status") in {"applied", "automatic"}
-               or row.get("status") == "estimated" and row.get("adopted_section_type") == "circular_culvert"]
+               or row.get("status") == "estimated" or row.get("omit_from_quantity")]
     for previous in choices:
         estimated = previous.get("status") == "estimated"
         previous_assets = _connection_assets(previous_inputs, previous, include_estimates=estimated)
-        if estimated and not _has_manual_round_estimate(previous, previous_assets):
+        omitted = previous.get("omit_from_quantity")
+        replay_geometry = previous.get("status") in {"applied", "automatic"} or _has_manual_estimate(previous, previous_assets)
+        if not replay_geometry and not omitted:
             continue
-        if not previous_assets:
+        if replay_geometry and not previous_assets:
             report["skipped"].append({"candidate_id": previous["candidate_id"],
                                       "message": "旧候选没有已采用施工对象"})
             continue
@@ -646,10 +761,18 @@ def replay_transition_connections(new_inputs, previous_inputs):
         if not matches and source_key is not None:
             matches = [row for row in current if _candidate_source_key(row) == source_key]
         reason = "连接来源已变化，未找到唯一对应的原生连接，原施工选择保留待核"
-        manual_profile = previous_assets[0].get("connection_profile_override")
-        if len(matches) == 1 and (matches[0].get("profile") or manual_profile):
+        manual_profile = previous_assets[0].get("connection_profile_override") if previous_assets else None
+        if len(matches) == 1 and (not replay_geometry or matches[0].get("profile") or manual_profile):
             try:
-                result = _replay_connection(result, matches[0], previous, previous_assets)
+                if replay_geometry:
+                    restored = [{**a, "enabled": a.get("enabled_before_connection_omission", a.get("enabled", True))}
+                                for a in previous_assets]
+                    result = _replay_connection(result, matches[0], previous, restored)
+                if omitted:
+                    current = next(r for r in result["transition_candidates"] if r["candidate_id"] == matches[0]["candidate_id"])
+                    if previous.get("omission_disabled_ranges"):
+                        current["omission_disabled_ranges"] = deepcopy(previous["omission_disabled_ranges"])
+                    _set_omitted(result, current, True)
                 report["replayed"].append({"candidate_id": matches[0]["candidate_id"],
                     "previous_candidate_id": previous["candidate_id"],
                     "source_elevations_refreshed": not bool(manual_profile), "construction_part_count": len(previous_assets)})
@@ -658,6 +781,8 @@ def replay_transition_connections(new_inputs, previous_inputs):
                 reason = "连接来源刷新后需核定：" + str(error)
         elif len(matches) == 1:
             reason = "新来源缺少可靠连接高程，原施工选择保留待核"
+        if omitted and len(matches) == 1:
+            _set_omitted(result, matches[0], True)
         entry = {"candidate_id": previous["candidate_id"], "name": previous.get("name"),
                  "reason": reason, "previous_candidate": deepcopy(previous),
                  "previous_assets": deepcopy(previous_assets)}

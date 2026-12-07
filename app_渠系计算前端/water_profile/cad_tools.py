@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QApplication, QScrollArea, QWidget, QComboBox, QFrame,
     QSizePolicy, QMenu, QListWidget, QListWidgetItem, QLayout,
 )
+from app_渠系计算前端.export_utils import ask_open_file, choose_export_path
 from PySide6.QtCore import Qt, Signal, QMimeData, QSettings, QSize, QEvent, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence, QDrag, QColor
 
@@ -823,7 +824,7 @@ class _SingleListTextExportSettingsDialog(QDialog):
             f"纵断面行内容（{len(_PROFILE_ROW_VISIBLE_ORDER)}项可选，勾选启用，已启用项可拖动排序）"
         ))
         title_row.addStretch(1)
-        btn_preset = PushButton("应用亭子口二期项建/可研阶段模板")
+        btn_preset = PushButton("应用可研阶段纵断面模板")
         btn_preset.clicked.connect(self._apply_tingzikou_preset)
         title_row.addWidget(btn_preset)
         card_lay.addLayout(title_row)
@@ -1198,7 +1199,7 @@ class _SingleListTextExportSettingsDialog(QDialog):
         self._refresh_row_list()
         InfoBar.success(
             "模板已应用",
-            "已切换为亭子口推荐顺序",
+            "已切换为可研阶段推荐顺序",
             parent=self,
             position=InfoBarPosition.TOP_RIGHT,
             duration=1500,
@@ -3309,7 +3310,7 @@ def _build_profile_gate_water_horizontal_bounds(profile_text_nodes, index, sx, r
     rotation = float(settings.get("rotation", 90))
     decimals = int(settings.get("elev_decimals", 3))
     first_offset = height + 1.3
-    margin = 0.4
+    margin = max(0.4, 0.20 * height)
 
     def neighbor_extents(neighbor_index):
         neighbor = profile_text_nodes[neighbor_index]
@@ -8474,7 +8475,7 @@ class _LegacyTextExportSettingsDialogDualList(QDialog):
         title_row = QHBoxLayout()
         title_row.addWidget(BodyLabel("纵断面行内容（13项可选，可排序）"))
         title_row.addStretch(1)
-        btn_preset = PushButton("应用亭子口二期项建/可研阶段模板")
+        btn_preset = PushButton("应用可研阶段纵断面模板")
         btn_preset.clicked.connect(self._apply_tingzikou_preset)
         title_row.addWidget(btn_preset)
         card_lay.addLayout(title_row)
@@ -8793,7 +8794,7 @@ class _LegacyTextExportSettingsDialogDualList(QDialog):
         self._refresh_row_lists()
         InfoBar.success(
             "模板已应用",
-            "已切换为亭子口推荐顺序",
+            "已切换为可研阶段推荐顺序",
             parent=self,
             position=InfoBarPosition.TOP_RIGHT,
             duration=1500,
@@ -9235,7 +9236,7 @@ class _GroupedFluentTextExportSettingsDialog(_SingleListTextExportSettingsDialog
         title_row = QHBoxLayout()
         title_row.addWidget(BodyLabel("纵断面行内容"))
         title_row.addStretch(1)
-        btn_preset = PushButton("应用亭子口二期项建/可研阶段模板")
+        btn_preset = PushButton("应用可研阶段纵断面模板")
         btn_preset.clicked.connect(self._apply_tingzikou_preset)
         title_row.addWidget(btn_preset)
         card_lay.addLayout(title_row)
@@ -9746,7 +9747,7 @@ class _GroupedFluentTextExportSettingsDialog(_SingleListTextExportSettingsDialog
         self._refresh_all_row_lists(selected_rid=self._enabled_row_ids[0], prefer_enabled=True)
         InfoBar.success(
             "模板已应用",
-            "已切换为亭子口推荐顺序。",
+            "已切换为可研阶段推荐顺序。",
             parent=self,
             position=InfoBarPosition.TOP_RIGHT,
             duration=1500,
@@ -10032,7 +10033,7 @@ def export_longitudinal_profile_txt(panel):
     except Exception:
         auto_name = "上纵断面表格.txt"
 
-    file_path, _ = QFileDialog.getSaveFileName(
+    file_path, _ = choose_export_path(
         panel, "保存上纵断面表格", auto_name,
         "文本文件 (*.txt);;所有文件 (*.*)")
     if not file_path:
@@ -10625,7 +10626,7 @@ def export_longitudinal_profile_dxf(panel):
     except Exception:
         auto_name = "上纵断面表格.dxf"
 
-    file_path, _ = QFileDialog.getSaveFileName(
+    file_path, _ = choose_export_path(
         panel, "保存上纵断面表格", auto_name,
         "DXF 文件 (*.dxf);;文本文件 (*.txt);;所有文件 (*.*)")
     if not file_path:
@@ -10797,9 +10798,7 @@ def export_longitudinal_profile_dxf(panel):
         doc.saveas(file_path)
         _show_xxpipe_partial_export_notice(panel.window(), xxpipe_profile_data)
 
-        if fluent_question(panel.window(), "完成",
-                f"上纵断面表格 DXF 已生成（{len(nodes)} 个节点）:\n{file_path}\n\n是否立即打开该文件？"):
-            os.startfile(file_path)
+        ask_open_file(file_path, panel.window())
 
     except PermissionError:
         fluent_error(panel.window(), "文件被占用",
@@ -10839,8 +10838,7 @@ def _export_xxpipe_longitudinal_txt_to_path(
         f.write("\n".join(lines) + "\n")
 
     _show_xxpipe_partial_export_notice(panel.window(), xxpipe_profile_data)
-    if fluent_question(panel.window(), "完成", f"上纵断面表格已生成（{len(nodes)} 个节点）：{file_path}"):
-        os.startfile(file_path)
+    ask_open_file(file_path, panel.window())
 
 
 def _build_xxpipe_longitudinal_txt_lines(
@@ -11111,8 +11109,7 @@ def _export_longitudinal_txt_to_path(
         with open(file_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
-        if fluent_question(panel.window(), "完成", f"上纵断面表格已生成（{len(nodes)} 个节点）：{file_path}"):
-            os.startfile(file_path)
+        ask_open_file(file_path, panel.window())
 
     except PermissionError:
         fluent_error(panel.window(), "文件被占用", f"无法写入文件，请先关闭该文件：{file_path}")
@@ -11379,8 +11376,7 @@ def _export_split_longitudinal_txt_to_path(
     with open(file_path, "w", encoding="utf-8") as f:
         f.write("\n".join(merged_lines) + "\n")
     _show_xxpipe_partial_export_notice(panel.window(), xxpipe_profile_data)
-    if fluent_question(panel.window(), "完成", f"上纵断面表格已生成（{success_node_count} 个节点）：{file_path}"):
-        os.startfile(file_path)
+    ask_open_file(file_path, panel.window())
 
 
 def _export_tail_pressure_split_txt_to_path(
@@ -11548,13 +11544,13 @@ def extract_bzzh2_data(panel):
         fluent_info(
             panel.window(), "无可提取数据",
             "未找到有进出口标识的建筑物节点。\n\n"
-            "bzzh2命令需要隧洞、倒虹吸、有压管道、渡槽等建筑物的进/出口数据。\n"
+            "建筑物进出口桩号表需要隧洞、倒虹吸、有压管道、渡槽等建筑物的进/出口数据。\n"
             "请确保表格中已有相关数据并完成计算。")
         return
 
     # 预览对话框
     preview_dlg = QDialog(panel.window())
-    preview_dlg.setWindowTitle("预览 — bzzh2命令数据（ZDM用）")
+    preview_dlg.setWindowTitle("预览 — 建筑物进出口桩号表（ZDM 导入）")
     preview_dlg.setMinimumSize(600, 400)
     preview_dlg.setStyleSheet(DIALOG_STYLE)
     dlg_lay = QVBoxLayout(preview_dlg)
@@ -11592,12 +11588,12 @@ def extract_bzzh2_data(panel):
     try:
         ch_name = panel.channel_name_edit.text().strip()
         ch_level = panel.channel_level_combo.currentText()
-        auto_name = f"{ch_name}{ch_level}_ZDM的bzzh2命令.txt"
+        auto_name = f"{ch_name}{ch_level}_建筑物进出口桩号表_ZDM导入.txt"
     except Exception:
-        auto_name = "ZDM的bzzh2命令.txt"
+        auto_name = "建筑物进出口桩号表_ZDM导入.txt"
 
-    file_path, _ = QFileDialog.getSaveFileName(
-        panel, "保存bzzh2命令数据", auto_name,
+    file_path, _ = choose_export_path(
+        panel, "保存建筑物进出口桩号表", auto_name,
         "文本文件 (*.txt);;所有文件 (*.*)")
     if not file_path:
         return
@@ -11607,20 +11603,7 @@ def extract_bzzh2_data(panel):
             for station_str, desc in bzzh2_rows:
                 f.write(f"{station_str}\t{desc}\t\n")
 
-        if fluent_question(panel.window(), "提取完成",
-                f"bzzh2命令数据提取成功！\n\n"
-                f"文件保存路径:\n{file_path}\n\n"
-                f"导出数据行数: {len(bzzh2_rows)}\n\n"
-                f"请使用ZDM的bzzh2命令完成建筑物进出口上平面图。\n\n"
-                f"是否要立即打开该txt文件？"):
-            try:
-                os.startfile(file_path)
-            except AttributeError:
-                import subprocess
-                subprocess.Popen(['xdg-open', file_path])
-            except Exception:
-                fluent_info(panel.window(), "打开文件",
-                            f"无法自动打开文件，请手动打开:\n\n{file_path}")
+        ask_open_file(file_path, panel.window())
     except PermissionError:
         fluent_error(panel.window(), "文件被占用",
                      f"无法写入文件，该文件可能已被其他程序打开：\n\n{file_path}\n\n"
@@ -11628,7 +11611,7 @@ def extract_bzzh2_data(panel):
     except Exception as e:
         import traceback; traceback.print_exc()
         fluent_error(panel.window(), "提取失败",
-                     f"bzzh2命令数据提取过程中发生错误:\n\n{str(e)}")
+                     f"建筑物进出口桩号表导出过程中发生错误:\n\n{str(e)}")
 
 
 # ================================================================
@@ -12155,7 +12138,7 @@ def export_ip_plan_table(panel):
         import openpyxl
     except ImportError:
         fluent_info(panel.window(), "缺少依赖",
-                    "需要安装 openpyxl: pip install openpyxl")
+                    "当前安装包缺少 Excel 组件，请安装完整版。")
         return
 
     try:
@@ -12222,7 +12205,7 @@ def export_ip_plan_table(panel):
         except Exception:
             auto_name = "IP坐标及弯道参数表.dxf"
 
-        file_path, _ = QFileDialog.getSaveFileName(
+        file_path, _ = choose_export_path(
             panel, "保存IP坐标及弯道参数表", auto_name,
             "DXF文件 (*.dxf);;Excel文件 (*.xlsx);;所有文件 (*.*)")
         if not file_path:
@@ -12231,15 +12214,7 @@ def export_ip_plan_table(panel):
         # DXF 导出（紧凑排版、自适应列宽、无底色）
         if file_path.lower().endswith('.dxf'):
             _write_ip_table_dxf(file_path, preview_data)
-            if fluent_question(panel.window(), "导出完成",
-                    f"IP坐标及弯道参数表DXF导出成功！\n\n"
-                    f"文件保存路径:\n{file_path}\n\n"
-                    f"导出IP点数量: {len(real_nodes)}\n\n"
-                    f"是否要立即打开该文件？"):
-                try:
-                    os.startfile(file_path)
-                except Exception:
-                    pass
+            ask_open_file(file_path, panel.window())
             return
 
         # openpyxl 写入
@@ -12251,15 +12226,7 @@ def export_ip_plan_table(panel):
         wb.save(file_path)
         wb.close()
 
-        if fluent_question(panel.window(), "导出完成",
-                f"IP坐标及弯道参数表导出成功！\n\n"
-                f"文件保存路径:\n{file_path}\n\n"
-                f"导出IP点数量: {len(real_nodes)}\n\n"
-                f"是否要立即打开该文件？"):
-            try:
-                os.startfile(file_path)
-            except Exception:
-                pass
+        ask_open_file(file_path, panel.window())
 
     except PermissionError:
         fluent_error(panel.window(), "文件被占用",
@@ -12319,6 +12286,7 @@ def _draw_section_summary_on_msp(
     pressurized_params,
     below_y,
     summary_layer,
+    struct_thickness=None,
 ):
     """Draw section summary tables onto modelspace.
 
@@ -12447,8 +12415,9 @@ def _draw_section_summary_on_msp(
         segment_name_fn=_segment_name,
     )
 
-    _struct_t = getattr(panel, "_custom_struct_thickness", None)
-    _rock_lining = getattr(panel, "_custom_rock_lining", None)
+    _struct_t = struct_thickness if struct_thickness is not None else getattr(panel, "_custom_struct_thickness", None)
+    _rock_lining = (_struct_t.get("rock_lining") if struct_thickness is not None
+                    else getattr(panel, "_custom_rock_lining", None))
     if _struct_t:
         _st_rc = _struct_t.get("rect_channel", {})
         for seg in rc:
@@ -12576,7 +12545,7 @@ def _resolve_section_summary_source_nodes(panel, fallback_nodes=None):
     build_nodes = getattr(panel, "_build_nodes_from_table", None)
     if callable(build_nodes):
         try:
-            current_nodes = build_nodes()
+            current_nodes = build_nodes(commit=False)
         except Exception:
             current_nodes = None
         if current_nodes:
@@ -12614,7 +12583,129 @@ def _get_section_summary_source_nodes(panel, fallback_nodes=None):
     return nodes
 
 
-def export_combined_dxf(panel):
+def _store_export_settings(panel, settings):
+    changed = False
+    for key, value in settings.items():
+        if getattr(panel, key, None) != value:
+            setattr(panel, key, value)
+            changed = True
+    if changed and (signal := getattr(panel, "data_changed", None)) is not None:
+        signal.emit()
+
+
+def _confirm_combined_export(panel, parent, profile, summary, notice, *, use_last_settings: bool = False):
+    from PySide6.QtWidgets import QTabWidget
+
+    keys = sorted(summary.present_structure_types) if summary is not None else []
+    previously_confirmed = getattr(panel, "_combined_dxf_types", None)
+    reuse = previously_confirmed is not None and set(keys).issubset(previously_confirmed)
+
+    def submitted_settings():
+        return {
+            **(summary.export_settings if summary is not None else {}),
+            "_combined_dxf_types": keys,
+            "_text_export_settings": {**panel._text_export_settings, **profile.result},
+        }
+
+    if use_last_settings and reuse:
+        if profile._on_confirm(close_dialog=False) and (
+            summary is None or summary._on_generate(close_dialog=False)
+        ):
+            return submitted_settings()
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("导出全部 DXF")
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(18, 16, 18, 16)
+    if notice:
+        label = QLabel(notice)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+    settings = panel._text_export_settings
+    edits = QTabWidget()
+    screen = dialog.screen().availableGeometry()
+    editor_size = QSize(min(940, screen.width() - 32), min(710, screen.height() - 56))
+    for editor in (profile, summary):
+        if editor is not None:
+            editor.setSizeGripEnabled(False)
+            editor.setMinimumSize(0, 0)
+            editor.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+    edits.addTab(profile, "纵断面比例与模板")
+    for button in (profile._btn_cancel, profile._btn_ok):
+        button.hide()
+    for shortcut in profile.findChildren(QShortcut):
+        if shortcut.key() == QKeySequence(Qt.Key_Escape):
+            shortcut.setEnabled(False)
+    if summary is not None:
+        edits.addTab(summary, "断面构造参数")
+        for button in summary.dialog_actions:
+            button.hide()
+    enabled_rows = len(profile._state.enabled_row_ids)
+    profile_text = f"纵断面横向 1∶{settings.get('scale_x', 2000):g}，纵向 1∶{settings.get('scale_y', 1000):g}，模板 {enabled_rows} 行"
+    dimensions = []
+    if summary is not None:
+        thickness = summary._read_struct_thickness()
+        labels = {"rect_channel": "矩形明渠", "trap_channel": "梯形明渠", "aqueduct_u": "U 形渡槽",
+                  "aqueduct_rect": "矩形渡槽", "rect_culvert": "矩形暗涵", "rect_culvert_arch": "拱形暗涵"}
+        for key, name in labels.items():
+            if key in summary.present_structure_keys:
+                sizes = " / ".join(f"{val:g}" for tag, val in thickness[key].items() if tag != "tie_rod")
+                dimensions.append(f"{name}壁厚 {sizes} m")
+        if summary.present_structure_keys.intersection(_SUMMARY_TUNNEL_CURVED_INVERT):
+            for rock, edits_pair in summary._lining_edits.items():
+                dimensions.append(rock + " " + " / ".join(e.text() or e.placeholderText() for e in edits_pair))
+    thickness_text = "，".join(dimensions) or "本工程无须另设结构壁厚"
+    for index, text in enumerate((profile_text, thickness_text)):
+        if index >= edits.count():
+            continue
+        row = QHBoxLayout()
+        label = QLabel(text)
+        label.setWordWrap(True)
+        row.addWidget(label, 1)
+        change = PushButton("修改…")
+        def expand(_checked=False, page=index):
+            edits.setVisible(True)
+            edits.setCurrentIndex(page)
+            dialog.resize(editor_size)
+        change.clicked.connect(expand)
+        row.addWidget(change)
+        layout.addLayout(row)
+    layout.addWidget(edits, 1)
+    if summary is not None:
+        edits.setCurrentWidget(summary)
+    edits.setVisible(not reuse)
+    actions = QHBoxLayout()
+    actions.addStretch()
+    cancel = PushButton("取消")
+    cancel.clicked.connect(dialog.reject)
+    cancel.setAutoDefault(False)
+    confirm = PrimaryPushButton("选择保存位置…")
+    confirm.setAutoDefault(False)
+    def submit():
+        if not profile._on_confirm(close_dialog=False):
+            edits.show()
+            edits.setCurrentWidget(profile)
+            return
+        if summary is not None and not summary._on_generate(close_dialog=False):
+            edits.show()
+            edits.setCurrentWidget(summary)
+            return
+        dialog.accept()
+    confirm.clicked.connect(submit)
+    actions.addWidget(cancel)
+    actions.addWidget(confirm)
+    layout.addLayout(actions)
+    if reuse:
+        dialog.resize(min(640, screen.width() - 32), dialog.minimumSizeHint().height())
+    else:
+        dialog.resize(editor_size)
+    try:
+        return submitted_settings() if dialog.exec() == QDialog.Accepted else None
+    finally:
+        dialog.deleteLater()
+
+
+def export_combined_dxf(panel, *, use_last_settings: bool = False):
     """将纵断面表格、断面汇总表、IP坐标表合并导出到一个DXF文件。
 
     布局：纵断面表格在上方（全宽），下方左侧放断面汇总表，右侧放IP表。
@@ -12657,25 +12748,6 @@ def export_combined_dxf(panel):
             fluent_info(parent_window, "警告", "没有可用的高程数据，请先执行计算。")
             return
 
-        _show_optional_blank_name_notice(
-            parent_window,
-            nodes,
-            action_name="导出",
-            include_silent=True,
-            use_infobar=False,
-        )
-
-    # ---- 1. 纵断面参数设置 ----
-    dlg = TextExportSettingsDialog(
-        parent_window,
-        panel._text_export_settings,
-        mode="standard" if (xxpipe_tunnel_split_plan or tail_pressure_split_plan) else (export_mode or "standard"),
-    )
-    if dlg.exec() != QDialog.Accepted or dlg.result is None:
-        return
-    panel._text_export_settings.update(dlg.result)
-    profile_settings = dlg.result
-
     # ---- 2. 获取项目设置 ----
     try:
         proj_settings = panel._build_settings()
@@ -12689,6 +12761,23 @@ def export_combined_dxf(panel):
         summary_nodes, summary_nodes_source = _resolve_section_summary_source_nodes(panel, fallback_nodes=nodes)
         _record_section_summary_runtime_debug(panel, summary_nodes, summary_nodes_source)
         profile_snapshot_nodes = nodes
+    mode = "standard" if (xxpipe_tunnel_split_plan or tail_pressure_split_plan) else (export_mode or "standard")
+    profile_dialog = TextExportSettingsDialog(parent_window, panel._text_export_settings, mode=mode)
+    summary_dialog = None
+    try:
+        summary_dialog = SectionSummaryDialog(parent_window, summary_nodes, proj_settings, "断面汇总表.xlsx",
+                                              panel=panel, config_only=True)
+        notice = _build_optional_blank_name_notice(nodes, action_name="导出", include_silent=True)
+        export_settings = _confirm_combined_export(
+            panel, parent_window, profile_dialog, summary_dialog, notice, use_last_settings=use_last_settings,
+        )
+    finally:
+        for editor in (profile_dialog, summary_dialog):
+            if isinstance(editor, QWidget):
+                editor.deleteLater()
+    if not export_settings:
+        return
+    profile_settings = export_settings["_text_export_settings"]
     profile_nodes = profile_snapshot_nodes if (xxpipe_tunnel_split_plan or tail_pressure_split_plan) else (xxpipe_profile_nodes if export_mode == "xxpipe" else nodes)
     profile_valid_nodes = profile_nodes if export_mode == "xxpipe" else valid_nodes
     ip_source_nodes = summary_nodes if export_mode == "xxpipe" else nodes
@@ -12742,21 +12831,7 @@ def export_combined_dxf(panel):
                 return
             raise
 
-    # ---- 3. 断面汇总表参数设置（构造参数、有压流参数等）----
-    try:
-        ch_name_for_dlg = panel.channel_name_edit.text().strip()
-        ch_level_for_dlg = panel.channel_level_combo.currentText()
-        auto_name_dlg = f"{ch_name_for_dlg}{ch_level_for_dlg}_断面汇总表.xlsx"
-    except Exception:
-        auto_name_dlg = "断面汇总表.xlsx"
-    if parent_window is not None:
-        summary_dlg = SectionSummaryDialog(
-            parent_window, summary_nodes, proj_settings, auto_name_dlg,
-            panel=panel, config_only=True,
-        )
-        if summary_dlg.exec() != QDialog.Accepted:
-            return
-    cached_pressurized = getattr(panel, "_custom_pressurized_pipe_params", {}) or {}
+    cached_pressurized = export_settings["_custom_pressurized_pipe_params"]
     pressurized_params = {
         "siphon": cached_pressurized.get("siphon", []),
         "pressure_pipe": cached_pressurized.get("pressure_pipe", []),
@@ -12770,7 +12845,7 @@ def export_combined_dxf(panel):
     except Exception:
         auto_name = "全部表格.dxf"
 
-    file_path, _ = QFileDialog.getSaveFileName(
+    file_path, _ = choose_export_path(
         parent_window, "保存合并DXF（纵断面+断面汇总+IP表）", auto_name,
         "DXF 文件 (*.dxf);;所有文件 (*.*)")
     if not file_path:
@@ -12855,6 +12930,7 @@ def export_combined_dxf(panel):
                 pressurized_params=pressurized_params,
                 below_y=below_y,
                 summary_layer=_SUMM_LAYER,
+                struct_thickness=export_settings["_custom_struct_thickness"],
             )
         except Exception as e:
             import traceback; traceback.print_exc()
@@ -12874,7 +12950,7 @@ def export_combined_dxf(panel):
             return
 
         try:
-            ip_preview_settings = _normalize_text_export_settings(getattr(panel, "_text_export_settings", {}))
+            ip_preview_settings = _normalize_text_export_settings(profile_settings)
             ip_preview, ip_nodes = _compute_ip_preview_data(
                 ip_source_nodes,
                 station_prefix,
@@ -12918,19 +12994,10 @@ def export_combined_dxf(panel):
             return
 
         doc.saveas(file_path)
-        _show_xxpipe_partial_export_notice(parent_window, xxpipe_profile_data)
-        if fluent_question(
-            parent_window,
-            "导出完成",
-            f"合并DXF已生成：\n{file_path}\n\n"
-            f"包含：纵断面表格 + 断面汇总表 + IP坐标表\n"
-            f"断面汇总表: {drawn_table_count} 张可用表格，IP表: {len(ip_preview)} 行数据\n"
-            f"是否立即打开该文件？",
-        ):
-            try:
-                os.startfile(file_path)
-            except Exception:
-                pass
+        _store_export_settings(panel, export_settings)
+        details = f"纵断面表格、断面汇总表 {drawn_table_count} 张、IP 坐标表 {len(ip_preview)} 行"
+        notice = _build_xxpipe_partial_export_notice(xxpipe_profile_data)
+        ask_open_file(file_path, parent_window, details="\n".join(filter(None, (details, notice))))
         return
 
     except PermissionError:
@@ -13466,6 +13533,7 @@ class SectionSummaryDialog(QDialog):
                       "可直接用于 AutoCAD 制表。")
         desc.setWordWrap(True)
         desc.setStyleSheet("font-size:13px; color:#333;")
+        desc.setVisible(not self._config_only)
         lay.addWidget(desc)
 
         invalid_notice = self._build_invalid_pressurized_notice()
@@ -13504,6 +13572,7 @@ class SectionSummaryDialog(QDialog):
             self._q_edits.append(edit)
 
         q_lay.addLayout(q_grid)
+        q_group.setVisible(not self._config_only or not self._has_source_data)
         lay.addWidget(q_group)
 
         # ---- 倒虹吸管道参数（按建筑物 + 流量段） ----
@@ -13573,6 +13642,7 @@ class SectionSummaryDialog(QDialog):
         dn_note = QLabel(dn_note_text)
         dn_note.setStyleSheet("font-size:11px; color:#666;")
         siphon_lay.addWidget(dn_note)
+        siphon_group.setVisible(bool(siphon_items))
         lay.addWidget(siphon_group)
 
         # ---- 有压管道参数（按建筑物 + 流量段） ----
@@ -13642,6 +13712,7 @@ class SectionSummaryDialog(QDialog):
         pp_note = QLabel(pp_note_text)
         pp_note.setStyleSheet("font-size:11px; color:#666;")
         pp_lay.addWidget(pp_note)
+        pressure_pipe_group.setVisible(bool(pp_items))
         lay.addWidget(pressure_pipe_group)
 
         # ---- 构造参数设置（Tab页签） ----
@@ -13675,7 +13746,9 @@ class SectionSummaryDialog(QDialog):
                 alignment=Qt.AlignLeft | Qt.AlignVCenter,
             )
 
-        def _tie_rod_pair(default_w=0.2, default_h=0.2):
+        def _tie_rod_pair(section):
+            dimensions = str((saved_lining or {}).get(section, {}).get("tie_rod", "0.2×0.2")).split("×")
+            default_w, default_h = dimensions if len(dimensions) == 2 else ("0.2", "0.2")
             """创建拉杆尺寸 [宽] × [高] 组合控件，返回 (container, w_edit, h_edit)。"""
             container = QWidget()
             h_lay = QHBoxLayout(container)
@@ -13707,13 +13780,13 @@ class SectionSummaryDialog(QDialog):
         )
         self._rect_ch_wall_t = _lining_edit("rect_channel", "wall_t")
         tc_grid.addWidget(self._rect_ch_wall_t, 1, 1, alignment=Qt.AlignLeft | Qt.AlignVCenter)
-        rc_tr_container, self._rect_ch_tie_w, self._rect_ch_tie_h = _tie_rod_pair()
+        rc_tr_container, self._rect_ch_tie_w, self._rect_ch_tie_h = _tie_rod_pair("rect_channel")
         tc_grid.addWidget(rc_tr_container, 1, 2, alignment=Qt.AlignLeft | Qt.AlignVCenter)
 
         # 梯形明渠
         self._trap_ch_wall_t = _lining_edit("trap_channel", "wall_t")
         tc_grid.addWidget(self._trap_ch_wall_t, 2, 1, alignment=Qt.AlignLeft | Qt.AlignVCenter)
-        tp_tr_container, self._trap_ch_tie_w, self._trap_ch_tie_h = _tie_rod_pair()
+        tp_tr_container, self._trap_ch_tie_w, self._trap_ch_tie_h = _tie_rod_pair("trap_channel")
         tc_grid.addWidget(tp_tr_container, 2, 2, alignment=Qt.AlignLeft | Qt.AlignVCenter)
         tc_lay.addLayout(tc_grid)
         tc_lay.addStretch()
@@ -13737,11 +13810,11 @@ class SectionSummaryDialog(QDialog):
                 (2, QLabel("矩形渡槽")),
             ],
         )
-        self._aq_u_wall_t = self._make_fixed_line_edit(self._ui_numeric_column_width, "0.35", "0.35")
+        self._aq_u_wall_t = self._make_fixed_line_edit(self._ui_numeric_column_width, str((saved_lining or {}).get("aqueduct_u", {}).get("wall_t", 0.35)), "0.35")
         ta_grid.addWidget(self._aq_u_wall_t, 1, 1, alignment=Qt.AlignLeft | Qt.AlignVCenter)
 
         # 矩形渡槽
-        self._aq_rect_wall_t = self._make_fixed_line_edit(self._ui_numeric_column_width, "0.35", "0.35")
+        self._aq_rect_wall_t = self._make_fixed_line_edit(self._ui_numeric_column_width, str((saved_lining or {}).get("aqueduct_rect", {}).get("wall_t", 0.35)), "0.35")
         ta_grid.addWidget(self._aq_rect_wall_t, 2, 1, alignment=Qt.AlignLeft | Qt.AlignVCenter)
         ta_lay.addLayout(ta_grid)
         ta_lay.addStretch()
@@ -13826,6 +13899,22 @@ class SectionSummaryDialog(QDialog):
         tt_lay.addStretch()
         struct_tabs.addTab(tab_tunnel, "隧洞")
 
+        self.present_structure_keys = {key for key, sections in self._node_defaults.items() if sections}
+        self.present_structure_types = {getattr(getattr(node, "structure_type", None), "value", "") for node in self._nodes}
+        if self._nodes:
+            row_sets = ((tc_grid, ("rect_channel", "trap_channel")), (ta_grid, ("aqueduct_u", "aqueduct_rect")),
+                        (tv_grid, ("rect_culvert", "rect_culvert_arch")))
+            for grid, keys in row_sets:
+                for row, key in enumerate(keys, 1):
+                    for col in range(grid.columnCount()):
+                        item = grid.itemAtPosition(row, col)
+                        if item and item.widget():
+                            item.widget().setVisible(key in self.present_structure_keys)
+            groups = (("rect_channel", "trap_channel"), ("aqueduct_u", "aqueduct_rect"),
+                      ("rect_culvert", "rect_culvert_arch"), tuple(_SUMMARY_TUNNEL_CURVED_INVERT))
+            for i, keys in enumerate(groups):
+                struct_tabs.setTabVisible(i, bool(self.present_structure_keys.intersection(keys)))
+            struct_group.setVisible(any(struct_tabs.isTabVisible(i) for i in range(struct_tabs.count())))
         struct_tabs.setFixedHeight(struct_tabs.sizeHint().height())
         struct_lay.addWidget(struct_tabs)
 
@@ -13844,6 +13933,7 @@ class SectionSummaryDialog(QDialog):
         note_lbl.setWordWrap(True)
         note_lbl.setStyleSheet("font-size:11px; color:#555;")
         note_lay.addWidget(note_lbl)
+        note_group.setVisible(not self._config_only)
         lay.addWidget(note_group)
 
         # ---- 导出格式选择 ----
@@ -13877,6 +13967,7 @@ class SectionSummaryDialog(QDialog):
         btn_cancel.clicked.connect(self.reject)
         btn_text = "确认参数" if self._config_only else "生成汇总表"
         btn_generate = PrimaryPushButton(btn_text)
+        self.dialog_actions = (btn_cancel, btn_generate)
         btn_generate.clicked.connect(self._on_generate)
         btn_lay.addWidget(btn_cancel)
         btn_lay.addWidget(btn_generate)
@@ -14102,7 +14193,7 @@ class SectionSummaryDialog(QDialog):
             signal.emit()
 
     # ---- 生成 ----
-    def _on_generate(self):
+    def _on_generate(self, *, close_dialog=True):
         from calc_渠系计算算法内核.生成断面汇总表 import (
             _default_segments_rect_channel,
             _default_segments_trap_channel,
@@ -14152,15 +14243,20 @@ class SectionSummaryDialog(QDialog):
         # config_only 模式：只读取并缓存参数，不生成文件
         if self._config_only:
             struct_t = self._read_struct_thickness()
-            if self._panel is not None:
-                self._panel._custom_tunnel_unified = {}
-                self._panel._custom_pressurized_pipe_params = {
+            self.export_settings = {
+                "_custom_tunnel_unified": {},
+                "_custom_pressurized_pipe_params": {
                     "siphon": _serialize_pressurized_cache_rows(siphon_params, "siphon"),
                     "pressure_pipe": _serialize_pressurized_cache_rows(pressure_pipe_params, "pressure_pipe"),
-                }
-                self._save_struct_thickness(struct_t)
-            self.accept()
-            return
+                },
+                "_custom_struct_thickness": struct_t,
+                "_custom_rock_lining": struct_t["rock_lining"],
+            }
+            if close_dialog:
+                if self._panel is not None:
+                    _store_export_settings(self._panel, self.export_settings)
+                self.accept()
+            return True
 
         segment_count = self._segment_count
         node_defaults = self._node_defaults
@@ -14177,7 +14273,7 @@ class SectionSummaryDialog(QDialog):
             auto_name = self._auto_name
 
         # 选择保存路径
-        fp, _ = QFileDialog.getSaveFileName(
+        fp, _ = choose_export_path(
             self, "保存断面汇总表", auto_name, filter_str)
         if not fp:
             return
@@ -14377,11 +14473,7 @@ class SectionSummaryDialog(QDialog):
             if pp_mat_summary:
                 msg_parts.append(f"有压管道材质：{pp_mat_summary}")
             msg_parts.append("\n是否立即打开该文件？")
-            if fluent_question(self, "完成", "\n".join(msg_parts), yes_text="打开", no_text="关闭"):
-                try:
-                    os.startfile(fp)
-                except Exception:
-                    pass
+            ask_open_file(fp, self)
             self.accept()
         except PermissionError:
             self.unsetCursor()

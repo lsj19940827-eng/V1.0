@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..services.construction_rules import bedding_applicable
-from .quantity_policy import overlap_policy_note
+from .quantity_policy import overlap_policy_note, quantity_title
 
 from collections import defaultdict
 from copy import deepcopy
@@ -522,9 +522,15 @@ def _wrapped(value,width,height):
     return rows
 
 
-def _paper_text(layout,text,position,width,height=2.5):
+def _drawing_text_style(doc):
+    return "ttfs0.7" if doc.header["$TEXTSTYLE"] == "ttfs0.7" else "中文"
+
+
+def _paper_text(layout,text,position,width,height=2.5,*,style=None,layer=None):
+    style = style or _drawing_text_style(layout.doc)
+    layer = layer or ("渡槽文字" if style == "ttfs0.7" else "标注")
     content=str(text).replace("\\","\\\\").replace("{","\\{").replace("}","\\}").replace("^","^ ").replace("\n","\\P")
-    return layout.add_mtext(content,dxfattribs={"char_height":height,"width":width,"style":"中文","layer":"标注","insert":position,"attachment_point":1})
+    return layout.add_mtext(content,dxfattribs={"char_height":height,"width":width,"style":style,"layer":layer,"insert":position,"attachment_point":1})
 
 
 def _view_tag(entity,view_id):
@@ -532,6 +538,16 @@ def _view_tag(entity,view_id):
 
 
 def _caption(section,payload,row,asset,ratio,detail=False):
+    station = section["station"]
+    spans = payload.get("_drawing_body_spans", {}).get(section["asset_id"], ())
+    if section.get("side") == "right":
+        spans = reversed(spans)
+    body = next((span for span in spans if span["station_start"] - 1e-8 <= station <= span["station_end"] + 1e-8), None)
+    body_dimensions = []
+    if body:
+        dims = (("inner_width_m", "净宽 B"), ("inner_height_m", "净高 H")) if _rectangular_span(body) else (
+            ("inner_radius_m", "内半径 R"), ("straight_height_m", "直段高"))
+        body_dimensions = [f"{label}={body[key]:.3f}m" for key, label in dims if body.get(key) is not None]
     if payload.get("_concise_drawing"):
         from .concise_quantities import section_quantity_labels,station_label
         name=str(row.get("name",asset.get("name",section["asset_id"])))
@@ -540,19 +556,30 @@ def _caption(section,payload,row,asset,ratio,detail=False):
             name=structure_category(payload,row or asset)
         side={"left":"前","right":"后"}.get(section.get("side"),"")
         title=f"{name}  {station_label(section['station'])}{side}  1:{ratio:g}"
-        return title,section_quantity_labels(section,asset)
+        notes = section_quantity_labels(section,asset)
+        if body_dimensions:
+            family = "矩形槽身" if _rectangular_span(body) else "U形槽身"
+            notes[:0] = [family + "　" + body_dimensions[0], *body_dimensions[1:]]
+        return title,notes
     from .network_exporter import structure_label
     name=str(row.get("name",asset.get("name",section["asset_id"])))
     position=(f"局部切片 {section.get('local_position',section['station']):.3f}m" if section.get("coordinate_kind")=="pit_local_slice" else f"桩号 {section['station']:.3f}m")
     side={"left":" / 变化前","right":" / 变化后"}.get(section.get("side"),"")
-    title=f"{'TEST ' if payload.get('test_only') else ''}{name} / {position}{side}"
+    title = quantity_title(f"{name} / {position}{side}", payload)
     components=section.get("structure_geometry",{})
     pipes=components.get("pipes",[])
     definition=asset.get("section",{});construction=asset.get("construction",{})
     envelope_only=definition.get("earthwork_envelope_only") is True or any(p.get("earthwork_envelope_only") for p in pipes)
     lines=[f"{structure_label(payload,row or asset)} / {'结构详图' if detail else '施工横断面'}　1:{ratio:g}"]
     parameters=[]
-    if not pipes:
+    if body:
+        parameters.extend(body_dimensions)
+        parameters.extend(f"{label}={body[key]:.3f}m" for key, label in (
+            ("wall_thickness_m","槽壁厚"), ("base_thickness_m","底板厚"), ("inner_chamfer_m","内倒角水平宽"))
+                          if body.get(key) is not None)
+        if body.get("material_grade"):
+            parameters.append(str(body["material_grade"]))
+    elif not pipes and not definition.get("aqueduct_body"):
         fields=[("base_thickness","底板"),("wall_thickness_left","左墙"),("wall_thickness_right","右墙")]
         if asset.get("section_type") in ("rectangular_culvert","arch_culvert"):fields.append(("roof_thickness","顶板"))
         for key,label in fields:
@@ -664,20 +691,20 @@ def _normal_pipe_detail(section):
     return detail
 
 
-def _create_sheet(doc,name,pw,ph,title,payload):
+def _create_sheet(doc,name,pw,ph,title,payload,*,text_style=None,text_layer=None,frame_layer="图框"):
     layout=doc.layouts.new(name);layout.page_setup(size=(pw,ph),margins=(10,10,10,10),units="mm")
     # AutoCAD requires the overall paperspace viewport to remain on layer 0.
     for viewport in layout.query("VIEWPORT"):
         if viewport.dxf.id==1:viewport.dxf.layer="0"
-    layout.add_lwpolyline([(10,10),(pw-10,10),(pw-10,ph-10),(10,ph-10)],close=True,dxfattribs={"layer":"图框"})
+    layout.add_lwpolyline([(10,10),(pw-10,10),(pw-10,ph-10),(10,ph-10)],close=True,dxfattribs={"layer":frame_layer})
     if payload.get("calculation_deferred_assets"):title+="（部分计量）"
-    _paper_text(layout,title+(" TEST" if payload.get("test_only") else ""),(15,ph-13),pw-30,3.5)
+    _paper_text(layout,quantity_title(title, payload),(15,ph-13),pw-30,3.5,style=text_style,layer=text_layer)
     footer_text="单位：m"
     if not payload.get("_concise_drawing"):
         if payload.get("quantity_scope_issues"):footer_text+="；未计项见量表"
         if special_material_scope_note(payload):footer_text+="；土方沿用原依据，长度材料另列"
         if _has_curve_sampling(payload):footer_text+="；"+section_sampling_note(payload)
-    footer=_paper_text(layout,footer_text,(15,17),pw-30)
+    footer=_paper_text(layout,footer_text,(15,17),pw-30,style=text_style,layer=text_layer)
     if "QX_DRAWING_META" not in doc.appids:doc.appids.new("QX_DRAWING_META")
     accuracy=(payload.get("inputs") or {}).get("accuracy",{})
     metadata=[(1000,"input_hash="+str(payload.get("input_hash",""))),
@@ -741,6 +768,8 @@ def _supplementary_quantity_sheets(doc,payload,pw,ph):
     content={"schema":"qx.dxf.supplementary_quantities.1",
         "tables":[{"title":title,"headers":headers,"records":rows} for title,headers,rows in tables],
         "support_quantity_items":items}
+    if payload.get("aqueduct_substructure_piers"):
+        content["aqueduct_substructure_piers"] = payload["aqueduct_substructure_piers"]
     if special_material_scope_note(payload):
         content["special_pipe_materials"]=deepcopy(payload.get("special_pipe_materials") or {})
         content["special_pipe_material_items"]=deepcopy(payload.get("special_pipe_material_items") or [])
@@ -853,6 +882,12 @@ def _complete_frame_details(asset,sample,payload):
 
 
 def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,members=None,bounds=None):
+    text_style = _drawing_text_style(model.doc)
+    is_aqueduct = text_style == "ttfs0.7"
+    text_layer = "渡槽文字" if is_aqueduct else "标注"
+    dimension_layer = "渡槽标注" if is_aqueduct else "标注"
+    dimstyle = "YDS_DIM" if is_aqueduct else "EZDXF"
+    dim_color = 3 if is_aqueduct else 7
     left,right,bottom,top=bounds or section_limits(section)
     ox=x-left+2.;oy=2.-bottom
     transform=lambda u,z:(float(u)+ox,float(z)+oy)
@@ -896,8 +931,8 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
             text_width=max(3.,_text_units(label))*txt
             label_x=left-text_width if on_left else right+txt
             end=transform(label_x+text_width if on_left else label_x,height)
-            made.append(_view_tag(_tag(model.add_lwpolyline([transform(*point),end],dxfattribs={"layer":"标注"}),section["section_id"]),view_id))
-            made.append(_view_tag(_tag(model.add_text(label,dxfattribs={"height":txt,"style":"中文","layer":"标注","insert":transform(label_x,height)}),section["section_id"]),view_id))
+            made.append(_view_tag(_tag(model.add_lwpolyline([transform(*point),end],dxfattribs={"layer":dimension_layer}),section["section_id"]),view_id))
+            made.append(_view_tag(_tag(model.add_text(label,dxfattribs={"height":txt,"style":text_style,"layer":text_layer,"insert":transform(label_x,height)}),section["section_id"]),view_id))
     elif section.get("normal_pipe_detail"):
         txt=2.5*ratio/1000;structure=section["structure_geometry"]
         right=max(p.bounds[2] for p in polygons(structure["outer"]))
@@ -906,14 +941,14 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
             u,z=map(float,center);ro=pipe["outer_diameter"]/2;ri=pipe["inner_diameter"]/2
             dimensions=((ro,5*txt),) if pipe.get("earthwork_envelope_only") else ((ro,5*txt),(ri,2*txt))
             for radius,gap in dimensions:
-                dim=model.add_linear_dim(base=transform(u-radius,z-ro-gap),p1=transform(u-radius,z),p2=transform(u+radius,z),
+                dim=model.add_linear_dim(dimstyle=dimstyle,base=transform(u-radius,z-ro-gap),p1=transform(u-radius,z),p2=transform(u+radius,z),
                     override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,
-                        "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":7,"dimclrt":7,"dimtxsty":"中文","dimpost":"<>m"},dxfattribs={"layer":"标注"})
+                        "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":dim_color,"dimclrt":dim_color,"dimtxsty":text_style,"dimpost":"<>m"},dxfattribs={"layer":dimension_layer})
                 dim.render();made.append(_view_tag(_tag(dim.dimension,section["section_id"]),view_id))
             label_height=max(z,label_height+1.8*txt)
             end=transform(right+5*txt,label_height)
-            made.append(_view_tag(_tag(model.add_lwpolyline([transform(u,z),end],dxfattribs={"layer":"标注"}),section["section_id"]),view_id))
-            made.append(_view_tag(_tag(model.add_text(f"管{index}轴▽{pipe['axis_elevation']:.3f}",dxfattribs={"height":txt,"style":"中文","layer":"标注","insert":end}),section["section_id"]),view_id))
+            made.append(_view_tag(_tag(model.add_lwpolyline([transform(u,z),end],dxfattribs={"layer":dimension_layer}),section["section_id"]),view_id))
+            made.append(_view_tag(_tag(model.add_text(f"管{index}轴▽{pipe['axis_elevation']:.3f}",dxfattribs={"height":txt,"style":text_style,"layer":text_layer,"insert":end}),section["section_id"]),view_id))
     elif not section.get("frame_complete_detail"):
         txt=2.5*ratio/1000
         voids=polygons(section.get("structure_geometry",{}).get("net_void"))
@@ -928,7 +963,7 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
                 v=min(voids,key=lambda p:abs(p.centroid.x));vl,vb,vr,vt=v.bounds
                 dimensions.extend([(transform(vl,vb),transform(vr,vb),transform(vl,dim_floor-4*txt),0),(transform(vl,vb),transform(vl,vt),transform(l-4*txt,vb),90)])
             for first,last,base,angle in dimensions:
-                dim=model.add_linear_dim(base=base,p1=first,p2=last,angle=angle,override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,"dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":7,"dimclrt":7,"dimtxsty":"中文","dimpost":"<>m"},dxfattribs={"layer":"标注"})
+                dim=model.add_linear_dim(dimstyle=dimstyle,base=base,p1=first,p2=last,angle=angle,override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,"dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":dim_color,"dimclrt":dim_color,"dimtxsty":text_style,"dimpost":"<>m"},dxfattribs={"layer":dimension_layer})
                 dim.render();made.append(_view_tag(_tag(dim.dimension,section["section_id"]),view_id))
             component_right=max([r,*[p.bounds[2] for _,parts in components for p in parts]])
             for index,(_spec,parts) in enumerate(components):
@@ -936,10 +971,10 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
                 low=min(p.bounds[1] for p in parts);high=max(p.bounds[3] for p in parts)
                 for first,last,base,angle,label in ((transform(pl,low),transform(pr,low),transform(pl,dim_floor-(12+4*index)*txt),0,"宽"),
                         (transform(pr,low),transform(pr,high),transform(component_right+(3+4*index)*txt,low),90,"高")):
-                    dim=model.add_linear_dim(base=base,p1=first,p2=last,angle=angle,
+                    dim=model.add_linear_dim(dimstyle=dimstyle,base=base,p1=first,p2=last,angle=angle,
                         override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,
-                            "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":7,"dimclrt":7,"dimtxsty":"中文","dimpost":label+"<>m"},
-                        dxfattribs={"layer":"标注"})
+                            "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":dim_color,"dimclrt":dim_color,"dimtxsty":text_style,"dimpost":label+"<>m"},
+                        dxfattribs={"layer":dimension_layer})
                     dim.render();made.append(_view_tag(_tag(dim.dimension,section["section_id"]),view_id))
             marked=[] if section.get("material_standard_detail") else [("外顶",t),("外底",b)]
             if voids and not section.get("material_standard_detail"):marked.append(("净空顶",max(p.bounds[3] for p in voids)))
@@ -947,8 +982,8 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
             for name,height in sorted(marked,key=lambda v:v[1]):
                 label_height=max(height,last_label+1.8*txt);last_label=label_height
                 start=transform(r,height);end=transform(r+5*txt,label_height)
-                made.append(_view_tag(_tag(model.add_lwpolyline([start,end],dxfattribs={"layer":"标注"}),section["section_id"]),view_id))
-                made.append(_view_tag(_tag(model.add_text(f"{name}▽{height:.3f}",dxfattribs={"height":txt,"style":"中文","layer":"标注","insert":end}),section["section_id"]),view_id))
+                made.append(_view_tag(_tag(model.add_lwpolyline([start,end],dxfattribs={"layer":dimension_layer}),section["section_id"]),view_id))
+                made.append(_view_tag(_tag(model.add_text(f"{name}▽{height:.3f}",dxfattribs={"height":txt,"style":text_style,"layer":text_layer,"insert":end}),section["section_id"]),view_id))
     if section.get("frame_complete_detail"):
         from ezdxf.enums import TextEntityAlignment
         txt=2.5*ratio/1000
@@ -959,13 +994,13 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
             b=min(p.bounds[1] for p in parts);t=max(p.bounds[3] for p in parts)
             for first,last,base,angle,prefix in ((transform(l,b),transform(r,b),transform(l,b-4*txt),0,"W"),
                     (transform(r,b),transform(r,t),transform(r+3*txt,b),90,"T")):
-                dim=model.add_linear_dim(base=base,p1=first,p2=last,angle=angle,
+                dim=model.add_linear_dim(dimstyle=dimstyle,base=base,p1=first,p2=last,angle=angle,
                     override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,
-                        "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":7,"dimclrt":7,"dimtxsty":"中文","dimpost":prefix+"=<>m"},
-                    dxfattribs={"layer":"标注"})
+                        "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":dim_color,"dimclrt":dim_color,"dimtxsty":text_style,"dimpost":prefix+"=<>m"},
+                    dxfattribs={"layer":dimension_layer})
                 dim.render();made.append(_view_tag(_tag(dim.dimension,section["section_id"]),view_id))
             length=float(spec["station_end"])-float(spec["station_start"])
-            text=model.add_text(f"L={length:.3f}m",dxfattribs={"height":txt,"style":"中文","layer":"标注"})
+            text=model.add_text(f"L={length:.3f}m",dxfattribs={"height":txt,"style":text_style,"layer":text_layer})
             text.set_placement(transform((l+r)/2,b-7*txt),align=TextEntityAlignment.MIDDLE_CENTER)
             made.append(_view_tag(_tag(text,section["section_id"]),view_id))
     # Put the necessary column height and footing levels on the actual cut,
@@ -989,10 +1024,10 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
             edge=pl if side<0 else pr
             lane=(group_left if side<0 else group_right)+side*(4+lanes[side]*7)*txt
             lanes[side]+=1
-            dim=model.add_linear_dim(base=transform(lane,low),p1=transform(edge,low),p2=transform(edge,high),angle=90,
+            dim=model.add_linear_dim(dimstyle=dimstyle,base=transform(lane,low),p1=transform(edge,low),p2=transform(edge,high),angle=90,
                 override={"dimtxt":txt,"dimasz":txt*.8,"dimexe":txt*.3,"dimexo":txt*.25,"dimgap":txt*.35,
-                    "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":7,"dimclrt":7,"dimtxsty":"中文","dimpost":"H=<>m"},
-                dxfattribs={"layer":"标注"})
+                    "dimdec":3,"dimdsep":ord('.'),"dimtad":1,"dimclrd":dim_color,"dimclrt":dim_color,"dimtxsty":text_style,"dimpost":"H=<>m"},
+                dxfattribs={"layer":dimension_layer})
             dim.render();made.append(_view_tag(_tag(dim.dimension,section["section_id"]),view_id))
             prior=math.inf
             for label,key in (("基顶","foundation_top_elevation"),("基底","foundation_bottom_elevation")):
@@ -1000,9 +1035,9 @@ def _geometry_model(model,section,x,view_id,ratio,*,detail=False,concise=False,m
                 if not isinstance(z,(int,float)) or not math.isfinite(z):continue
                 label_z=min(float(z),prior-1.8*txt);prior=label_z
                 end=transform(lane+side*2*txt,label_z)
-                line=model.add_lwpolyline([transform(edge,z),end],dxfattribs={"layer":"标注"})
+                line=model.add_lwpolyline([transform(edge,z),end],dxfattribs={"layer":dimension_layer})
                 made.append(_view_tag(_tag(line,section["section_id"]),view_id))
-                text=model.add_text(f"{label}▽{z:.3f}",dxfattribs={"height":txt,"style":"中文","layer":"标注"})
+                text=model.add_text(f"{label}▽{z:.3f}",dxfattribs={"height":txt,"style":text_style,"layer":text_layer})
                 text.set_placement(end,align=TextEntityAlignment.MIDDLE_RIGHT if side<0 else TextEntityAlignment.MIDDLE_LEFT)
                 made.append(_view_tag(_tag(text,section["section_id"]),view_id))
     if members is not None:members.extend(made)
@@ -1016,13 +1051,21 @@ def _caption_rows(caption,width):
     return rows,note_rows,5.2*len(rows)+4.3*len(note_rows)+3
 
 
-def _paper_cell(layout,view,rectangle,caption,ratio,viewport_audit,*,tile=None,reserved_caption_h=0,tight=False):
+def _paper_cell(layout,view,rectangle,caption,ratio,viewport_audit,*,tile=None,reserved_caption_h=0,tight=False,text_style=None,text_layer=None,underline=False):
     x,y,w,h=rectangle
     rows,note_rows,caption_h=_caption_rows(caption,w)
     caption_h=max(reserved_caption_h,caption_h)
     top=y+h-3
-    _paper_text(layout,"\n".join(rows),(x+4,top),w-8,3.)
-    if note_rows:_paper_text(layout,"\n".join(note_rows),(x+4,top-5.2*len(rows)-1),w-8,2.5)
+    title = _paper_text(layout,"\n".join(rows),(x+4,top),w-8,3.,style=text_style,layer=text_layer)
+    if underline:
+        text_layer = title.dxf.layer
+        line_y=top-4.3*len(rows)
+        first_row=rows[0] if rows else ""
+        head=first_row.split("  1:")[0] if "  1:" in first_row else first_row
+        title_len=min(w-12,max(42.,_text_units(head)*3.*1.05))
+        layout.add_lwpolyline([(x+4,line_y),(x+4+title_len,line_y)],dxfattribs={"layer":text_layer,"const_width":0.35})
+        layout.add_lwpolyline([(x+4,line_y-0.9),(x+4+title_len,line_y-0.9)],dxfattribs={"layer":text_layer,"const_width":0.12})
+    if note_rows:_paper_text(layout,"\n".join(note_rows),(x+4,top-5.2*len(rows)-(2.0 if underline else 1.)),w-8,2.5,style=text_style,layer=text_layer)
     plot_w=w-8;plot_h=h-caption_h-6
     bounds=view["bounds"];cx=(bounds[0]+bounds[2])/2;cy=(bounds[1]+bounds[3])/2
     if tight:
@@ -1330,7 +1373,10 @@ def _special_material_dxf(doc,payload,model,x,pw,ph,viewports):
 def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=1000,include_plan=True,include_profile=True,envelopes_only=False,opening_only=False,sections_only=False,concise=False,section_layout="overview"):
     if envelopes_only or opening_only:return save_plan_envelopes_dxf(payload,path,opening_only=opening_only)
     if sections_only:include_plan=include_profile=False
-    if concise:payload={**payload,"_concise_drawing":True}
+    body_spans = defaultdict(list)
+    for span in payload.get("aqueduct_body_spans") or ():
+        body_spans[span["asset_id"]].append(span)
+    payload = {**payload, "_concise_drawing":concise, "_drawing_body_spans":body_spans}
     import ezdxf
     from ezdxf import bbox
     from .network_exporter import structure_label
@@ -1349,6 +1395,11 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
         if name not in doc.layers:doc.layers.new(name,dxfattribs={"color":COLORS[key]})
     for name,color in (("标注",7),("图框",8),("纵断面管轴",3),("纵断面管顶",5),("纵断面管底",6),("完成面",4),("地形剖切点",8),("断面位置",3)):
         if name not in doc.layers:doc.layers.new(name,dxfattribs={"color":color})
+    if payload.get("aqueduct_substructure_piers"):
+        from .aqueduct_substructure_dxf import ensure_yds_standards
+        ensure_yds_standards(doc)
+        doc.header["$TEXTSTYLE"] = "ttfs0.7"
+        doc.header["$DIMSTYLE"] = "YDS_DIM"
     model=doc.modelspace();rows={r["asset_id"]:r for r in payload.get("rows",payload.get("assets",[]))};assets={a["asset_id"]:a for a in _assets(payload)}
     pw,ph=(841.,594.) if paper=="A1" else (420.,297.)
     columns,row_count=(3,4) if concise and scale>=500 else (2,2)
@@ -1397,12 +1448,17 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
     detail_page=0;detail_slot=4;detail_layout=None
     for aid,values in by_asset.items():
         sample=values[len(values)//2];asset=assets.get(aid,{})
+        if aid in body_spans:
+            # A station at a joint or in an end transition can have no shell.
+            # Show an actual measured cut; rebuilding from today's templates can change historical drawings.
+            shells = (s for s in values if polygons(s.get("structure_geometry", {}).get("materials", {}).get("concrete")))
+            sample = min(shells, key=lambda s: abs(s["station"] - sample["station"]), default=sample)
         detail=dict(sample);detail.update(roles={},construction_geometry={},ground_points=[],domain=None)
         origin="saved_vertical_section"
         normal_detail=_normal_pipe_detail(sample)
         if normal_detail is not None:
             detail=normal_detail;origin="per_pipe_transverse_binormal_normal_disks_saved_absolute_axis_Z"
-        elif asset.get("section"):
+        elif asset.get("section") and aid not in body_spans:
             try:
                 from ..services.section_geometry import section_structure,add_foundation_materials,structure_mapping
                 structure=section_structure(asset,elevation=float(sample.get("design_elevation",0)),slope=0.,arc_segments=128)
@@ -1448,7 +1504,15 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
                 detail_page=_full_view_tiles(doc,view,caption,pw,ph,payload,ratio,"结构详图",detail_page,viewports);detail_slot=4
     material_views,material_holes,x,material_audit=([],0,x,{}) if concise else _special_material_dxf(doc,payload,model,x,pw,ph,viewports)
     details.extend(material_views);expected_holes+=material_holes
+    if payload.get("aqueduct_substructure_piers"):
+        from .aqueduct_substructure_dxf import detail_sheets
+        pier_views,x = detail_sheets(doc,model,payload,x,pw,ph,viewports)
+        details.extend(pier_views)
     profile_audit=_longitudinal(doc,payload,pw,ph,scale=scale) if include_profile else []
+    if sections_only and payload.get("aqueduct_substructure_piers"):
+        owners = {p["asset_id"] for p in payload["aqueduct_substructure_piers"]}
+        subset = {**payload, "sections": [s for s in payload["sections"] if s["asset_id"] in owners]}
+        profile_audit = _longitudinal(doc,subset,pw,ph,scale=scale)
     plan_audit=_plan(doc,payload,pw,ph,model_origin=(x+1000.,0.)) if include_plan else {}
     if concise:
         from ..services.tunnel_exposure_scope import TUNNEL_EXPOSED_CODE
@@ -1461,7 +1525,8 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
     try:doc.layouts.set_active_layout("横断面001");doc.header["$TILEMODE"]=0
     except KeyError:pass
     source_texts={e.dxf.handle:e.dxf.text for e in model.query("TEXT")}
-    source_mtexts={e.dxf.handle:e.text for e in model.query("MTEXT")}
+    from ezdxf.tools.text import escape_dxf_line_endings
+    source_mtexts={e.dxf.handle:escape_dxf_line_endings(e.text) for e in model.query("MTEXT")}
     # Binary DXF keeps the same editable entities and double-precision values
     # without the text overhead of every vertex in a large section drawing.
     storage="bin" if concise else "asc"
@@ -1558,12 +1623,68 @@ def save_dxf(payload,path,*,interval=20.,all_sections=False,paper="A3",scale=100
         if not texts or not any(any(c.isdigit() for c in text) for text in texts):raise ValueError("实际尺寸标注没有数字")
         dimension_records.append({"handle":dim.dxf.handle,"measurement_m":dim.get_measurement(),"rendered_text":texts})
     if compact_layout.get("strategy")=="single_overview_10_columns":paper="CUSTOM"
-    return {"saved_reopened":True,"audit_errors":0,"saved_no_overlap":True,"saved_viewport_group_isolation_verified":True,"checked_viewport_count":len(checked),"saved_view_bounds":actual_bounds[:len(views)],"display_interval_m":interval,"all_sections":all_sections,"display_section_count":len(views),"complete_section_count":len(payload.get("sections",[])),"sections":views,"paper":paper,"layout_count":len(saved.layouts)-1,"section_layout":compact_layout,"editable_material_holes":holes==expected_holes,"material_hole_count":holes,"plan_included":include_plan,"profile_included":include_profile,"viewports":viewports,"actual_paper_scales_verified":True,"minimum_paper_text_height_mm":2.5,"detail_views":details,"profile":profile_audit,"plan":plan_audit,"excluded_scope":excluded_audit,"supplementary_quantities":supplementary_audit,"special_pipe_materials":material_audit,"text_unicode_saved_verified":True,"cjk_font":"simhei.ttf","dimensions":dimension_records}
+    minimum_text_height = _saved_paper_text_height(saved, groups, checked)
+    substructure_audit = {}
+    if payload.get("aqueduct_substructure_piers"):
+        from .aqueduct_substructure_dxf import audit_substructure_dxf
+        substructure_audit = audit_substructure_dxf(saved, payload, details, viewports)
+    return {"saved_reopened": True, "audit_errors": 0, "saved_no_overlap": True,
+            "saved_viewport_group_isolation_verified": True, "checked_viewport_count": len(checked),
+            "saved_view_bounds": actual_bounds[:len(views)], "display_interval_m": interval,
+            "all_sections": all_sections, "display_section_count": len(views),
+            "complete_section_count": len(payload.get("sections", [])), "sections": views, "paper": paper,
+            "layout_count": len(saved.layouts)-1, "section_layout": compact_layout,
+            "editable_material_holes": holes == expected_holes, "material_hole_count": holes,
+            "plan_included": include_plan, "profile_included": include_profile, "viewports": viewports,
+            "actual_paper_scales_verified": True, "minimum_paper_text_height_mm": minimum_text_height,
+            "detail_views": details, "profile": profile_audit, "plan": plan_audit, "excluded_scope": excluded_audit,
+            "supplementary_quantities": supplementary_audit, "special_pipe_materials": material_audit,
+            "text_unicode_saved_verified": True, "cjk_font": saved.styles.get(_drawing_text_style(saved)).dxf.font,
+            "dimensions": dimension_records, "aqueduct_substructure": substructure_audit}
+
+
+def _saved_paper_text_height(doc, groups, viewports):
+    """Measure saved glyph heights in paper millimetres, including native dimension blocks."""
+    aqueduct = doc.header["$TEXTSTYLE"] == "ttfs0.7"
+    smallest = math.inf
+
+    def measure(entities, paper_factor):
+        nonlocal smallest
+        for entity in entities:
+            kind = entity.dxftype()
+            if kind == "DIMENSION":
+                measure(doc.blocks[entity.dxf.geometry], paper_factor)
+            elif kind in {"MTEXT", "TEXT"}:
+                height = entity.dxf.char_height if kind == "MTEXT" else entity.dxf.height
+                mm = height * paper_factor
+                if aqueduct and (entity.dxf.style != "ttfs0.7" or mm < 2.5 - 1e-7):
+                    raise ValueError(f"渡槽图中文字 {entity.dxf.handle} 的样式或纸面字高不符："
+                                     f"{entity.dxf.style}，{mm:g} mm")
+                smallest = min(smallest, mm)
+
+    for layout in doc.layouts:
+        if layout.name != "Model":
+            measure(layout, 1.)
+    # Tiled groups can appear in several viewports. Their smallest printed text
+    # is at the largest scale denominator (smallest paper/model factor).
+    factors = {}
+    for record in viewports:
+        viewport = doc.entitydb[record["handle"]]
+        factor = viewport.dxf.height / viewport.dxf.view_height
+        for group in record.get("expected_view_ids", [record["view_id"]]):
+            factors[group] = min(factor, factors.get(group, factor))
+    for group, factor in factors.items():
+        measure(groups[group], factor)
+    return smallest if math.isfinite(smallest) else None
 
 
 def _longitudinal(doc,payload,pw,ph,*,scale=1000):
     from shapely.geometry import LineString,box
+    tick_layer = "渡槽标注" if doc.header["$TEXTSTYLE"] == "ttfs0.7" else "标注"
     by=defaultdict(list)
+    pier_groups=defaultdict(list)
+    for pier in payload.get("aqueduct_substructure_piers", ()):
+        pier_groups[pier["asset_id"]].append(pier)
     for s in payload.get("sections",[]):by[s["asset_id"]].append(s)
     audit=[];page=0
     aliases={"design_base":("设计基准","结构净空"),"ground":("原地面","原地面"),"interface":("简化基覆界面","简化基覆界面"),"outer_top":("结构外顶","结构外包"),"outer_bottom":("结构外底","结构外包"),"bedding_bottom":("垫层底","垫层"),"finished":("完成面","完成面"),"construction_floor":("施工槽底","施工边界")}
@@ -1572,12 +1693,20 @@ def _longitudinal(doc,payload,pw,ph,*,scale=1000):
         levels=[longitudinal_values(s) for s in values];start=values[0]["station"];end=values[-1]["station"]
         all_z=[float(z) for v in levels for z in v.values() if isinstance(z,(int,float)) and math.isfinite(z)]
         if not all_z:continue
+        structure_series = []
+        if aid in pier_groups:
+            from .aqueduct_substructure_dxf import longitudinal_contours
+            structure_series, points = longitudinal_contours(doc, pier_groups[aid])
+            if points:
+                all_z.extend(z for _,z in points)
+                start=min(start,min(s for s,_ in points))
+                end=max(end,max(s for s,_ in points))
         low,high=min(all_z),max(all_z);width=pw-70;height=ph-90
         horizontal=float(scale) if scale else _scale_for([start,0,end,1],width,height)
         vertical=float(scale) if scale else _scale_for([0,low,1,high],width,height)
         fx,fz=1000/horizontal,1000/vertical
         keys=sorted(set(k for v in levels for k in v))
-        series=[]
+        series=list(structure_series)
         for key in keys:
             if key.startswith("pipe_"):
                 parts=key.split("_");name=f"管{parts[1]}"+{"axis":"轴","top":"外顶","bottom":"外底","ground":"正上方地面"}[parts[-1]];layer={"axis":"纵断面管轴","top":"纵断面管顶","bottom":"纵断面管底","ground":"原地面"}[parts[-1]]
@@ -1624,10 +1753,11 @@ def _longitudinal(doc,payload,pw,ph,*,scale=1000):
                     count=min(maximum,max(1,math.floor(span/spacing)))
                     return [first+(last-first)*index/count for index in range(count+1)]
                 for station in ticks(a,b,fx,5,30.):
-                    layout.add_line((tx(station),29),(tx(station),32),dxfattribs={"layer":"标注"})
+                    layout.add_lwpolyline([(tx(station),29),(tx(station),32)],dxfattribs={"layer":tick_layer})
                     _paper_text(layout,f"{station:.3f}",(tx(station)-12,27),26)
                 for z in ticks(z0,z1,fz,4,8.):
-                    layout.add_line((29,tz(z)),(32,tz(z)),dxfattribs={"layer":"标注"});_paper_text(layout,f"{z:.3f}",(12,tz(z)+1),20)
+                    layout.add_lwpolyline([(29,tz(z)),(32,tz(z))],dxfattribs={"layer":tick_layer})
+                    _paper_text(layout,f"{z:.3f}",(12,tz(z)+1),20)
                 _paper_text(layout,f"水平1:{horizontal:g}；竖向1:{vertical:g}；分幅{ix+1}/{nx}，高程分幅{iy+1}/{ny}",(20,ph-25),pw-40)
                 _paper_text(layout," / ".join(drawn),(20,ph-32),pw-40)
                 _paper_text(layout,f"本幅桩号 {a:.3f}～{b:.3f}m；高程 {z0:.3f}～{z1:.3f}m",(20,ph-39),pw-40)
@@ -2251,6 +2381,7 @@ def save_plan_envelopes_dxf(payload,path,*,opening_only=False):
 
 
 def _plan(doc,payload,pw,ph,model_origin=(1000000.,0.)):
+    text_style = _drawing_text_style(doc)
     values=[s for s in payload.get("sections",[]) if s.get("center_xy")]
     if not values:return {"ground_point_count":0,"source":"no_saved_plan_positions"}
     centers=np.asarray([s["center_xy"] for s in values],dtype=float);low=centers.min(axis=0);high=centers.max(axis=0)
@@ -2317,7 +2448,7 @@ def _plan(doc,payload,pw,ph,model_origin=(1000000.,0.)):
         if occupied.intersection(cells):return False
         occupied.update(cells);return True
     for e in elements:
-        if e["kind"]=="line":model.add_line(tx(e["start_xy"]),tx(e["end_xy"]),dxfattribs={"layer":"结构外包"})
+        if e["kind"]=="line":model.add_lwpolyline([tx(e["start_xy"]),tx(e["end_xy"])],dxfattribs={"layer":"结构外包"})
         else:
             start=math.degrees(e["start_angle"]);end=math.degrees(e["start_angle"]+e["sweep_angle"])
             if e["sweep_angle"]<0:start,end=end,start
@@ -2345,7 +2476,7 @@ def _plan(doc,payload,pw,ph,model_origin=(1000000.,0.)):
             label=f"K{s['station']:.3f}" if s.get("coordinate_kind")!="pit_local_slice" else f"切片{s.get('local_position',s['station']):.3f}m"
             position=center+r*n+np.array([text_height,text_height])
             if reserve_label(position,label):
-                model.add_text(label,dxfattribs={"height":text_height,"style":"中文","layer":"断面位置","insert":tx(position)});station_label_count+=1
+                model.add_text(label,dxfattribs={"height":text_height,"style":text_style,"layer":"断面位置","insert":tx(position)});station_label_count+=1
     layout=_create_sheet(doc,"平面范围001",pw,ph,"施工范围平面图",payload)
     _paper_text(layout,f"1:{ratio:g}；原点X={low[0]:.3f} Y={low[1]:.3f}",(20,ph-25),pw-40)
     _paper_text(layout,"开挖 / 填筑 / 挖填边界",(20,ph-33),pw-40)
@@ -2366,7 +2497,7 @@ def _plan(doc,payload,pw,ph,model_origin=(1000000.,0.)):
             if position is None:continue
             label_count+=1
             model.add_lwpolyline([tx(point[:2]),tx(position)],dxfattribs={"layer":"地形剖切点"})
-            model.add_text(text,dxfattribs={"height":text_height,"style":"中文","layer":"地形剖切点","insert":tx(position)})
+            model.add_text(text,dxfattribs={"height":text_height,"style":text_style,"layer":"地形剖切点","insert":tx(position)})
     for entity in list(model)[before:]:_view_tag(entity,"plan:full")
     for role in PLAN_BOUNDARY_LAYERS:
         boundary_audit[role+"_polyline_count"]=sum(r["role"]==role for r in boundary_audit["contours"])
@@ -2450,17 +2581,85 @@ def _foundation_export_table(payload):
             measured.get("concrete_volume"),measured.get("excavation_volume"),measured.get("backfill_volume"),measured.get("bedding_volume"),
             _cell_value(member.get("construction") or pit.get("construction")),_cell_value(footprint),
             "已计入工程量汇总，不另相加" if measured else "未匹配计算明细，不按零量理解"])
-    if not records:return None
-    return ("排架扩大基础",["线路","父对象编号","独立基坑编号","基础构件编号","关联柱编号","排架柱序号","排架中心源桩号m","名称",
+    columns = ["线路","父对象编号","独立基坑编号","基础构件编号","关联柱编号","排架柱序号","排架中心源桩号m","名称",
         "沿线基础长m","横向基础宽m","基础厚m","材料","等级","基础底高程m","基础顶高程m","基础范围地形最低高程m","基础范围地形最高高程m",
-        "基础平面面积m2","有效地形覆盖面积m2","所选持力层","采用持力层顶高程m","采用持力层底高程m","进入持力层深度m",
-        "已计基础混凝土m3","已计基坑开挖m3","已计基坑回填m3","已计基坑垫层m3","四侧基坑参数","基础范围地形取高证据","计量归属"],records)
+        "基础平面面积m²","有效地形覆盖面积m²","所选持力层","采用持力层顶高程m","采用持力层底高程m","进入持力层深度m",
+        "已计基础混凝土m³","已计基坑开挖m³","已计基坑回填m³","已计基坑垫层m³","四侧基坑参数","基础地面取高依据","归属分项"]
+    if payload.get("aqueduct_substructure_piers"):
+        from .aqueduct_substructure_tables import extended_foundation_table
+        return extended_foundation_table(payload, columns, records)
+    return ("排架扩大基础", columns, records) if records else None
+
+
+def _rectangular_span(span):
+    return (span.get("section_type") == "aqueduct_rectangular" or span.get("template_id") == "RECT"
+            or span.get("inner_width_m") is not None)
+
+
+def _body_export_table(payload):
+    from .structure_quantity_tables import _route_name
+
+    spans = payload.get("aqueduct_body_spans") or []
+    if not spans:
+        return None
+    rect = any(_rectangular_span(span) for span in spans)
+    has_u = any(not _rectangular_span(span) for span in spans)
+    columns = [
+        ("name", "渡槽"), ("template_id", "槽身型号"), ("span_index", "跨序"),
+        ("span_start", "全跨起桩m"), ("span_end", "全跨终桩m"), ("span", "名义跨度m"),
+        ("net_length", "全跨槽身净长m"), ("tie_count", "全跨拉杆数"),
+        ("station_start", "本段计量起桩m"), ("station_end", "本段计量终桩m"),
+    ]
+    if rect:
+        columns += [("family", "截面形式"), ("inner_width_m", "矩形槽净宽 B（m）"),
+                    ("rect_height", "矩形槽净高 H（m）"), ("base_thickness_m", "底板厚（m）"),
+                    ("inner_chamfer_m", "内倒角水平宽（m）"), ("chamfer_angle_deg", "内倒角（°）")]
+    if has_u:
+        columns += [("inner_radius_m", "内半径 R（m）"), ("u_straight", "直段高（m）")]
+    columns += [("wall_thickness_m", "槽壁厚（m）")]
+    if any(span.get("material_grade") for span in spans):
+        columns += [("material_grade", "混凝土等级")]
+    columns += [
+        ("design_flow", "设计流量Q（m³/s）"), ("roughness", "糙率n"), ("slope_inverse", "水力坡降 1/N"),
+        ("shell_m3", "槽身标准段m³"), ("ribs_m3", "端肋增量m³"), ("haunches_m3", "加腋增量m³"),
+        ("ties_m3", "拉杆增量m³"), ("total_m3", "槽身混凝土合计m³"),
+    ]
+    rows = []
+    for span in spans:
+        rectangular = _rectangular_span(span)
+        values = dict(span, family="矩形" if rectangular else "U形",
+                      rect_height=span.get("inner_height_m", span.get("straight_height_m")) if rectangular else None,
+                      u_straight=None if rectangular else span.get("straight_height_m"))
+        rows.append([_route_name(payload, span), *(values.get(key) for key, _ in columns)])
+    return "渡槽槽身逐跨", ["线路", *(label for _, label in columns)], rows
+
+
+def _style_body_table(workbook):
+    if "渡槽槽身逐跨" not in workbook:
+        return
+    sheet = workbook["渡槽槽身逐跨"]
+    sheet.freeze_panes = "E2"
+    for column in sheet.iter_cols():
+        heading = column[0].value
+        width = sheet.column_dimensions[column[0].column_letter]
+        width.width = max(width.width, 2 * len(heading) + 2)
+        for cell in column[1:]:
+            if isinstance(cell.value, (int, float)):
+                if heading in ("跨序", "全跨拉杆数"):
+                    cell.number_format = "0"
+                elif heading == "糙率n":
+                    cell.number_format = "#,##0.0000"
+                else:
+                    cell.number_format = "#,##0.000"
 
 
 def _supplementary_export_tables(payload):
     """Export adopted inputs and height evidence from the saved result only."""
-    tables=[]
-    from .structure_quantity_tables import trenchless_excavation_table
+    from .structure_quantity_tables import _route_name, trenchless_excavation_table
+    from .aqueduct_substructure_tables import pier_tables
+    tables=list(pier_tables(payload))
+    if body := _body_export_table(payload):
+        tables.append(body)
     bore_table=trenchless_excavation_table(payload)
     if bore_table[2]:
         tables.append(bore_table)
@@ -2585,7 +2784,7 @@ def save_xlsx(payload,path):
     from ..services.workbench_scope import deferred_scope_note
     partial_note=deferred_scope_note(payload)
     if partial_note:summary_title+="（部分计量）"
-    summary.append([("TEST" if not basis and payload.get("test_only") else "")+summary_title,"m³"])
+    summary.append([quantity_title(summary_title, payload), "m³"])
     if partial_note:summary.append(["计量范围",partial_note])
     first_quantity_row=summary.max_row+1
     for key,name in summary_columns:
@@ -2611,6 +2810,10 @@ def save_xlsx(payload,path):
     explanation=wb.create_sheet("计算说明")
     explanation.append(["项目","内容"])
     explanation.append(["结构分类口径",CLASSIFICATION_NOTE])
+    if payload.get("aqueduct_body_spans"):
+        body_note = "标准槽身按净长计量，端肋、加腋和拉杆按各自在本段的实体增量计量，各跨两端各留半个接缝。"
+        summary.append(["参数化槽身混凝土", "各跨分项及合计见“渡槽槽身逐跨”。"])
+        explanation.append(["槽身混凝土积分", body_note])
     if bore_columns:
         explanation.append(["非开挖洞挖口径",trenchless_quantity_note(payload)])
         summary.append(["非开挖洞挖","区段及计量依据见非开挖洞挖明细。"])
@@ -2725,6 +2928,7 @@ def save_xlsx(payload,path):
         for row in wb[title].iter_rows(min_row=2):
             for cell in row:cell.alignment=Alignment(vertical="top",wrap_text=True)
     style_structure_tables(wb,classification_tables)
+    _style_body_table(wb)
     wb.save(path);saved=load_workbook(path,read_only=True,data_only=True)
     try:
         for index,(key,_) in enumerate(summary_columns,first_quantity_row):

@@ -16,7 +16,7 @@ def _load_shared_module(name):
     legacy_name = f"{_LEGACY_PACKAGE}.{name}"
     existing = sys.modules.get(canonical_name) or sys.modules.get(legacy_name)
     if existing is None:
-        existing = importlib.import_module(f"{__name__}.{name}")
+        existing = importlib.import_module(canonical_name)
     else:
         expected = Path(__file__).with_name(f"{name}.py").resolve()
         source = getattr(existing, "__file__", None)
@@ -28,20 +28,20 @@ def _load_shared_module(name):
     return existing
 
 
-# 旧脚本先导入 models 时也必须注册正式包名，否则之后导入节点编解码器
-# 会重新创建枚举，使已构造节点的进出口标识不能被下游提取器识别。
-_package = sys.modules[__name__]
-sys.modules[_CANONICAL_PACKAGE] = _package
-sys.modules[_LEGACY_PACKAGE] = _package
-setattr(importlib.import_module("推求水面线"), "models", _package)
-_enums = _load_shared_module("enums")
-_load_shared_module("pressure_pipe_override")
-_data_models = _load_shared_module("data_models")
-_load_shared_module("profile_state")
+if __name__ == _LEGACY_PACKAGE:
+    # 冻结包的 models/ 和 推求水面线/models/ 是两个搜索目录。旧入口也使用
+    # 正式包的 __path__，这样后续按需导入的编解码器可以从完整目录加载。
+    sys.modules[__name__] = importlib.import_module(_CANONICAL_PACKAGE)
+else:
+    sys.modules[_LEGACY_PACKAGE] = sys.modules[__name__]
+    _enums = _load_shared_module("enums")
+    _load_shared_module("pressure_pipe_override")
+    _data_models = _load_shared_module("data_models")
+    _load_shared_module("profile_state")
 
-StructureType, InOutType = _enums.StructureType, _enums.InOutType
-ChannelNode = _data_models.ChannelNode
-ProjectSettings = _data_models.ProjectSettings
-OpenChannelParams = _data_models.OpenChannelParams
+    StructureType, InOutType = _enums.StructureType, _enums.InOutType
+    ChannelNode = _data_models.ChannelNode
+    ProjectSettings = _data_models.ProjectSettings
+    OpenChannelParams = _data_models.OpenChannelParams
 
-__all__ = ['StructureType', 'InOutType', 'ChannelNode', 'ProjectSettings', 'OpenChannelParams']
+    __all__ = ['StructureType', 'InOutType', 'ChannelNode', 'ProjectSettings', 'OpenChannelParams']

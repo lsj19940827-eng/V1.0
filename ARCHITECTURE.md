@@ -64,8 +64,8 @@
 - `app_渠系计算前端/spillway_steep_chute/principles.py`：泄水渠与陡坡计算原理构建模块，负责把一次计算结果整理成界面、Word 和 Excel 共用的流程、公式、变量、本次代入、结果、说明和来源。
 - `app_渠系计算前端/dxf_common.py`：断面 DXF 共享绘图基础层，负责图层、字体、标注样式、上下标 MTEXT 转换、文本包络估算和自动网格辅助；当前统一把 FANGSONG 中文文字样式宽度因子设为 `0.7`。
 - `app_渠系计算前端/dxf_multi_export.py`：单工况与多工况断面 DXF 共享导出工具，负责共享比例尺、自动网格布局、有效工况过滤和保存；调用方可传入附加表格回调，把本模块专属汇总表追加到断面图网格下方。
-- `app_渠系计算前端/bootstrap.py`：应用启动编排层，负责运行环境、Windows `platform` WMI 阻塞保护、WebEngine 预检、全局样式、共享新 Logo 应用图标和 Windows 任务栏应用标识。
-- `app_渠系计算前端/webengine_diagnostics.py`：启动预检与诊断层，负责收集运行环境摘要、探测 Qt WebEngine 是否可用，并在失败时输出固定格式的诊断信息；标准预检会给首次 WebEngine 冷启动保留 20 秒外层预算，避免可用环境被误判为超时。
+- `app_渠系计算前端/bootstrap.py`：应用启动编排层，负责运行环境、Windows `platform` WMI 阻塞保护、全局样式、共享新 Logo 应用图标和 Windows 任务栏应用标识。
+- `app_渠系计算前端/webview_compat.py` 在面板需要显示内容时创建网页视图并加载 HTML。
 - `calc_渠系计算算法内核/pe_pipe_catalog.py`：PE 管产品规格真源，按 GB/T 13663.2-2018 表 2、表 3 保存离散公称外径 $d_n$ 和公称壁厚 $e_n$，并负责 PE100/PE80、PN、SDR 组合查询和名义计算内径 $d_i=d_n-2e_n$ 的生成；不得用连续插值或理论壁厚替代表格值。
 - `calc_渠系计算算法内核/pipe_product_catalog.py`：非 PE 有压管产品规格真源，按用户指定的 GB/T 13295-2026 保存球墨铸铁管32档DN、插口外径和7个C等级的140个非空壁厚单元格，配套GB/T 17457-2019内衬厚度；另保存SL 702-2015、GB/T 19685-2017的PCCPL/PCCPE公称内径，以及GB/T 21238-2016玻璃钢夹砂管的内径基准系列和只读外径基准系列。DI规格ID含标准版本，K等级明确报错，统一返回规格、名义水力内径、标准依据和适用边界。
 - `calc_渠系计算算法内核/有压管道设计.py`：独立有压管道水力内核；PE调用 `pe_pipe_catalog.py`，球墨铸铁、PCCP、玻璃钢调用 `pipe_product_catalog.py` 生成标准候选，钢管启用尺寸模式时调用 `steel_hydraulic_sizing.py` 反算最小净内径、补厚后按100mm整数倍上取外径并复核；随后统一以水力内径计算面积、流速和水损，并按所选尺寸基准推荐。`DiameterCandidate.D`始终为水力内径（m）；历史结果和显式旧直径API保持原语义；界面旧内径输入先等效换为外径。
@@ -192,7 +192,7 @@
 - `panel.py` 打开“有压管道水力计算”前，会先用当前表3节点检查“现场是否仍有效”；若只是旧的 `_section_sync_ready / _transition_topology_prepared` 没复位，但当前表3和渐变段拓扑仍在，就先把门禁状态修正到内存，再继续打开。
 - 命名有压管道组默认仍由专项模块先算出整组总损失并回写；但 `xx渠` 末尾连续承压中的命名 `有压管道 / 定向钻 / 顶管` 会先拆成逐段成员，表3按逐行结果正式递推，整组总损失只保留在窗口汇总里。
 - `panel.py`、`cad_tools.py` 和 `multi_siphon_dialog.py` 在导入 `utils.*` 前，会先加载 `推求水面线.utils`，让正式包运行时的顶层 `utils` 固定落到项目自带实现。
-- `bootstrap.py` 在创建主窗口前会先调用 `webengine_diagnostics.py` 做标准预检；预检子进程用临时文件承接输出，避免 Chromium 子进程继承 PIPE 后拖住启动。父进程只检查 WebEngine 模块是否存在，不在兼容参数确定前导入它；如果明确检测到 Windows IPC 拒绝访问，会自动切换到 WebEngine 单进程兼容模式，其他预检故障仍显示诊断并阻止启动。创建 `QApplication` 后会统一设置由蓝色新 Logo 本体生成的多尺寸 `icon.ico` 和 Windows 应用标识，并清理启动期临时窗口可能遗留的退出事件；应用只在主窗口关闭事件确认后显式退出。
+- `bootstrap.py` 在授权通过后装配主窗口，首窗显示后加载指定面板及其实际结果页。创建 `QApplication` 后会统一设置由蓝色新 Logo 本体生成的多尺寸 `icon.ico` 和 Windows 应用标识，并清理启动期临时窗口可能遗留的退出事件；应用只在主窗口关闭事件确认后显式退出。
 - `app.py` 启动时只创建首屏“明渠设计”面板，其余模块在 `QStackedWidget` 中保留稳定占位，首次点击或项目恢复需要时再由 `PanelRegistry` 创建并替换占位。旧的 `window.xxx_panel` 属性访问和 `ProjectManager` 按需取面板的契约保持不变。
 - `tools/build.py` 会先按分组校验关键依赖，并复用与 PyInstaller 相同的项目搜索路径；启动主程序和更新助手的 PyInstaller 子进程前，会从 `PATH` 中排除 `codex-primary-runtime/dependencies/native`，防止开发工具附带的 Poppler ICU、libheif UCRT 等 DLL 覆盖目标电脑的 Windows 运行库。`tools/pyinstaller_runtime_wmi_guard.py` 作为自定义运行钩子排在 PyInstaller 标准钩子之前，确保 Python `platform` 不会在项目入口和 Qt 加载前触发 WMI 卡死。水面线模块按完整包 `推求水面线` 收集并显式预检关键子模块，避免冻结环境中的顶层 `core` 同名包抢占。Word 导出依赖缺失时会先直接中止打包，再根据 `UNIVERSAL_PATCH_MIN_VERSION` 选出可覆盖的旧版 manifest 生成通用补丁。补丁是否发布统一走 `tools/patch_policy.py`，删除文件过多、“新增/修改 + 删除”总量过大或补丁接近完整包时，只保留全量包。
 - `tools/release.py` 读取 `patch-info.json` 并执行补丁安全策略。正式发版将完整包与符合策略的补丁包上传到 GitHub Release，附件回读验收通过后将下载地址写入正式 Gist 的 `version.json`。没有符合策略的补丁包时，客户端使用完整包更新。

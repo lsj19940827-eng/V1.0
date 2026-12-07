@@ -9,9 +9,9 @@ from 土石方计算.adapters.workbench_sources import import_workbench_project
 from 土石方计算.services.calculation_selection import replay_calculation_selection
 from 土石方计算.services.construction_defaults import apply_assumed_construction
 from 土石方计算.services.design_profiles import evaluate_profile
-from 土石方计算.services.drawing_bindings import _slice
+from 土石方计算.services.asset_field_paths import _slice
 from test_workbench_supplement_refresh import snapshot
-from test_section_workbench_ui import ui
+from test_section_workbench_ui import click_design_import, ui
 
 
 def imported(source):
@@ -92,7 +92,7 @@ def test_public_range_edit_and_inclusion_survive_refresh_and_saved_reopen_on_new
     app, create, _, warnings = ui
     source = snapshot(kind="明渠-矩形")
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
 
     def edit(dialog):
         dialog.start.setText("110")
@@ -113,7 +113,7 @@ def test_public_range_edit_and_inclusion_survive_refresh_and_saved_reopen_on_new
     for node in source["water_profile_panel"]["calculated_nodes"]:
         node["bottom_elevation"] += 2.
         node["section_params"]["B"] = 3.
-    QTest.mouseClick(reopened.import_button, Qt.LeftButton)
+    click_design_import(reopened)
     app.processEvents()
     assets = [asset for _, asset in reopened._all_assets()]
     assert [(a["station_start"], a["station_end"], a.get("enabled", True)) for a in assets] == [

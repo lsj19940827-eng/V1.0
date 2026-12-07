@@ -1254,38 +1254,28 @@ class MultiSiphonDialog(QDialog):
 
             btn_view = PushButton("查看选中")
 
-            def _view_selected():
-                selected = [
-                    (name, panel)
-                    for i_idx, (name, panel) in enumerate(successful_panels)
-                    if check_vars[i_idx].isChecked()
-                ]
+            def show_results(rows):
+                if not rows:
+                    return
                 dlg.accept()
-                # 逐个显示选中面板的计算结果（与原版行为一致）
-                for sel_name, sel_panel in selected:
-                    # 切换到对应标签页
-                    for tab_idx in range(self.notebook.count()):
-                        if self.notebook.tabText(tab_idx) == sel_name:
-                            self.notebook.setCurrentIndex(tab_idx)
-                            break
-                    # 显示结果（调用面板的结果显示逻辑）
-                    if sel_panel.calculation_result:
-                        sel_panel._suppress_result_display = False
-                        # 填充结果到面板的结果区域
-                        try:
-                            from siphon_hydraulics import HydraulicCore
-                            summary = HydraulicCore.format_result(
-                                sel_panel.calculation_result, show_steps=False)
-                            sel_panel.summary_text.setPlainText(summary)
-                            if sel_panel.calculation_result.calculation_steps:
-                                sel_panel.detail_text.setPlainText(
-                                    sel_panel.calculation_result.calculation_steps)
-                            if hasattr(sel_panel, 'result_notebook'):
-                                sel_panel.result_notebook.setCurrentIndex(1)
-                        except Exception:
-                            pass
+                for row in rows:
+                    _, panel = successful_panels[row]
+                    result = panel.calculation_result
+                    panel._suppress_result_display = False
+                    panel.summary_text.setPlainText(panel._format_result_with_increase(result, show_steps=False))
+                    detail = panel._format_result_with_increase(result, show_steps=True) if result.calculation_steps else ""
+                    panel.detail_text.setPlainText(detail)
+                    panel._detail_text_cache = detail
+                    panel.params_notebook.setCurrentWidget(panel._result_tab)
+                    panel.result_notebook.setCurrentIndex(1 if detail else 0)
+                first_name = successful_panels[rows[0]][0]
+                for index in range(self.notebook.count()):
+                    if self.notebook.tabText(index) == first_name:
+                        self.notebook.setCurrentIndex(index)
+                        break
 
-            btn_view.clicked.connect(_view_selected)
+            btn_view.clicked.connect(lambda: show_results([i for i, box in enumerate(check_vars) if box.isChecked()]))
+            table.cellDoubleClicked.connect(lambda row, column: show_results([row]))
             btn_lay.addWidget(btn_view)
 
         btn_lay.addStretch()

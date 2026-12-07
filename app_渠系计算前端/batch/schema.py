@@ -293,6 +293,8 @@ _EXCEL_HEADER_ALIASES = {
     "圆心角(°)": COL_THETA,
     "不淤流速": COL_V_MIN,
     "不冲流速": COL_V_MAX,
+    "不淤流速(m/s)": COL_V_MIN,
+    "不冲流速(m/s)": COL_V_MAX,
     "转弯半径": COL_TURN_RADIUS,
     "转弯半径(m)": COL_TURN_RADIUS,
     "管材": COL_PIPE_MATERIAL,

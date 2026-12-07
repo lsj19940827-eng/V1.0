@@ -85,6 +85,14 @@ def test_clearance_sizing_dialog_uses_15_percent_default(monkeypatch):
     dialog.close()
 
 
+def test_clearance_sizing_dialog_shows_single_sided_velocity_range(monkeypatch):
+    from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY
+
+    dialog = _new_dialog(monkeypatch, context_overrides={"v_max": UNLIMITED_VELOCITY})
+    assert dialog._metric_labels["v_range"].text() == "V ≥ 0.100 m/s"
+    dialog.close()
+
+
 def test_clearance_sizing_dialog_remembers_last_inputs(monkeypatch):
     """计算成功后，弹窗应跨实例恢复用户上次输入。"""
     prefs_path = _local_prefs_path("clearance_sizing_prefs.json")
@@ -193,12 +201,31 @@ def test_clearance_sizing_dialog_enables_apply_after_valid_calculation(monkeypat
     """弹窗算出有效结果后才允许采用。"""
     dialog = _new_dialog(monkeypatch)
 
-    assert dialog.apply_btn.isEnabled() is False
-    dialog._calculate()
-
+    assert dialog.apply_btn.isEnabled() is True
+    dialog.hb_edit.setText("1.25")
+    assert not dialog.apply_btn.isEnabled()
+    from PySide6.QtTest import QTest
+    QTest.qWait(450)
     assert dialog.apply_btn.isEnabled() is True
     assert dialog.result_payload["success"] is True
-    assert "3." in dialog.result_labels["B"].text()
+    assert float(dialog.result_labels["B"].text().split()[0]) > 0
+    dialog.close()
+
+
+@pytest.mark.parametrize(("field", "value", "label"), [
+    ("q_inc_edit", "nan", "加大流量"),
+    ("freeboard_edit", "inf", "目标净空比例"),
+    ("hb_edit", "-inf", "高宽比"),
+    ("theta_edit", "nan", "圆心角"),
+])
+def test_nonfinite_preview_input_cannot_be_adopted(monkeypatch, tmp_path, field, value, label):
+    dialog = _new_dialog(monkeypatch, prefs_path=tmp_path / "prefs.json")
+    edit = getattr(dialog, field)
+    edit.setText(value)
+    dialog._calculate()
+    assert edit.property("numberValid") is False
+    assert label in dialog.status_label.text()
+    assert dialog.result_payload is None and not dialog.apply_btn.isEnabled()
     dialog.close()
 
 

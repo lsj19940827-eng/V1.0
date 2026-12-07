@@ -27,7 +27,7 @@ def runtime(monkeypatch):
     manager = module.ProjectManager()
     monkeypatch.setattr(manager, '_check_save_before_close', lambda: True)
     monkeypatch.setattr(manager, '_add_recent_project', lambda path: None)
-    monkeypatch.setattr(module.QMessageBox, 'critical', lambda *args: None)
+    monkeypatch.setattr(manager, '_report_error', lambda *args: None)
     yield app, manager, state
     manager.cancel_project_open()
     assert manager._project_open_runner.wait(5000)

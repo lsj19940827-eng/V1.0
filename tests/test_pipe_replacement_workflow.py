@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.engineering_drawings_dialog import ConstructionSectionWorkspace
 from app_渠系计算前端.earthwork.pipe_special_segments import PipeSpecialSegmentsWidget
 from test_default_section_schemes import source
 from test_dedicated_structure_quantities import inputs as structure_inputs
@@ -95,7 +95,7 @@ def test_board_partial_c_geometry_and_display_precision_do_not_create_overrides(
     initial = dn700()
     part = initial["networks"][0]["assets"][0]
     part["construction"]["excavation_slope_right"] = 1.
-    board = EngineeringDrawingsDialog(inputs=initial)
+    board = ConstructionSectionWorkspace(inputs=initial)
     try:
         board.materials_widget.select_mode("station")
         board.scheme_list.setCurrentRow(next(i for i,s in enumerate(board._visible_schemes)
@@ -111,7 +111,7 @@ def test_board_partial_c_geometry_and_display_precision_do_not_create_overrides(
         assert board._collect_overrides()[SLOPE] == .25
         assert WIDTH not in board._collect_overrides()
     finally:
-        board.reject()
+        board.close()
         board.runner.wait(3000)
         board.deleteLater()
         app.processEvents()
@@ -140,7 +140,7 @@ def test_board_parametric_c_section_tracks_draft_and_locates_working_space(app):
     from copy import deepcopy
 
     value = dn700()
-    board = EngineeringDrawingsDialog(inputs=value)
+    board = ConstructionSectionWorkspace(inputs=value)
     try:
         board.materials_widget.select_mode("station")
         adopted = deepcopy(board.updated_inputs["networks"][0]["assets"])
@@ -170,7 +170,7 @@ def test_board_parametric_c_section_tracks_draft_and_locates_working_space(app):
         board.view_mode.setCurrentIndex(board.view_mode.findData("source"))
         assert board.preview_stack.currentWidget() is board.preview and board.preview.source_path
     finally:
-        board.reject()
+        board.close()
         board.runner.wait(3000)
         board.deleteLater()
         app.processEvents()
@@ -178,7 +178,7 @@ def test_board_parametric_c_section_tracks_draft_and_locates_working_space(app):
 
 def test_board_box_paddy_uses_box_walls_and_rectangular_foundation(app):
     data = structure_inputs("rectangular_culvert", {"inner_width": 1.5, "inner_height": 1.2}, z=3., kind="culvert")
-    board = EngineeringDrawingsDialog(inputs=data)
+    board = ConstructionSectionWorkspace(inputs=data)
     try:
         board.scheme_list.setCurrentRow(next(i for i, s in enumerate(board._visible_schemes)
                                              if s["scheme_id"] == "tzk_box_paddy"))
@@ -191,14 +191,14 @@ def test_board_box_paddy_uses_box_walls_and_rectangular_foundation(app):
         updated = board._application_inputs()
         assert quantity(base(updated), "foundation_replacement") == pytest.approx(3.3 * .6 * 10)
     finally:
-        board.reject()
+        board.close()
         board.runner.wait(3000)
         board.deleteLater()
         app.processEvents()
 
 
 def test_board_updates_all_faces_from_drawing_b1_and_preserves_split_work_spaces(app):
-    board = EngineeringDrawingsDialog(inputs=dn700())
+    board = ConstructionSectionWorkspace(inputs=dn700())
     try:
         board.materials_widget.select_mode("station")
         board.scheme_list.setCurrentRow(next(i for i, s in enumerate(board._visible_schemes)
@@ -214,7 +214,7 @@ def test_board_updates_all_faces_from_drawing_b1_and_preserves_split_work_spaces
         assert [c["encasement"][key + "_thickness"] for key in ("side", "top", "bottom")] == [.42] * 3
         assert (c["working_space_left"], c["working_space_right"]) == (.65, .85)
     finally:
-        board.reject()
+        board.close()
         board.runner.wait(3000)
         board.deleteLater()
         app.processEvents()

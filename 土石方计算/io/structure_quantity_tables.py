@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import math
 
+from ..services.quantity_terms import quantity_message, route_display_name
 from ..services.structure_quantities import classified_earthwork
 from ..services.earthwork_scope import NOMINAL_TRENCHLESS_EXCAVATION_RULE, TRENCHLESS_EXCAVATION_RULE
 
@@ -31,7 +32,7 @@ _TRENCHLESS_QUANTITY_NOTE = (
 
 def trenchless_quantity_note(payload):
     if payload.get("trenchless_excavation_policy") == TRENCHLESS_EXCAVATION_RULE:
-        return ("定向钻及顶管按单个圆孔计量。开挖直径自动取公称直径＋2×每侧预留（默认每侧0.20m），"
+        return ("定向钻及顶管按单个圆孔计量。开挖直径自动取公称直径＋2×单侧预留（默认单侧 0.20 m），"
                 "有手填值时采用本段手填的开挖直径。洞挖量＝圆孔面积×计量长度。")
     return _TRENCHLESS_QUANTITY_NOTE.format(diameter=trenchless_diameter_label(payload))
 
@@ -65,7 +66,7 @@ def trenchless_excavation_table(payload, *, channel_name=""):
                      item["pipe_diameter_m"] * 1000 if nominal and item.get("pipe_diameter_m") is not None else item.get("pipe_diameter_m"),
                      item.get("bore_diameter_m"), item.get("bore_area_m2"), item.get("length_m"),
                      length_basis.get(basis, basis), item.get("trenchless_excavation_volume"),
-                     "已计" if measured else "待补资料", item.get("issue")])
+                     "已计" if measured else "待补资料", quantity_message(item["issue"]) if item.get("issue") else None])
     return title, headers, rows
 
 
@@ -92,7 +93,7 @@ def remaining_exclusion_table(payload, *, channel_name=""):
     has_bores = bool(payload.get("trenchless_excavation_rows"))
     rows = [
         [_route_name(payload, item, channel_name=channel_name), item.get("name") or item.get("asset_id"),
-         item.get("station_start"), item.get("station_end"), item.get("reason")]
+         item.get("station_start"), item.get("station_end"), quantity_message(item.get("reason") or "")]
         for item in payload.get("excluded_assets", [])
         if item.get("code") not in scheduled_codes and item not in pending
         and not (has_bores and is_trenchless_exclusion(item))
@@ -170,7 +171,7 @@ def _route_name(payload, row, *, channel_name=""):
         return names.pop() if len(names) == 1 else "有压管道线路"
     if len(names) == 1:
         return names.pop()
-    return "独立基坑" if route == "independent_pits" else route
+    return "独立基坑" if route == "independent_pits" else route_display_name(route)
 
 
 def structure_tables(payload, layer_columns=(), *, include_details=True):
@@ -238,12 +239,12 @@ def style_structure_tables(workbook, tables):
 
 def save_structure_csv(payload, path):
     """Save a standalone classification summary and verify its actual bytes."""
-    from .quantity_policy import overlap_policy_note
+    from .quantity_policy import overlap_policy_note, quantity_title
     from .workbench_drawings import layered_scope_note, layered_volume_columns, section_sampling_note
 
     name, headers, records = structure_tables(payload, layered_volume_columns(payload), include_details=False)[0]
     content = [
-        ["TEST结构分类工程量" if payload.get("test_only") else name, "单位：m³；长度m"],
+        [quantity_title(name, payload), "单位：m³；长度m"],
         ["输入摘要", payload.get("input_hash", "")],
         ["分类说明", CLASSIFICATION_NOTE],
         ["重叠计量口径", overlap_policy_note(payload)],

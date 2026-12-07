@@ -1214,46 +1214,7 @@ def test_import_from_batch_sets_turn_radius_entry_for_uniform_positive_values():
 
 
 @isolated_imports
-def test_choose_roughness_value_returns_selected_value_and_sets_chinese_button_text():
-    module = _load_panel_module()
-    panel = _make_basic_panel(module)
-
-    with _patched_qinput_dialog(1, "0.014    （出现 2 次）") as capture:
-        value = module.WaterProfilePanel._choose_roughness_value(
-            panel,
-            [0.012, 0.014, 0.014],
-            "渠道糙率",
-        )
-
-    assert value == 0.014
-    assert capture.last_dialog.window_title == "选择渠道糙率"
-    assert "同步到表3时" in capture.last_dialog.label_text
-    assert "批量计算中" not in capture.last_dialog.label_text
-    assert capture.last_dialog.ok_button_text == "确定"
-    assert capture.last_dialog.cancel_button_text == "取消"
-    assert capture.last_dialog.combo_items == [
-        "0.012    （出现 1 次）",
-        "0.014    （出现 2 次）",
-    ]
-
-
-@isolated_imports
-def test_choose_roughness_value_returns_none_when_dialog_cancelled():
-    module = _load_panel_module()
-    panel = _make_basic_panel(module)
-
-    with _patched_qinput_dialog(0, "0.014    （出现 2 次）"):
-        value = module.WaterProfilePanel._choose_roughness_value(
-            panel,
-            [0.012, 0.014, 0.014],
-            "渠道糙率",
-        )
-
-    assert value is None
-
-
-@isolated_imports
-def test_import_from_batch_applies_confirmed_general_roughness_to_current_import_rows():
+def test_import_from_batch_preserves_distinct_general_roughness_to_current_import_rows():
     module = _load_panel_module()
     panel = _make_basic_panel(module)
     panel.roughness_edit.setText("0.013")
@@ -1266,8 +1227,8 @@ def test_import_from_batch_applies_confirmed_general_roughness_to_current_import
     with _patched_qinput_dialog(1, "0.014    （出现 1 次）"):
         module.WaterProfilePanel._import_from_batch(panel)
 
-    assert panel.roughness_edit.text() == "0.014"
-    assert panel.node_table.item(0, 24).text() == "0.0140"
+    assert panel.roughness_edit.text() == "0.013"
+    assert panel.node_table.item(0, 24).text() == "0.0120"
     assert panel.node_table.item(1, 24).text() == "0.0140"
     assert panel.node_table.item(2, 24).text() == "0.0160"
 
@@ -1573,28 +1534,17 @@ def test_import_from_batch_keeps_general_roughness_rows_unchanged_when_dialog_ca
 
 
 @isolated_imports
-def test_import_from_batch_prompts_general_roughness_before_writing_table_rows():
+def test_import_from_batch_does_not_prompt_for_distinct_roughness():
     module = _load_panel_module()
     panel = _make_basic_panel(module)
     _prepare_panel_for_batch_import(module, panel, [
         _make_batch_result(building_name="甲", section_type="明渠-矩形", n=0.012),
         _make_batch_result(building_name="乙", section_type="明渠-矩形", n=0.014),
     ])
-    captured = {}
-
-    def _capture(values, label):
-        captured["values"] = list(values)
-        captured["label"] = label
-        captured["row_count_when_prompted"] = panel.node_table.rowCount()
-        return 0.014
-
-    panel._choose_roughness_value = _capture
-
-    module.WaterProfilePanel._import_from_batch(panel)
-
-    assert captured["label"] == "渠道糙率"
-    assert captured["values"] == [0.012, 0.014]
-    assert captured["row_count_when_prompted"] == 0
+    with _patched_qinput_dialog(1, "0.014") as capture:
+        module.WaterProfilePanel._import_from_batch(panel)
+    assert capture.last_dialog is None
+    assert [panel.node_table.item(row, 24).text() for row in range(2)] == ["0.0120", "0.0140"]
 
 
 @isolated_imports
@@ -1623,8 +1573,8 @@ def test_import_from_batch_only_collects_channel_structure_roughness_candidates(
 
     module.WaterProfilePanel._import_from_batch(panel)
 
-    assert captured["label"] == "渠道糙率"
-    assert captured["values"] == [0.014]
+    assert not captured
+    assert panel.roughness_edit.text() == "0.014"
     assert siphon_pairs == [("虹吸", 0.012)]
     assert pressure_pipe_pairs == [("管道", "")]
 
@@ -1649,7 +1599,7 @@ def test_import_from_batch_applies_uniform_general_roughness_without_showing_dia
 
 
 @isolated_imports
-def test_import_from_batch_applies_confirmed_channel_roughness_to_whitelist_rows():
+def test_import_from_batch_preserves_each_hydraulic_structures_roughness():
     module = _load_panel_module()
     panel = _make_basic_panel(module)
     panel.roughness_edit.setText("0.013")
@@ -1663,10 +1613,10 @@ def test_import_from_batch_applies_confirmed_channel_roughness_to_whitelist_rows
     with _patched_qinput_dialog(1, "0.014    （出现 1 次）"):
         module.WaterProfilePanel._import_from_batch(panel)
 
-    assert panel.roughness_edit.text() == "0.014"
-    assert panel.node_table.item(0, 24).text() == "0.0140"
-    assert panel.node_table.item(1, 24).text() == "0.0140"
-    assert panel.node_table.item(2, 24).text() == "0.0140"
+    assert panel.roughness_edit.text() == "0.013"
+    assert panel.node_table.item(0, 24).text() == "0.0120"
+    assert panel.node_table.item(1, 24).text() == "0.0130"
+    assert panel.node_table.item(2, 24).text() == "0.0150"
     assert panel.node_table.item(3, 24).text() == "0.0160"
 
 
@@ -2640,29 +2590,17 @@ def test_auto_calc_turn_radius_falls_back_to_unified_default_value():
         )
     ]
 
-    dialog_module_name = "app_渠系计算前端.water_profile.water_profile_dialogs"
-    saved_dialog_module = sys.modules.get(dialog_module_name)
-    dialog_module = types.ModuleType(dialog_module_name)
-
-    class _FakeTurnRadiusCalcDialog:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def exec(self):
-            return 0
-
-    dialog_module.TurnRadiusCalcDialog = _FakeTurnRadiusCalcDialog
-    sys.modules[dialog_module_name] = dialog_module
-
-    try:
-        module.WaterProfilePanel._auto_calc_turn_radius(panel)
-    finally:
-        if saved_dialog_module is None:
-            sys.modules.pop(dialog_module_name, None)
-        else:
-            sys.modules[dialog_module_name] = saved_dialog_module
-
-    assert panel.turn_radius_edit.text() == "20.0"
+    writes, undos = [], []
+    panel._is_table1_source_row = lambda row: True
+    panel._get_table_turn_radius_text = lambda row: ""
+    panel._is_pressure_pipe_like_node = lambda node: False
+    panel._set_table_cell_text_preserve_flags = lambda *args: writes.append(args)
+    panel._push_node_table_undo = lambda: undos.append(True)
+    panel._recalculate_geometry = lambda: None
+    panel._sync_turn_radius_entry_from_source_rows = lambda: None
+    module.WaterProfilePanel._auto_calc_turn_radius(panel)
+    assert writes == [(0, 7, "20.0")]
+    assert undos == [True]
 
 
 @isolated_imports

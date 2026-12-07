@@ -7,6 +7,8 @@ import html as html_mod
 import re
 from decimal import Decimal, InvalidOperation
 
+from app_渠系计算前端.case_manager import CASE_COLLAPSED_ROWS
+
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -96,8 +98,6 @@ _CASE_NAV_TOGGLE_SS = (
     "color:#1565C0;font-size:12px;font-weight:700;text-align:right;}"
     "QPushButton:hover{color:#0E5DB8;text-decoration:underline;}"
 )
-_CASE_NAV_COLLAPSED_ROWS = 2
-_CASE_NAV_EXPANDED_ROWS = 4
 _Q_TEXT_RE = re.compile(r"Q\s*=\s*([+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?|\?)")
 
 
@@ -204,7 +204,21 @@ class CaseResultNavChip(QPushButton):
                     pressed="#EAF3FF",
                 )
             )
+        self._default_text = self.text()
+        self._default_tooltip = self.toolTip()
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setStyleSheet(self.styleSheet() + "QPushButton:checked {background:#1565c0;color:white;}")
         self.clicked.connect(self._emit_case_requested)
+
+    def apply_case_view(self, custom_label, active):
+        text = self._default_text
+        if custom_label:
+            prefix = f"工况{self.case_idx + 1}"
+            text = custom_label + text[len(prefix):]
+        self.setText(text)
+        self.setToolTip((custom_label + "\n" if custom_label else "") + self._default_tooltip)
+        self.setChecked(active)
 
     def _emit_case_requested(self):
         self.case_requested.emit(self.case_idx)
@@ -320,6 +334,7 @@ class CaseResultNavigationBar(QWidget):
         super().__init__(parent)
         self._chips = []
         self._items = []
+        self._case_strip = None
         self._height_sync_pending = False
         self._syncing_height = False
         self._expanded = False
@@ -363,7 +378,7 @@ class CaseResultNavigationBar(QWidget):
         self._chip_scroll.setWidget(self._chip_host)
         row.addWidget(self._chip_scroll, 1, Qt.AlignTop)
 
-        self._toggle_button = QPushButton("展开", self._card)
+        self._toggle_button = QPushButton("展开全部", self._card)
         self._toggle_button.setCursor(Qt.PointingHandCursor)
         self._toggle_button.setStyleSheet(_CASE_NAV_TOGGLE_SS)
         self._toggle_button.clicked.connect(self._toggle_expanded)
@@ -413,8 +428,23 @@ class CaseResultNavigationBar(QWidget):
             chip.case_requested.connect(self.case_requested.emit)
             self._chips.append(chip)
 
+        if self._case_strip is None:
+            owner = self.parentWidget()
+            while owner is not None:
+                self._case_strip = getattr(owner, "_case_strip", None)
+                if self._case_strip is not None:
+                    self._case_strip.case_views_changed.connect(self._sync_case_views)
+                    break
+                owner = owner.parentWidget()
+        if self._case_strip is not None:
+            self._sync_case_views(self._case_strip._custom_labels, self._case_strip._current_index)
         self._chip_host.set_chips(self._chips)
         self.show()
+        self._schedule_height_sync()
+
+    def _sync_case_views(self, custom_labels, active):
+        for chip in self._chips:
+            chip.apply_case_view(custom_labels.get(chip.case_idx, ""), active == chip.case_idx)
         self._schedule_height_sync()
 
     def is_expanded(self) -> bool:
@@ -491,24 +521,21 @@ class CaseResultNavigationBar(QWidget):
             self._chip_host.setFixedWidth(chip_width)
             self._chip_host._relayout(chip_width)
             total_rows = self._chip_host.row_count_for_width(chip_width)
-            self._can_collapse = total_rows > _CASE_NAV_COLLAPSED_ROWS
+            self._can_collapse = total_rows > CASE_COLLAPSED_ROWS
             if not self._can_collapse:
                 self._expanded = False
 
             visible_rows = total_rows
-            if self._can_collapse:
-                row_limit = _CASE_NAV_EXPANDED_ROWS if self._expanded else _CASE_NAV_COLLAPSED_ROWS
-                visible_rows = min(total_rows, row_limit)
+            if self._can_collapse and not self._expanded:
+                visible_rows = CASE_COLLAPSED_ROWS
 
             content_height = self._chip_host.height_for_rows(total_rows)
             viewport_height = self._chip_host.height_for_rows(visible_rows)
             self._chip_host.setFixedSize(chip_width, max(content_height, viewport_height))
             self._chip_scroll.setFixedHeight(viewport_height)
-            self._chip_scroll.setVerticalScrollBarPolicy(
-                Qt.ScrollBarAsNeeded if total_rows > visible_rows else Qt.ScrollBarAlwaysOff
-            )
+            self._chip_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self._toggle_button.setVisible(self._can_collapse)
-            self._toggle_button.setText("收起" if self._expanded else "展开")
+            self._toggle_button.setText("收起" if self._expanded else "展开全部")
 
             self._card.layout().activate()
             self.layout().activate()

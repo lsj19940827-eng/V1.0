@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Signal
 from PySide6.QtWidgets import QCheckBox, QPushButton
 
 from 土石方计算.services.pipe_construction_defaults import DEFAULT_MANUAL_BACKFILL_HEIGHT_M, PIPE_BACKFILL_HEIGHT_PATH
@@ -119,7 +119,7 @@ def _numeric_fields(source, scheme, required, *, located, terrain_case, fixed_di
                 fields[path] = label
     details = pipe_standard_drawing_details(scheme, terrain_case)
     if located and details and details.shows_crown_partition:
-        fields[PIPE_BACKFILL_HEIGHT_PATH] = "人工夯填至管顶以上"
+        fields[PIPE_BACKFILL_HEIGHT_PATH] = "人工夯实至管顶以上"
     return fields, uniform
 
 
@@ -159,7 +159,7 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
         wall = " / ".join(f"{row['construction_wall_thickness_m'] * 1000:g}" for row in dimensions)
         add_form_value(self.form, "施工壁厚（mm）", wall)
         if NOMINAL not in self._labels:
-            self.form.addRow(section_label("沟槽与构造（m）"))
+            self.form.addRow(section_label("沟槽与构造"))
         if fixed_diameters:
             add_form_value(self.form, "设计管外径", " / ".join(f"{value:g} m" for value in fixed_diameters.values()))
         if not located:
@@ -184,9 +184,11 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
                 edit = add_numeric_parameter(self.form, path, label, self._display_value(source, path))
                 edit.textChanged.connect(self._parameter_changed)
             self.fields[path] = self._focus[path] = edit
+            edit.setProperty("parameter_path", path)
+            edit.installEventFilter(self)
             self._initial[path] = edit.text().strip()
             if path == NOMINAL:
-                self.form.addRow(section_label("沟槽与构造（m）"))
+                self.form.addRow(section_label("沟槽与构造"))
 
         self.review = None
         if located and _GABION in required:
@@ -212,6 +214,21 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
             widths = [_face_value(source, face) for face in _FACES]
             return widths[0] if all(width is not None for width in widths) else None
         return _field_value(source, path)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.FocusIn and (path := watched.property("parameter_path")):
+            self.view.focusParameter(path)
+        return super().eventFilter(watched, event)
+
+    def _highlight_error(self, message, *, focus=False):
+        invalid = None
+        for path, edit in self.fields.items():
+            matches = self._labels[path] in message or path in message
+            set_state(edit, "ewInvalid", matches)
+            if matches and invalid is None:
+                invalid = path
+        if focus and invalid is not None:
+            self.focus_parameter(invalid)
 
     def focus_parameter(self, path):
         if path.startswith(_ENC) and self._uniform:
@@ -360,10 +377,12 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
                 source, defaults = self._resolve(changes)
             missing = self._pending(source, defaults, changes)
         except (TypeError, ValueError, KeyError) as error:
+            self._highlight_error(str(error))
             self.message.setText(str(error))
             self.message.show()
             self.save_parameters.setEnabled(False)
             return
+        self._highlight_error("")
         self.message.hide()
         self.save_parameters.setEnabled(bool(changes))
         self.view.set_section_parameters(source, self._scheme, missing)
@@ -399,6 +418,14 @@ class PipeSpecialParameterEditor(PipeSectionEditorDialog):
         except (TypeError, ValueError, KeyError) as error:
             self.message.setText(str(error))
             self.message.show()
+            self._highlight_error(str(error), focus=True)
             return
         self.values = {**self._base, **changes}
+        apply_to_segment = getattr(self, "apply_to_segment", None)
+        if decision == self.DialogCode.Accepted and apply_to_segment is not None:
+            message = apply_to_segment(self.values)
+            if message:
+                self.message.setText(message)
+                self.message.show()
+                return
         self.done(decision)

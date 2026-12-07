@@ -1481,7 +1481,7 @@ def test_real_jiangjiaba_route_water_hammer_handles_profile_endpoint_tail_gap():
         )
         valid_angle_rows = 0
         bend_rows = 0
-        fold_rows = 0
+        radius_bends = 0
         for group in context.get("pipe_groups") or []:
             if not WaterProfilePanel._is_pressure_pipe_row_segment_group(group):
                 continue
@@ -1510,12 +1510,15 @@ def test_real_jiangjiaba_route_water_hammer_handles_profile_endpoint_tail_gap():
             assert record["status"] == "success"
             if float(record.get("total_bend_loss", 0.0) or 0.0) > 0:
                 bend_rows += 1
-            if (record.get("bend_details", {}) or {}).get("method") == "pressure_pipe_fold":
-                fold_rows += 1
+            bend = record["bend_details"]
+            assert target_node.turn_radius > 0
+            assert bend["turn_radius_m"] == pytest.approx(target_node.turn_radius)
+            if bend["method"] == "pressure_pipe_bend":
+                radius_bends += 1
 
         assert valid_angle_rows == 121
         assert bend_rows == valid_angle_rows
-        assert fold_rows == valid_angle_rows
+        assert radius_bends == valid_angle_rows
         widgets["water_hammer_wall_thickness_edit"].setText("0.1")
         widgets["water_hammer_closing_time_edit"].setText("60")
 

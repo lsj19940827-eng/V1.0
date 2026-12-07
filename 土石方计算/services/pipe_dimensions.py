@@ -54,9 +54,10 @@ def _construction_outer(nominal, wall):
 
 def adopted_construction_diameter_fields(row):
     """Size overrides that are independent of a refreshed hydraulic source."""
+    manual = "manual_construction_outer_m"
     if row.get(CONSTRUCTION_WALL) is None:
-        return ()
-    return tuple(key for key in ("nominal_diameter_m", CONSTRUCTION_WALL, MATERIAL_OUTER)
+        return (manual,) if _positive(row.get(manual)) else ()
+    return tuple(key for key in ("nominal_diameter_m", CONSTRUCTION_WALL, MATERIAL_OUTER, manual)
                  if row.get(key) is not None)
 
 
@@ -80,7 +81,9 @@ def construction_pipe_dimension_values(asset):
                 physical_outer = outer if construction_wall is None else None
                 if physical_outer is None and inner is not None:
                     physical_outer = inner + 2 * (float(actual_wall) + float(lining))
-        if construction_wall is not None:
+        if _positive(row.get("manual_construction_outer_m")):
+            outer = float(row["manual_construction_outer_m"])
+        elif construction_wall is not None:
             outer = _construction_outer(nominal, construction_wall)
         elif outer is None:
             outer = physical_outer or nominal
@@ -157,7 +160,13 @@ def normalize_pipe_dimensions(asset):
                 else row.get("wall_thickness", section.get("wall_thickness")))
         lining = row.get("lining_thickness", section.get("lining_thickness", 0.)) or 0.
         occupied_outer = None
-        if row.get(CONSTRUCTION_WALL) is not None:
+        if _positive(row.get("manual_construction_outer_m")):
+            occupied_outer = float(row["manual_construction_outer_m"])
+            if _positive(wall):
+                outer = row.get(MATERIAL_OUTER)
+            row["outer_diameter"] = occupied_outer
+            sources[path] = "手动指定施工外径"
+        elif row.get(CONSTRUCTION_WALL) is not None:
             occupied_outer = _construction_outer(nominal, row[CONSTRUCTION_WALL])
             if _positive(wall):
                 outer = row.get(MATERIAL_OUTER)

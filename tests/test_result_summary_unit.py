@@ -317,7 +317,7 @@ def test_culvert_summary_still_warns_when_freeboard_really_fails():
 
     items = result_summary.build_result_summary_word_items("culvert", params, result)
 
-    assert ("校核状态 - 净空校核", "需注意") in items
+    assert "低于" in dict(items)["校核状态 - 净空校核"]
 
 
 def test_open_channel_summary_uses_increase_freeboard_when_increase_enabled():
@@ -434,7 +434,8 @@ def test_four_word_reports_insert_key_result_summary_table(monkeypatch, local_tm
     open_dummy._export_plain_text = "明渠水力计算结果\n"
     open_dummy._update_result_display = lambda _result: None
     captured["open"] = []
-    _patch_word_helpers(monkeypatch, open_channel_panel_mod, captured["open"])
+    from app_渠系计算前端 import export_utils
+    _patch_word_helpers(monkeypatch, export_utils, captured["open"])
     open_channel_panel_mod.OpenChannelPanel._build_word_report(open_dummy, str(local_tmp_path / "open.docx"))
 
     aqueduct_params, aqueduct_result = _aqueduct_case()
@@ -477,6 +478,7 @@ def test_four_word_reports_insert_key_result_summary_table(monkeypatch, local_tm
     culvert_dummy._word_export_purpose = ""
     culvert_dummy._word_export_refs = []
     culvert_dummy._word_export_scope = "all"
+    culvert_dummy._draw_case_section = lambda *_args: None
     culvert_dummy._build_culvert_result_text = lambda _params, _result, _detail, _case_num=None: "暗涵水力计算结果\n"
     captured["culvert"] = []
     _patch_word_helpers(monkeypatch, culvert_panel_mod, captured["culvert"])

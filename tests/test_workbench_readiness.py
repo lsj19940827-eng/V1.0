@@ -37,6 +37,7 @@ def test_open_cut_with_complete_construction_still_needs_terrain(terrain_failed,
     (row,) = state.rows
     assert row.status == "pending"
     assert row.awaiting_terrain and row.terrain_spans == row.pending_spans
+    assert not row.construction_pending
 
 
 @pytest.mark.parametrize("archived", [False, True])
@@ -129,8 +130,8 @@ def test_with_terrain_only_the_ready_parts_can_enter_confirmation():
     assert state.ready_count == state.pending_count == 1
     (row,) = state.rows
     assert row.status == "partial" and row.ready_parts == row.pending_parts == 1
-    assert row.ready_spans == ("K0+000 ～ K0+010",)
-    assert row.pending_spans == ("K0+010 ～ K0+040",)
+    assert row.ready_spans == ("K0+000.000 ～ K0+010.000",)
+    assert row.pending_spans == ("K0+010.000 ～ K0+040.000",)
 
 
 def test_missing_terrain_precedes_a_construction_parameter_task():
@@ -140,6 +141,7 @@ def test_missing_terrain_precedes_a_construction_parameter_task():
     state = _readiness(project)
     assert state.action == "terrain" and not state.can_calculate
     assert state.rows[0].row.issues[0].action == "parameters"
+    assert state.rows[0].construction_pending
     assert _readiness(project, terrain_ready=True).action == "task"
 
 

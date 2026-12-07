@@ -113,7 +113,7 @@ def test_async_only_applies_current_success(panel, monkeypatch, action):
         assert applied == [ui_thread]
         assert len(value.calculated_nodes) == 3
         assert value.calculated_nodes[0].water_level == pytest.approx(100)
-        assert value._btn_calc.text() == "执行计算"
+        assert value._btn_calc.text() == "计算水面线"
         assert not errors
     else:
         assert applied == []
@@ -222,7 +222,7 @@ def test_merged_batch_blocks_conflicting_actions_and_checks_table3(panel, monkey
 
 
 @pytest.mark.parametrize("edit_water_input", [False, True])
-def test_repeating_saved_batch_keeps_hydraulic_results_and_their_freshness(panel, tmp_path, edit_water_input):
+def test_repeating_saved_batch_keeps_hydraulic_results_and_their_freshness(panel, tmp_path, monkeypatch, edit_water_input):
     from app_渠系计算前端.batch.schema import COL_D
     from app_渠系计算前端.water_profile.panel import WaterProfileCalculator
     from test_default_pipe_radius_earthwork import batch_workbook
@@ -261,10 +261,23 @@ def test_repeating_saved_batch_keeps_hydraulic_results_and_their_freshness(panel
     assert after["calculated_nodes"] == before["calculated_nodes"]
     assert after["water_result_current"] == before["water_result_current"]
     assert after["merged_section"]["sync_ready"]
-    assert value.btn_earthwork.isEnabled() is not edit_water_input
-
+    assert value.btn_earthwork.isEnabled()
+    transfers, messages = [], []
+    value.earthwork_requested.connect(lambda: transfers.append(True))
+    from app_渠系计算前端.water_profile import panel as water_module
+    monkeypatch.setattr(water_module.InfoBar, "info", lambda title, body, **kwargs: messages.append(title))
+    value.btn_earthwork.click()
+    assert transfers == ([] if edit_water_input else [True])
+    if edit_water_input:
+        assert messages[-1] == "水面线成果待更新"
+    with monkeypatch.context() as patch:
+        patch.setattr(backend, "is_calculation_running", lambda: True)
+        value.btn_earthwork.click()
+        assert messages[-1] == "断面批量计算中"
     backend.input_table.item(0, COL_D).setText("1.4")
-    assert not value._section_sync_ready and not value.btn_earthwork.isEnabled()
+    assert not value._section_sync_ready and value.btn_earthwork.isEnabled()
+    value.btn_earthwork.click()
+    assert messages[-1] == "操作已锁定"
     value._btn_section_calc.click()
     wait_until(app, lambda: not backend.is_calculation_running())
     assert len(outcomes) == 2 and outcomes[-1] is not None

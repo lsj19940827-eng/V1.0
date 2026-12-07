@@ -86,7 +86,7 @@ def test_longitudinal_source_keeps_one_pipeline_and_applies_cover_across_open_cu
     source = panel.pipe_profile_editor
     assert source.isVisible()
     assert source.object_choice.count() == 1 and source.object_choice.isHidden()
-    assert "K0+000 ～ K0+050" in source._object_display.label.text()
+    assert "K0+000.000 ～ K0+050.000" in source._object_display.label.text()
     previews = []
     monkeypatch.setattr(panel, "generate_cover", lambda **payload: previews.append(payload["candidates"]))
     source.source.setCurrentIndex(source.source.findData("cover"))

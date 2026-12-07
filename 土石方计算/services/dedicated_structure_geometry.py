@@ -29,11 +29,12 @@ def is_pipe_bridge(asset):
         and bool(asset.get("section",{}).get("discrete_components")))
 
 
-def aqueduct_foundation_pits(asset, alignment, *, route_id="", parent_asset_id=None):
+def aqueduct_foundation_pits(asset, alignment, *, route_id="", parent_asset_id=None, tin=None):
     """Derive real four-sided excavation routes without duplicating the footing."""
     if asset.get("section_type") not in AQUEDUCT_TYPES and not is_pipe_bridge(asset):
         return []
-    result=[]
+    from .aqueduct_substructure_pits import substructure_pits
+    result=substructure_pits(asset, alignment, route_id=route_id, parent_asset_id=parent_asset_id, tin=tin)
     for member in asset.get("section",{}).get("discrete_components",[]):
         if not member.get("excavate",False):continue
         _active_member(member,None,"right")
@@ -178,8 +179,12 @@ def _tunnel_lining_outer(asset, inner, arc_segments):
 
 
 def dedicated_break_stations(asset):
-    return sorted({float(x[key]) for x in asset.get("section", {}).get("discrete_components", [])
-                   for key in ("station_start", "station_end")})
+    breaks = {float(x[key]) for x in asset.get("section", {}).get("discrete_components", [])
+              for key in ("station_start", "station_end")}
+    if asset.get("section", {}).get("aqueduct_body") is not None:
+        from .aqueduct_body_takeoff import body_stations
+        breaks.update(body_stations(asset))
+    return sorted(breaks)
 
 
 def register_dedicated_components(asset):
@@ -188,6 +193,10 @@ def register_dedicated_components(asset):
     if not is_dedicated_structure(asset) and not (str(asset.get("section_type","")).startswith("circular") and asset.get("section",{}).get("discrete_components")):
         return
     s = asset.setdefault("section", {})
+    if s.get("aqueduct_body") is not None:
+        from .aqueduct_body_takeoff import adopted_layout, validate_body_components
+        adopted_layout(asset)
+        validate_body_components(asset)
     specs = s.setdefault("component_specs", [])
     ids = {x.get("component_id") for x in specs}
     candidates = []
@@ -264,12 +273,16 @@ def dedicated_structure(asset, *, elevation=0., slope=0., arc_segments=64, stati
         discrete_ids={x["component_id"] for x in s.get("discrete_components",[])}
         body_asset["section"]["component_specs"]=[x for x in s.get("component_specs",[])
             if x.get("component_id") not in discrete_ids]
-        result = section_structure(body_asset, elevation=elevation, slope=slope, arc_segments=arc_segments)
+        if s.get("aqueduct_body") is not None:
+            from .aqueduct_body_takeoff import body_structure
+            result = body_structure(asset, body_asset, station, side, elevation, arc_segments)
+        else:
+            result = section_structure(body_asset, elevation=elevation, slope=slope, arc_segments=arc_segments)
         result["section_type"] = typ
         result["dedicated_construction"] = True
         result["measured"] = Polygon()
         result["occupancy"] = result["outer"]
-        if typ in AQUEDUCT_TYPES:
+        if typ in AQUEDUCT_TYPES and not result["outer"].is_empty:
             result["aqueduct_body"] = result["outer"]
         regions = dict(result.get("component_regions",{}))
         foundations = []
@@ -448,7 +461,11 @@ def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top, i
         structure["materials"]["bedding"] = bedding
         structure["measured"] = bedding
     shapes = [g for g in (outer, excavation, bedding) if not g.is_empty]
-    left, right = min(g.bounds[0] for g in shapes), max(g.bounds[2] for g in shapes)
+    if shapes:
+        left, right = min(g.bounds[0] for g in shapes), max(g.bounds[2] for g in shapes)
+        floor = outer.bounds[1]
+    else:
+        left, floor, right, _ = structure["aqueduct_joint_bounds"]
     soil, cropped = _soil_below(ground, left, right, bottom)
     shared=structure.get("shared_excavation_footprints",[])
     if shared:
@@ -469,5 +486,5 @@ def dedicated_construction_on_ground(asset, structure, ground, *, bottom, top, i
     roles = {"permanent":outer,"measured":bedding,"excavation":excavation,"target":target,
              "open_air":open_air,"removal":Polygon()}
     return {"roles":roles,"soil":soil,"target":target,"domain":domain,"ground":cropped,
-            "daylight":[left,right],"target_bounds":[left,right],"floor":outer.bounds[1],
+            "daylight":[left,right],"target_bounds":[left,right],"floor":floor,
             "floor_path":floor_path,"finished_profile":[]}

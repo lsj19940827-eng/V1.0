@@ -324,7 +324,6 @@ FRONTEND_ARCHITECTURE_HIDDEN_IMPORTS = [
     "app_渠系计算前端.batch.engines",
     "app_渠系计算前端.batch.calculation_service",
     "app_渠系计算前端.water_profile.table_state_adapter",
-    "app_渠系计算前端.earthwork.independent_parameter_dialog",
     "app_渠系计算前端.earthwork.project_state",
     "土石方计算.services.construction_templates",
     "土石方计算.adapters.source_adapters",
@@ -353,18 +352,11 @@ INDEPENDENT_EARTHWORK_HIDDEN_IMPORTS = [
     "土石方计算.io.terrain_preprocessor",
     "土石方计算.io.terrain_quality",
     "土石方计算.io.terrain_display",
-    "app_渠系计算前端.earthwork.independent_panel",
     "土石方计算.io.independent_terrain",
-    "土石方计算.io.independent_exporter",
     "土石方计算.core.terrain_sections",
-    "土石方计算.core.site_excavation",
-    "土石方计算.services.independent_calculator",
-    "土石方计算.services.network_calculator",
     "土石方计算.services.network_alignment",
     "土石方计算.services.network_project",
-    "土石方计算.adapters.test_case_network",
     "土石方计算.io.network_exporter",
-    "app_渠系计算前端.earthwork.network_panel",
 ]
 
 COLLECT_SUBMODULE_PACKAGES = [

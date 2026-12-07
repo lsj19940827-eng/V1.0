@@ -16,9 +16,12 @@ class ChoiceDisplay(QWidget):
         layout.addWidget(self.combo, 1)
         layout.addWidget(self.label, 1)
         self.combo.currentIndexChanged.connect(self.refresh)
+        self.combo.model().rowsInserted.connect(self.refresh)
+        self.combo.model().rowsRemoved.connect(self.refresh)
+        self.combo.model().modelReset.connect(self.refresh)
         self.refresh()
 
-    def refresh(self):
+    def refresh(self, *_):
         multiple = self.combo.count() > 1
         self.combo.setVisible(multiple)
         self.label.setVisible(not multiple)

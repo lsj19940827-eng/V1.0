@@ -63,6 +63,7 @@ def test_panel_auto_percent_mode_passes_lookup_percent_to_engine(monkeypatch):
     panel._suppress_result_display = True
     panel.plan_feature_points = _make_two_plan_points()
     panel._turn_n_user_confirmed = True
+    panel.edit_v.setText("2.0")
     panel._v_user_confirmed = True
     panel._num_pipes_user_confirmed = True
     panel.inc_cb.setChecked(True)

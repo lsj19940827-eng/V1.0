@@ -232,7 +232,7 @@ class DXFTerrainReader:
             try:
                 import ezdxf
             except ImportError as exc:
-                raise ImportError("未安装 ezdxf 库，请执行: pip install ezdxf") from exc
+                raise ImportError("当前安装包缺少 DXF 解析组件，请重新安装完整版或联系技术支持。") from exc
             self._doc = ezdxf.readfile(self._path)
 
     @staticmethod

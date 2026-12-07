@@ -6,7 +6,9 @@ import os
 import sys
 import json
 
-from PySide6.QtCore import Qt
+from app_渠系计算前端.velocity_validation import velocity_range_text
+from app_渠系计算前端.hydraulic_panel_actions import mark_numeric_fields
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
@@ -97,7 +99,7 @@ def _pref_number_text(prefs, key, validator):
         value = float(text)
     except ValueError:
         return None
-    return text if validator(value) else None
+    return text if math.isfinite(value) and validator(value) else None
 
 
 def _same_number(left, right, tol=1e-9):
@@ -123,7 +125,20 @@ class HorseshoeClearanceSizingDialog(QDialog):
         self.setStyleSheet(DIALOG_STYLE + self._dialog_extra_style())
 
         self._build_ui()
+        mark_numeric_fields(self.q_inc_edit, self.freeboard_edit, self.hb_edit, self.theta_edit)
         self._load_context()
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(300)
+        self.preview_timer.timeout.connect(self._calculate)
+        for edit in (self.q_inc_edit, self.freeboard_edit, self.hb_edit, self.theta_edit):
+            edit.textChanged.connect(self._schedule_preview)
+        self._calculate()
+
+    def _schedule_preview(self):
+        self.apply_btn.setEnabled(False)
+        self.result_payload = None
+        self.preview_timer.start()
 
     def _dialog_extra_style(self):
         """生成弹窗内部 Fluent 风格补充样式。"""
@@ -172,7 +187,7 @@ class HorseshoeClearanceSizingDialog(QDialog):
         title = QLabel("按加大流量净空比例反推尺寸")
         title.setObjectName("dialogTitle")
         root.addWidget(title)
-        subtitle = QLabel("结果只在点击“采用到当前工况”后回填 θ、B、H直，不会自动执行主计算。")
+        subtitle = QLabel("修改参数即可预览。采用后按当前工况重新计算。")
         subtitle.setObjectName("subTitle")
         root.addWidget(subtitle)
 
@@ -202,14 +217,14 @@ class HorseshoeClearanceSizingDialog(QDialog):
         btn_row.addStretch()
         self.calc_btn = PushButton("计算")
         self.calc_btn.clicked.connect(self._calculate)
-        self.apply_btn = PrimaryPushButton("采用到当前工况")
+        self.apply_btn = PrimaryPushButton("采用并重新计算")
         self.apply_btn.setEnabled(False)
         self.apply_btn.clicked.connect(self._accept_result)
         self.close_btn = PushButton("关闭")
         self.close_btn.clicked.connect(self.reject)
-        btn_row.addWidget(self.calc_btn)
-        btn_row.addWidget(self.apply_btn)
+        self.calc_btn.hide()
         btn_row.addWidget(self.close_btn)
+        btn_row.addWidget(self.apply_btn)
         root.addLayout(btn_row)
 
     def _build_input_group(self):
@@ -324,7 +339,7 @@ class HorseshoeClearanceSizingDialog(QDialog):
         self._metric_labels["Q_design"].setText(f"{q_design:.3f} m³/s")
         self._metric_labels["n"].setText(f"{n:.4f}")
         self._metric_labels["slope_inv"].setText(f"1/{slope_inv:.0f}")
-        self._metric_labels["v_range"].setText(f"{v_min:.3f}~{v_max:.3f} m/s")
+        self._metric_labels["v_range"].setText(velocity_range_text(v_min, v_max, spec=".3f"))
 
         q_inc_text = None
         if self._q_increased_pref_matches_context(prefs, q_design, q_inc, q_source):
@@ -365,9 +380,12 @@ class HorseshoeClearanceSizingDialog(QDialog):
         if not text:
             raise ValueError(f"请输入{label}")
         try:
-            return float(text)
+            value = float(text)
         except ValueError as exc:
             raise ValueError(f"{label}输入无效") from exc
+        if not math.isfinite(value):
+            raise ValueError(f"{label}输入无效")
+        return value
 
     def _calculate(self):
         """执行反推计算。"""
@@ -386,7 +404,7 @@ class HorseshoeClearanceSizingDialog(QDialog):
         self.result_payload = result
         self.apply_btn.setEnabled(True)
         self.status_label.setObjectName("statusOk")
-        self.status_label.setText("已得到可采用尺寸。点击“采用到当前工况”后会回填 θ、B、H直。")
+        self.status_label.setText("已得到可采用尺寸。点击“采用并重新计算”后会回填 θ、B、H直。")
         self.status_label.style().unpolish(self.status_label)
         self.status_label.style().polish(self.status_label)
         self._fill_result(result)
@@ -496,4 +514,5 @@ class HorseshoeClearanceSizingDialog(QDialog):
     def _accept_result(self):
         """采用当前结果并关闭弹窗。"""
         if self.result_payload:
+            self._save_current_inputs()
             self.accept()

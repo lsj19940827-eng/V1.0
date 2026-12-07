@@ -62,6 +62,27 @@ def construction_objects(inputs):
     return _group_objects(inputs, _construction_object)
 
 
+def pipe_trenchless_records(inputs, members, exclusions=None):
+    """Find the existing bore records fully contained in this pipeline's extent."""
+    if not members:
+        return []
+    exclusions = trenchless_exclusions(inputs) if exclusions is None else exclusions
+    if not exclusions:
+        return []
+    if any(_number(part.get(field)) is None for _, part in members for field in ("station_start", "station_end")):
+        return []
+    start, end = pipe_station_bounds(inputs.get("networks", ()), members, exclusions)
+    from .earthwork_scope import trenchless_edit_key
+    matches = {}
+    for record in exclusions:
+        left, right = _number(record.get("station_start")), _number(record.get("station_end"))
+        key = trenchless_edit_key(record, allow_incomplete=True)
+        if key is not None and left is not None and right is not None and start <= left < right <= end:
+            if any(trenchless_intersections([record], owner, start, end) for owner, _ in members):
+                matches[key] = record
+    return list(matches.values())
+
+
 def pipe_station_bounds(networks, members, exclusions):
     """Include adjoining terminal bores unless they connect to an unselected pipe."""
     head_owner, head = min(members, key=lambda member: float(member[1]["station_start"]))

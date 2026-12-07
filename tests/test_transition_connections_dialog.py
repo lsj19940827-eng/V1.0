@@ -2,8 +2,6 @@
 from copy import deepcopy
 import json
 import os
-import sys
-from types import ModuleType
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -40,9 +38,8 @@ def source(*candidates):
 
 
 def service(monkeypatch, callback):
-    module = ModuleType("土石方计算.services.transition_connections")
-    module.apply_transition_candidates = callback
-    monkeypatch.setitem(sys.modules, module.__name__, module)
+    from 土石方计算.services import transition_connections
+    monkeypatch.setattr(transition_connections, "apply_transition_candidates", callback)
 
 
 def test_detected_stations_and_source_elevations_are_visible_without_reentry(app):
@@ -56,7 +53,7 @@ def test_detected_stations_and_source_elevations_are_visible_without_reentry(app
         assert "330.15 → 330.12" in dialog.table.item(0, 4).text()
         assert dialog.selected_rows() == [0]
         assert not dialog.table.item(1, 0).flags() & Qt.ItemIsUserCheckable
-        assert not dialog.table.item(2, 0).flags() & Qt.ItemIsUserCheckable
+        assert dialog.table.item(2, 0).flags() & Qt.ItemIsUserCheckable
         assert not dialog.table.item(3, 0).flags() & Qt.ItemIsUserCheckable
         assert "缺少可靠渠底高程" in dialog.details.toPlainText()
         assert current == original and dialog.updated_inputs is None
@@ -135,7 +132,9 @@ def test_cancel_and_json_draft_restore_preserve_unapplied_values(app):
     dialog = TransitionConnectionsDialog(current)
     dialog.table.item(0, 6).setText("1.65")
     dialog.table.item(1, 0).setCheckState(Qt.Unchecked)
+    dialog.batch_kind.setCurrentIndex(dialog.batch_kind.findData("rectangular_channel"))
     dialog.batch_diameter.setText("1.75")
+    dialog.batch_height.setText("1.25")
     saved = json.loads(json.dumps(dialog.draft_state()))
     dialog.reject()
     reopened = TransitionConnectionsDialog(current, draft_state=saved)
@@ -143,6 +142,8 @@ def test_cancel_and_json_draft_restore_preserve_unapplied_values(app):
         assert reopened.selected_rows() == [0]
         assert reopened.table.item(0, 6).text() == "1.65"
         assert reopened.batch_diameter.text() == "1.75"
+        assert reopened.batch_kind.currentData() == "rectangular_channel"
+        assert reopened.batch_height.text() == "1.25"
         assert reopened.updated_inputs is None and current == original
     finally:
         reopened.reject()
@@ -169,7 +170,7 @@ def test_active_connection_draft_autosaves_and_explicit_discard_only_clears_curr
         state = saved["ui_state"]["connection_draft"]
         assert state["rows"][first]["diameter"] == "2.10" and state["rows"][second]["diameter"] == "2.25"
         def stay(box):
-            assert {b.text() for b in box.buttonGroup.findChildren(QPushButton)} == {"留在此页", "应用并继续", "放弃并继续"}
+            assert {b.text() for b in box.buttonGroup.findChildren(QPushButton)} == {"留在此页", "应用修改并关闭", "放弃修改并关闭"}
             return QDialog.Rejected
         monkeypatch.setattr(MessageBox, "exec", stay)
         dialog.reject()
@@ -277,8 +278,9 @@ def test_connection_elevation_edit_prefills_only_available_controls_and_keeps_in
 
     dialog = TransitionConnectionsDialog(source(item))
     try:
-        assert dialog.manual_profile_button.isEnabled()
-        dialog.manual_profile_button.click()
+        if not partial:
+            dialog.manual_profile_button.click()
+        assert dialog.fields["start_invert"][1].isEnabled()
         assert dialog.fields["start_invert"][1].text() == "330.15"
         assert dialog.fields["end_invert"][1].text() == ("" if partial else "330.12")
         dialog.fields["end_invert"][1].setText("330.1")
@@ -446,24 +448,19 @@ def test_pending_connections_are_visible_and_other_objects_still_calculate(ui, t
     panel._refresh_assets()
     panel.load_terrain_path(terrain_file)
     wait_for(application, lambda: not panel.runner.isRunning())
-    opened = []
-
-    def cancel(dialog):
-        opened.append(dialog.candidates[dialog.table.currentRow()]["candidate_id"])
-        return QDialog.Rejected
-
-    monkeypatch.setattr(TransitionConnectionsDialog, "exec", cancel)
     panel.show()
     panel.section_page_button.click()
-    assert "可算 1" in panel.preparation_status.text()
+    assert panel._tin is not None, panel.messages.toPlainText()
+    assert "可算 1" in panel.preparation_status.text(), panel._workbench_readiness()
     assert "待补 2" in panel.preparation_status.text()
     assert panel.preparation_tasks.topLevelItemCount() == 2
     task_row = panel.preparation_tasks.topLevelItem(1)
     panel._preparation_task_clicked(task_row, 0)
     application.processEvents()
-    assert opened == ["connection-2"]
+    assert panel.section_views.currentWidget() is panel.connection_page
+    assert panel.connection_page.widget().focus_id == "connection-2"
     panel.workbench_calculate.click()
-    assert "待补 2 个" in panel.preflight_count.text()
+    assert "待补 2 段" in panel.preflight_count.text()
     assert panel.calculate_button.text() == "先算已就绪区段"
     panel.calculate_button.click()
     wait_for(application, lambda: not panel.runner.isRunning())
@@ -474,7 +471,8 @@ def test_pending_connections_are_visible_and_other_objects_still_calculate(ui, t
     assert "缺少连接段施工断面" in panel.result_issue_table.item(0, 0).text()
     panel.result_issue_table.selectRow(1)
     panel.result_locate_button.click()
-    assert opened == ["connection-2", "connection-2"]
+    assert panel.section_views.currentWidget() is panel.connection_page
+    assert panel.connection_page.widget().focus_id == "connection-2"
 
 
 def test_only_pending_connection_opens_settings_and_is_advisory_for_strict_scope():
@@ -509,13 +507,11 @@ def test_saved_draft_with_only_pending_connections_can_reopen(ui, tmp_path, monk
     reopened.results_page_button.click()
     assert not reopened.calculate_button.isEnabled()
     action = reopened.results_task_table.itemWidget(reopened.results_task_table.topLevelItem(0), 1)
-    assert action.text() == "设置连接段"
+    assert action.text() == "渐变与衔接缺口"
     assert not reopened.result_scope_button.isEnabled()
-    opened = []
-    monkeypatch.setattr(reopened, "open_transition_connections", lambda *, candidate_id: opened.append(candidate_id))
     action.click()
     application.processEvents()
-    assert opened == ["pending"] and not warnings
+    assert reopened.connection_page.widget().focus_id == "pending" and not warnings
 
 
 def test_apply_current_missing_ip_culvert_passes_cover_geometry_without_other_rows(app, monkeypatch):
@@ -582,23 +578,23 @@ def test_edit_default_connection_keeps_estimated_shape_and_dimensions(app):
         dialog.close()
 
 
-def test_round_connection_wall_mm_round_trips_new_and_legacy_drafts(app):
+def test_round_connection_wall_m_round_trips_new_and_legacy_drafts(app):
     current = source(candidate())
     dialog = TransitionConnectionsDialog(current)
     try:
         label, field = dialog.fields["wall_thickness"]
-        assert "mm" in label.text()
-        field.setText("125")
+        assert "（m）" in label.text()
+        field.setText("0.125")
         assert dialog._override_for(0)["section"]["wall_thickness"] == .125
         saved = dialog.draft_state()
-        assert saved["wall_thickness_unit"] == "mm"
+        assert saved["wall_thickness_unit"] == "m"
         legacy = deepcopy(saved)
-        del legacy["wall_thickness_unit"]
-        legacy["rows"]["connection-1"]["settings"]["circular_culvert"]["wall_thickness"] = "0.125"
+        legacy["wall_thickness_unit"] = "mm"
+        legacy["rows"]["connection-1"]["settings"]["circular_culvert"]["wall_thickness"] = "125"
         for state in (saved, legacy):
             restored = TransitionConnectionsDialog(current, draft_state=state)
             try:
-                assert restored.fields["wall_thickness"][1].text() == "125"
+                assert restored.fields["wall_thickness"][1].text() == "0.125"
                 assert restored._override_for(0)["section"]["inner_diameter"] == pytest.approx(1.55)
             finally:
                 restored.reject()
@@ -685,3 +681,34 @@ def test_setting_missing_invert_keeps_the_suggested_round_culvert_envelope(app):
         ]
     finally:
         dialog.close()
+
+
+def test_connection_write_resolves_other_drafts_and_uses_latest_construction(ui, monkeypatch):
+    from test_pipe_construction_workflow import open_pipe_object
+    app, create, _, _ = ui
+    panel = create()
+    panel._inputs = inputs(pipe=True)
+    panel._inputs["transition_candidates"] = [candidate()]
+    panel._refresh_assets()
+    open_pipe_object(app, panel)
+    panel.pipe_general.edits["construction.working_space_left"].setText("0.91")
+    decisions, adopted = [], []
+    def decide():
+        decisions.append(True)
+        return "stay" if len(decisions) == 1 else "apply"
+    monkeypatch.setattr(panel, "_draft_leave_decision", decide)
+    def apply(current, ids, **kwargs):
+        adopted.append(current["networks"][0]["assets"][0]["construction"]["working_space_left"])
+        return deepcopy(current), {"valid": True}
+    service(monkeypatch, apply)
+    def run(dialog):
+        assert not decisions
+        dialog._apply_current()
+        assert decisions == [True] and not adopted and panel._workspace_has_draft()
+        dialog._apply_current()
+        assert dialog.result() == QDialog.Accepted
+        return dialog.result()
+    monkeypatch.setattr(TransitionConnectionsDialog, "exec", run)
+    panel.open_transition_connections(candidate_id="connection-1")
+    assert decisions == [True, True] and adopted == [.91] and not panel._workspace_has_draft()
+    assert panel._inputs["networks"][0]["assets"][0]["construction"]["working_space_left"] == .91

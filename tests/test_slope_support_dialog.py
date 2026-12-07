@@ -51,7 +51,8 @@ def set_rate(dialog, component_id, value, *, unit=None):
                  if dialog.rates_table.item(row, 5).text() == component_id)
     dialog.rates_table.item(index, 4).setText(str(value))
     if unit:
-        dialog.rates_table.item(index, 3).setText(unit)
+        choice = dialog.rates_table.cellWidget(index, 3)
+        choice.setCurrentIndex(choice.findData(unit))
 
 
 def quantities(dialog):
@@ -90,7 +91,7 @@ def test_new_equal_two_side_support_is_saved_by_adopt_without_separate_save(dial
     dialog.name_edit.setText("两岸草皮")
     dialog.length_edit.setText("10")
     dialog.parameter_edits["slope_width_m"].setText("5")
-    dialog.side_choice.setCurrentIndex(dialog.side_choice.findData(2))
+    dialog.side_choice.button(2).click()
     adopt(dialog)
     assert dialog.result() == QDialog.Accepted
     rows = dialog.updated_inputs["slope_support_rows"]

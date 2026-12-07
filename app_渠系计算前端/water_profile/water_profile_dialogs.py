@@ -3350,7 +3350,8 @@ class PressurePipeConfigDialog(QDialog):
             return
 
         default_name = f"水锤验算明细_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-        filepath, _ = QFileDialog.getSaveFileName(self, "导出水锤验算明细", default_name, "Excel文件 (*.xlsx)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "导出水锤验算明细", default_name, "Excel文件 (*.xlsx)")
         if not filepath:
             return
         if not filepath.lower().endswith(".xlsx"):
@@ -3358,7 +3359,8 @@ class PressurePipeConfigDialog(QDialog):
         try:
             save_water_hammer_export_workbook(filepath, segments)
         except ImportError:
-            fluent_error(self, "缺少依赖", "需要安装 openpyxl 才能导出 Excel。")
+            fluent_error(self, "缺少导出组件", "当前安装包缺少 Excel 导出组件，请安装完整版。")
+            return
         except Exception as exc:
             fluent_error(self, "导出失败", str(exc))
             return
@@ -4256,19 +4258,6 @@ class PressurePipeConfigDialog(QDialog):
         card_lay.addWidget(panel)
         self._apply_basic_water_hammer_result_to_widgets(group, prefill["result"])
 
-    def _update_group_apply_button(self, group, dirty: bool):
-        widgets = self._card_widgets.get(self._group_storage_key(group), {})
-        btn_apply_group = widgets.get("btn_apply_group")
-        if not btn_apply_group:
-            return
-        btn_apply_group.setText("应用*" if dirty else "应用")
-        if dirty:
-            btn_apply_group.setToolTip("参数已修改，尚未应用")
-            btn_apply_group.setStyleSheet("font-weight: bold; color: #E65100;")
-        else:
-            btn_apply_group.setToolTip("")
-            btn_apply_group.setStyleSheet("")
-
     def _set_group_dirty(self, group, dirty: bool):
         cfg = self._radius_configs.setdefault(self._group_storage_key(group), {})
         cfg["dirty"] = bool(dirty)
@@ -4336,26 +4325,25 @@ class PressurePipeConfigDialog(QDialog):
         if btn_unify_d:
             btn_unify_d.setEnabled(not state["d_consistent"])
 
-        self._update_group_apply_button(group, bool(state.get("dirty", False)))
         if radius_status:
             if state.get("dirty", False):
-                radius_status.setText("已修改未应用：当前输入仅预览，点击“应用”后生效")
+                radius_status.setText("已修改，开始计算时采用当前参数")
                 radius_status.setStyleSheet("font-size: 12px; color: #EF6C00;")
             elif state["mixed_radius"] and state["turn_R"] <= 0:
-                radius_status.setText("平面R为混合值：建议先应用统一参数")
+                radius_status.setText("平面R为混合值：可填写统一参数，开始计算时自动采用")
                 radius_status.setStyleSheet("font-size: 12px; color: #EF6C00;")
             elif state["applied"] and state["applied_turn_R"] > 0:
                 ts = state["radius_applied_at"]
                 suffix = f"（{ts}）" if ts else ""
                 radius_status.setText(
-                    f"已应用：R={state['applied_turn_R']:.2f} m, n={state['applied_turn_n']:.3f}{suffix}"
+                    f"已采用：R={state['applied_turn_R']:.2f} m, n={state['applied_turn_n']:.3f}{suffix}"
                 )
                 radius_status.setStyleSheet("font-size: 12px; color: #2E7D32;")
             elif state.get("default_radius") and state["turn_R"]>0:
-                radius_status.setText(f"默认采用 R=3D={state['turn_R']:.3f} m；可修改 R 或 n 后应用")
+                radius_status.setText(f"默认采用 R=3D={state['turn_R']:.3f} m；修改 R 或 n 后开始计算时自动采用")
                 radius_status.setStyleSheet("font-size: 12px; color: #2E7D32;")
             else:
-                radius_status.setText("未应用平面R参数")
+                radius_status.setText("待确认平面R参数（开始计算时自动采用）")
                 radius_status.setStyleSheet("font-size: 12px; color: #546E7A;")
 
         self._refresh_apply_summary_label()
@@ -4435,7 +4423,7 @@ class PressurePipeConfigDialog(QDialog):
                 turn_n_edit.setText(self._fmt_turn_n(turn_n))
             finally:
                 self._syncing_radius = False
-        self._update_group_radius_ui(group, preserve_input=False)
+        self._update_group_radius_ui(group, preserve_input=True)
 
     def _on_group_turn_r_editing_finished(self, group):
         if self._syncing_radius:
@@ -4454,7 +4442,7 @@ class PressurePipeConfigDialog(QDialog):
                 turn_r_edit.setText(self._fmt_radius(turn_r))
             finally:
                 self._syncing_radius = False
-        self._update_group_radius_ui(group, preserve_input=False)
+        self._update_group_radius_ui(group, preserve_input=True)
 
     def _on_unify_group_d_clicked(self, group):
         widgets = self._card_widgets.get(self._group_storage_key(group), {})
@@ -4533,57 +4521,6 @@ class PressurePipeConfigDialog(QDialog):
         self._persist_group_radius_config(group, turn_n, turn_r, force_override)
         self._update_group_radius_ui(group)
         return True, f"R={turn_r:.2f} m, n={turn_n:.3f}"
-
-    def _on_apply_group_clicked(self, group):
-        ok, message = self._apply_group_radius(group)
-        if ok:
-            fluent_info(self, "应用成功", f"组“{self._group_display_name(group)}”已应用：{message}")
-        else:
-            fluent_error(self, "应用失败", f"组“{self._group_display_name(group)}”：{message}")
-
-    def _on_apply_all_groups_clicked(self):
-        selected_groups = []
-        for group in self._pipe_groups or []:
-            widgets = self._card_widgets.get(self._group_storage_key(group), {})
-            force_chk = widgets.get("force_override_chk")
-            if force_chk and force_chk.isChecked():
-                selected_groups.append(group)
-
-        if not selected_groups:
-            self._last_apply_summary = {"ok": 0, "failed": 0, "skipped": len(self._pipe_groups or [])}
-            self._refresh_apply_summary_label()
-            fluent_info(self, "提示", "未勾选“强制覆盖表1”的分组，未执行批量应用")
-            return
-
-        ok_count = 0
-        failed_msgs = []
-        for group in selected_groups:
-            ok, msg = self._apply_group_radius(group)
-            if ok:
-                ok_count += 1
-            else:
-                failed_msgs.append(f"{self._group_display_name(group)}: {msg}")
-
-        self._last_apply_summary = {
-            "ok": ok_count,
-            "failed": len(failed_msgs),
-            "skipped": max(0, len(self._pipe_groups or []) - len(selected_groups)),
-            "failed_messages": failed_msgs,
-        }
-        self._refresh_apply_summary_label()
-
-        if failed_msgs:
-            fluent_error(
-                self,
-                "部分组应用失败",
-                f"成功 {ok_count} 组，失败 {len(failed_msgs)} 组。\n" + "\n".join(failed_msgs[:8]),
-            )
-        else:
-            fluent_info(
-                self,
-                "全部应用完成",
-                f"已应用 {ok_count} 组（仅处理勾选“强制覆盖表1”的分组）",
-            )
 
     def get_turn_radius_payload(self) -> Dict[str, Dict[str, Any]]:
         payload: Dict[str, Dict[str, Any]] = {}
@@ -4683,12 +4620,9 @@ class PressurePipeConfigDialog(QDialog):
             if not route_only_mode and not self._water_hammer_only:
                 radius_toolbar = QHBoxLayout()
                 radius_toolbar.setSpacing(10)
-                self._lbl_apply_summary = QLabel("平面R尚未应用")
+                self._lbl_apply_summary = QLabel("开始计算时自动采用当前平面R参数")
                 self._lbl_apply_summary.setStyleSheet("font-size: 12px; color: #546E7A;")
                 radius_toolbar.addWidget(self._lbl_apply_summary, 1)
-                btn_apply_all = PushButton("应用到全部管道")
-                btn_apply_all.clicked.connect(self._on_apply_all_groups_clicked)
-                radius_toolbar.addWidget(btn_apply_all, 0, Qt.AlignRight)
                 lay.addLayout(radius_toolbar)
                 self._refresh_apply_summary_label()
 
@@ -4747,13 +4681,41 @@ class PressurePipeConfigDialog(QDialog):
             fluent_error(self, "缺少步骤", self._build_missing_xxpipe_route_message(missing_route_keys))
             return
         self._apply_xxpipe_route_missing_highlights([])
+        drafts = [group for group in self._pipe_groups
+                  if self._radius_configs.get(self._group_storage_key(group), {}).get("dirty")]
+        for group in drafts:
+            error = self._radius_draft_error(group)
+            if error:
+                fluent_error(self, "请核对转弯半径", f"{self._group_display_name(group)}：{error}")
+                return
         tunnel_error = self._validate_and_persist_tunnel_group_configs()
         if tunnel_error:
             group_key, message = tunnel_error
             self._focus_tunnel_group_card(group_key)
             fluent_error(self, "隧洞参数不完整", message)
             return
+        for group in drafts:
+            ok, message = self._apply_group_radius(group)
+            if not ok:
+                fluent_error(self, "请核对转弯半径", message)
+                return
+        self._last_apply_summary = {"ok": len(drafts), "failed": 0, "skipped": len(self._pipe_groups) - len(drafts)}
         super().accept()
+
+    def _radius_draft_error(self, group):
+        if not self._is_group_d_consistent(group) or self._suggest_group_d(group) <= 0:
+            return "请先统一管径 D，并填写正值。"
+        widgets = self._card_widgets[self._group_storage_key(group)]
+        for key, label in (("turn_n_edit", "半径倍数"), ("turn_r_edit", "转弯半径")):
+            text = widgets[key].text().strip()
+            if text:
+                try:
+                    value = float(text)
+                    if not math.isfinite(value) or value < 0:
+                        raise ValueError()
+                except ValueError:
+                    return f"{label}须为非负数。"
+        return ""
 
     @staticmethod
     def _pick_size_value(*values) -> int:
@@ -5311,12 +5273,9 @@ class PressurePipeConfigDialog(QDialog):
         row_apply.setSpacing(8)
         force_override_chk = QCheckBox("强制覆盖表1")
         row_apply.addWidget(force_override_chk)
-        radius_status_label = QLabel("未应用平面R参数")
+        radius_status_label = QLabel("待确认平面R参数（开始计算时自动采用）")
         radius_status_label.setStyleSheet("font-size: 12px; color: #546E7A;")
         row_apply.addWidget(radius_status_label, 1)
-        btn_apply_group = PushButton("应用")
-        btn_apply_group.clicked.connect(lambda: self._on_apply_group_clicked(group))
-        row_apply.addWidget(btn_apply_group)
         radius_lay.addLayout(row_apply)
 
         turn_n_edit.textEdited.connect(lambda _txt, g=group: self._on_group_turn_n_changed(g))
@@ -5336,7 +5295,6 @@ class PressurePipeConfigDialog(QDialog):
             'd_status_label': d_status_label,
             'd_target_edit': d_target_edit,
             'btn_unify_d': btn_unify_d,
-            'btn_apply_group': btn_apply_group,
             'route_key': route_key,
         }
         self._card_widgets[group_key] = card_refs
@@ -5358,7 +5316,7 @@ class PressurePipeConfigDialog(QDialog):
 
         force_override_chk.toggled.connect(
             lambda checked, g=group_key: (
-                self._radius_configs.setdefault(g, {}).update({"force_override": bool(checked)}),
+                self._radius_configs.setdefault(g, {}).update({"force_override": bool(checked), "dirty": True}),
                 self._refresh_apply_summary_label()
             )
         )
@@ -6869,7 +6827,7 @@ class BatchChannelConfirmDialog(QDialog):
         super().__init__(parent)
         self.total_count = total_count
         self.gaps_info = gaps_info
-        self.result = {'mode': self.RESULT_MANUAL_EACH, 'params': {}}
+        self.result = {'mode': self.RESULT_CANCELLED, 'params': {}}
         self._template_updates = {}
         self._row_widgets = []
         self._param_undo_stack = []
@@ -7055,7 +7013,10 @@ class BatchChannelConfirmDialog(QDialog):
         # 底部按钮
         btn_lay = QHBoxLayout()
         btn_lay.addStretch()
-        btn_ok = PrimaryPushButton("确定")
+        btn_cancel = PushButton("取消")
+        btn_cancel.clicked.connect(self.reject)
+        btn_lay.addWidget(btn_cancel)
+        btn_ok = PrimaryPushButton("确认补段")
         btn_ok.clicked.connect(self._on_ok)
         btn_ok.setFixedWidth(100)
         btn_ok.setDefault(True)
@@ -7530,13 +7491,9 @@ class BatchChannelConfirmDialog(QDialog):
             self.result = {'mode': self.RESULT_MANUAL_EACH, 'params': {}}
         self.accept()
 
-    def closeEvent(self, event):
-        if fluent_question(self, "确认取消",
-                "关闭后将跳过补段插入，渠段之间可能出现空隙。\n确定要取消吗？"):
-            self.result = {'mode': self.RESULT_CANCELLED, 'params': {}}
-            event.accept()
-        else:
-            event.ignore()
+    def reject(self):
+        self.result = {'mode': self.RESULT_CANCELLED, 'params': {}}
+        super().reject()
 
     def get_result(self):
         return self.result
@@ -7681,7 +7638,8 @@ class OpenChannelDialog(QDialog):
         self._refresh_structure_type_choices()
         pg.addWidget(self.type_combo, 0, 1)
 
-        pg.addWidget(QLabel("底宽 B(m):"), 1, 0)
+        self.width_label = QLabel()
+        pg.addWidget(self.width_label, 1, 0)
         self.edit_B = QLineEdit()
         self.edit_B.setMinimumHeight(_row_h)
         pg.addWidget(self.edit_B, 1, 1)
@@ -7753,6 +7711,9 @@ class OpenChannelDialog(QDialog):
     def _update_type_mode(self, _text=None):
         structure_type = normalize_transition_structure_type(self.type_combo.currentText())
         is_culvert = is_transition_culvert_type(structure_type)
+        width_label = ("圆弧半径 R (m)" if "U形" in structure_type else
+                       "管道直径 D (m)" if "圆形" in structure_type else "底宽 B (m)")
+        self.width_label.setText(width_label)
         self.secondary_label.setText("高度 H(m):" if is_culvert else "边坡 m:")
         self.secondary_input_stack.setCurrentWidget(self.edit_H if is_culvert else self.edit_m)
         self._sync_secondary_input_height()

@@ -80,6 +80,9 @@ class ReplacementDimension(QWidget):
         if not self._manual:
             self._manual = True
             self._show_mode()
+        if self._automatic is not None and _number(self.edit.text()) == self._automatic:
+            self._manual = False
+            self._show_mode()
         self.changed.emit()
 
     def _toggle(self):
@@ -132,7 +135,7 @@ class ReplacementDimension(QWidget):
         else:
             left, right = (_number(construction.get("excavation_slope_"+side)) for side in ("left", "right"))
             if value is not None:
-                text = f"左右开挖坡比均为 1:{_format(value)}，换填按相同坡比收坡。"
+                text = f"最底级开挖坡比为 1:{_format(value)}，换填按相同坡比收坡。"
             elif any(construction.get("excavation_stages_"+side) for side in ("left","right")) or (
                     construction.get("excavation_layer_mode") == "surface_thickness"):
                 text = "本段采用分级或分层开挖，请手动填写换填层的收坡。"

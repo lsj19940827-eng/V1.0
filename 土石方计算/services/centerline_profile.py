@@ -72,7 +72,7 @@ def _design_source(network, asset, reference):
     generated = bool(asset.get("axis_source") == "terrain_and_user_cover_depth"
                      or kind == "terrain_with_user_pipe_top_cover" or asset.get("cover_generation_options"))
     assumed = bool(generated or asset.get("is_assumed") or asset.get("assumptions"))
-    source_label = "TEST设计纵断面" if test else "地形与用户埋深生成" if generated else "假定设计来源" if assumed else "已有设计纵断面" if reference else "已有设计高程-基准未明确"
+    source_label = "试算设计纵断面" if test else "地形与用户埋深生成" if generated else "假定设计来源" if assumed else "已有设计纵断面" if reference else "已有设计高程-基准未明确"
     source = {key: deepcopy(asset[key]) for key in (
         "profile_source", "axis_source", "profile_source_file", "source_identity", "cover_generation_options",
         "axis_preview_sha256", "test_overrides", "assumptions") if key in asset}
@@ -104,7 +104,7 @@ def _designs(network, start, end):
         provenance = _design_source(network, asset, reference)
         label = _LABELS.get(reference, "设计高程（基准未明确）" if reference is None else f"设计高程（{reference}）")
         if provenance["test_only"]:
-            label += "（TEST）"
+            label += "（试算草稿）"
         elif provenance["is_assumed"]:
             label += "（假定/生成来源）"
         row = {"run_id": f"design-{index+1}", "asset_id": identity, "reference": reference,
@@ -432,6 +432,7 @@ def cut_centerline_profile(tin, network, *, station_start=None, station_end=None
     result = {"schema_version": "1.0", "kind": "centerline_longitudinal",
               "route_id": str(network.get("route_id") or network.get("network_id") or network.get("id") or "route"),
               "route_name": str(network.get("route_name") or network.get("name") or network.get("route_id") or "当前线路"),
+              "station_prefix": network.get("station_prefix") or "K",
               "station_start": start, "station_end": end, "sample_step": step,
               "points": points, "missing_ranges": missing, "metadata": metadata}
     _cancel(cancelled)

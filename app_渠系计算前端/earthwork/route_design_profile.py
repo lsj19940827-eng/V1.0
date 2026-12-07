@@ -5,7 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QPushButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from 土石方计算.services.batch_cover_profiles import is_pressure_cover_asset
 from 土石方计算.services.design_profiles import clip_design_profile, normalize_design_profile, pipe_axis_profile
@@ -14,6 +14,7 @@ from 土石方计算.services.earthwork_scope import (
 )
 from 土石方计算.services.section_scheme_bindings import format_station
 from 土石方计算.services.section_geometry import pipe_specs
+from 土石方计算.services.transition_connections import connection_state_label
 
 from .pipe_design_preview import ProfilePreviewPane, ProfilePreviewSeries
 
@@ -68,7 +69,7 @@ class ChannelProfileGroup:
     @property
     def span(self):
         start, end = self.station_bounds
-        return f"{format_station(start, self.station_prefix)} ～ {format_station(end, self.station_prefix)}"
+        return f"{format_station(start, self.station_prefix, fixed_precision=True)} ～ {format_station(end, self.station_prefix, fixed_precision=True)}"
 
     def read_profiles(self):
         for series in self.read_series():
@@ -91,7 +92,7 @@ class ChannelProfileGroup:
                 else:
                     role = {"open_channel": "channel", "aqueduct": "aqueduct", "tunnel": "tunnel",
                             "culvert": "culvert", "siphon": "pipe"}.get(asset.get("kind"), "")
-                yield ProfilePreviewSeries(profile, role)
+                yield ProfilePreviewSeries(profile, role, asset)
         for bore in self.bores:
             span = _asset_span(bore)
             original = bore.get("original_asset_snapshot") or bore
@@ -112,7 +113,7 @@ class ChannelProfileGroup:
         boundaries = {end: f"{name}终点" for _, end, name in rows}
         for start, end, name in sorted(rows):
             boundaries[start] = name
-        return tuple((station, f"{format_station(station, self.station_prefix)} {name}".strip())
+        return tuple((station, f"{format_station(station, self.station_prefix, fixed_precision=True)} {name}".strip())
                      for station, name in sorted(boundaries.items()))
 
 
@@ -191,12 +192,15 @@ class RouteDesignProfilePage(QWidget):
     """Display the adopted longitudinal design and available original ground."""
 
     source_selected = Signal(object)
+    precise_requested = Signal()
+    connection_selected = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("channelDesignProfilePage")
         self._group = None
         self._terrain = None
+        self._source_ranges = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 9, 9, 6)
         layout.setSpacing(6)
@@ -215,29 +219,56 @@ class RouteDesignProfilePage(QWidget):
         self.source_choice = QComboBox()
         self.source_choice.setAccessibleName("设计纵断面管段")
         bar.addWidget(self.source_choice, 1)
+        self.open_source = QPushButton("打开纵断面来源")
+        bar.addWidget(self.open_source)
+        self.open_source.clicked.connect(lambda: self.source_selected.emit(self.source_choice.currentData()))
         self.source_layout.addLayout(bar)
         self.source_choice.activated.connect(lambda _: self.source_selected.emit(self.source_choice.currentData()))
         self.source_box.hide()
         layout.addWidget(self.source_box)
+        self.precise_button = QPushButton("精确剖切与导出…")
+        self.precise_button.clicked.connect(self.precise_requested)
+        layout.addWidget(self.precise_button, alignment=Qt.AlignRight)
+        self.chart.station_clicked.connect(self._open_station)
+        self.chart.connection_clicked.connect(self.connection_selected)
 
-    def mount_source_editor(self, editor, choices, selected):
+    def _open_station(self, station):
+        if self._group:
+            for candidate in self._group.connections:
+                if candidate.get("candidate_id") and candidate["station_start"] <= station <= candidate["station_end"]:
+                    self.connection_selected.emit(candidate["candidate_id"])
+                    return
+        for key, (start, end) in self._source_ranges.items():
+            if start <= station <= end:
+                self.source_selected.emit(key)
+                return
+
+    def set_source_choices(self, choices, ranges, selected):
+        self._source_ranges = ranges
         with QSignalBlocker(self.source_choice):
             self.source_choice.clear()
-            for key, label in choices:
+            for key, label in choices.items():
                 self.source_choice.addItem(label, key)
                 if key == selected:
-                    self.source_choice.setCurrentIndex(self.source_choice.count()-1)
+                    self.source_choice.setCurrentIndex(self.source_choice.count() - 1)
         self.source_box.setVisible(bool(choices))
-        if choices:
-            self.source_layout.addWidget(editor)
-            editor.setProperty("routeProfileSourceBar", True)
-            editor.show()
 
     def set_context(self, group, *, terrain=None):
         if group is self._group and terrain is self._terrain:
             return
         self._group, self._terrain = group, terrain
         self.chart.set_boundaries(group.boundaries() if group else ())
+        intervals = []
+        for candidate in group.connections if group else ():
+            if not candidate.get("candidate_id"):
+                continue
+            start, end = _asset_span(candidate)
+            state = connection_state_label(candidate)
+            ends = " → ".join(str(v or "待补") for v in candidate.get("source_types", ()))
+            label = f"{candidate.get('name') or '连接段'} · {state}\n{ends}　长度 {end-start:g} m"
+            color = {"默认估算": "#69c9c9", "待设置": "#ef9a43", "不计": "#c6bdad"}.get(state, "#b7c2cb")
+            intervals.append((start, end, candidate["candidate_id"], color, label))
+        self.chart.set_connections(intervals)
         self.title.setText(f"{group.name} · 设计纵断面" if group else "设计纵断面")
         if self.isVisible():
             self._start()

@@ -1172,7 +1172,8 @@ def create_text_export_settings_dialog(api_module):
             root.addWidget(footer, 0)
 
             QShortcut(QKeySequence(Qt.Key_Escape), self, self.reject)
-            QShortcut(QKeySequence(Qt.Key_Return), self, self._on_confirm)
+            self._btn_ok.setAutoDefault(False)
+            self._btn_ok.setDefault(False)
             QShortcut(QKeySequence("Ctrl+Up"), self, lambda: self._move_selected_row(-1))
             QShortcut(QKeySequence("Ctrl+Down"), self, lambda: self._move_selected_row(1))
             QShortcut(QKeySequence("Ctrl+Home"), self, lambda: self._move_selected_row_to_edge(True))
@@ -1356,15 +1357,15 @@ def create_text_export_settings_dialog(api_module):
                 action_row = QHBoxLayout()
                 action_row.setContentsMargins(0, 0, 0, 0)
                 action_row.setSpacing(6)
-                btn_preset = PushButton("亭子口模板")
-                btn_preset.setToolTip("应用亭子口二期顶建 / 可研阶段模板")
+                btn_preset = PushButton("可研阶段模板")
+                btn_preset.setToolTip("应用可研阶段纵断面模板")
                 btn_preset.clicked.connect(self._apply_tingzikou_preset)
                 btn_restore = PushButton("恢复推荐")
                 btn_restore.clicked.connect(self._restore_recommended_rows)
                 btn_more = PushButton("更多操作")
                 self._batch_menu = QMenu(self)
                 self._batch_menu.addAction("全部添加", self._enable_all_rows)
-                self._batch_menu.addAction("全部移除", self._disable_all_rows)
+                self._batch_menu.addAction("全部移除", self._confirm_disable_all_rows)
                 btn_more.clicked.connect(lambda: self._batch_menu.popup(btn_more.mapToGlobal(QPoint(0, btn_more.height()))))
                 action_row.addWidget(btn_preset)
                 action_row.addWidget(btn_restore)
@@ -1993,6 +1994,7 @@ def create_text_export_settings_dialog(api_module):
             return self._state.row_items()
 
         def _set_row_enabled(self, rid, enabled, *, show_feedback=False):
+            old_position = self._state.enabled_row_ids.index(rid) if rid in self._state.enabled_row_ids else 0
             body_scroll_value = self._capture_body_scroll_value()
             if not self._state.set_row_enabled(rid, enabled):
                 return
@@ -2010,7 +2012,17 @@ def create_text_export_settings_dialog(api_module):
                     self._ensure_active_selection_visible(),
                 ),
             )
-            # 列表与底部计数就是即时反馈，连续操作时不再弹出遮挡内容的通知。
+            if not enabled:
+                bar = _info_bar().info("已移除导出行", "", parent=self, position=_info_bar_position().TOP_RIGHT, duration=6000)
+                undo = PushButton("撤销", bar)
+                def restore():
+                    if rid not in self._state.enabled_row_ids:
+                        self._state.set_row_enabled(rid, True)
+                        self._state.reorder_enabled_row(rid, old_position)
+                        self._render()
+                    bar.close()
+                undo.clicked.connect(restore)
+                bar.addWidget(undo)
 
         def _toggle_current_row(self, rid=None, *, show_feedback=False):
             rid = str(rid or self._selected_row_id() or "").strip()
@@ -2036,6 +2048,11 @@ def create_text_export_settings_dialog(api_module):
                 position=info_bar_position.TOP_RIGHT,
                 duration=1200,
             )
+
+        def _confirm_disable_all_rows(self):
+            from app_渠系计算前端.styles import fluent_question
+            if self._state.enabled_row_ids and fluent_question(self, "移除全部导出行", "将当前所有行移至候选列表？", yes_text="全部移除", no_text="取消"):
+                self._disable_all_rows()
 
         def _disable_all_rows(self):
             if self._mode_spec["read_only_rows"]:
@@ -2076,7 +2093,7 @@ def create_text_export_settings_dialog(api_module):
             info_bar_position = _info_bar_position()
             info_bar.success(
                 "模板已应用",
-                "已切换为亭子口推荐顺序。",
+                "已采用可研阶段纵断面模板。",
                 parent=self,
                 position=info_bar_position.TOP_RIGHT,
                 duration=1500,
@@ -2147,7 +2164,7 @@ def create_text_export_settings_dialog(api_module):
 
             self._update_row_list_height_policy()
 
-        def _on_confirm(self):
+        def _on_confirm(self, *, close_dialog=True):
             try:
                 parsed = self._state.parsed_basic_values(strict=True)
                 row_items = self._row_data_from_table()
@@ -2193,7 +2210,9 @@ def create_text_export_settings_dialog(api_module):
                     result["profile_row_items"] = row_items
                     self.result = normalize_dialog_defaults(result, mode_spec=self._mode_spec)
                     self.result["profile_row_items"] = row_items
-                self.accept()
+                if close_dialog:
+                    self.accept()
+                return True
             except ValueError as exc:
                 message, key = exc.args
                 if key:

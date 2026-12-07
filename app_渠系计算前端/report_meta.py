@@ -4,11 +4,12 @@
 - ReportMeta: 项目级元数据数据类
 - ProjectSettingsDialog: 全局项目设置对话框（Level 1）
 - ExportConfirmDialog: 导出确认框（Level 2，每次导出时弹出）
-- 持久化: QSettings("SichuanShuifa", "HydroCalc")
+- 工程元数据随 .qxproj 保存，人员默认值随本机保存。
 """
 
 from version import APP_VERSION
 
+from copy import deepcopy
 from typing import List
 
 from PySide6.QtWidgets import (
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget, QDialogButtonBox, QFrame, QSizePolicy,
     QAbstractItemView, QRadioButton, QButtonGroup, QMessageBox,
 )
-from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import QEvent, Qt, QSettings
 from PySide6.QtGui import QFont
 
 from app_渠系计算前端.styles import P, T1, T2, BD, CARD, DIALOG_STYLE
@@ -150,57 +151,60 @@ def _qs() -> QSettings:
     return QSettings(_QSETTINGS_ORG, _QSETTINGS_APP)
 
 
+_PERSONAL_ROLES = ("calculator", "checker", "reviewer", "approver")
+_active_meta = None
+
+
+def new_project_meta() -> ReportMeta:
+    settings = _qs()
+    return ReportMeta(**{role: settings.value(f"report/{role}", "", str) for role in _PERSONAL_ROLES})
+
+
 def load_meta() -> ReportMeta:
-    s = _qs()
-    extra = s.value("report/extra_references", [], type=list)
-    return ReportMeta(
-        project_name=s.value("report/project_name", "", str),
-        design_stage=s.value("report/design_stage", "施工图", str),
-        product_level=s.value("report/product_level", "三级", str),
-        record_number=s.value("report/record_number", "", str),
-        specialty=s.value("report/specialty", "水工", str),
-        calculator=s.value("report/calculator", "", str),
-        checker=s.value("report/checker", "", str),
-        reviewer=s.value("report/reviewer", "", str),
-        approver=s.value("report/approver", "", str),
-        volume_current=s.value("report/volume_current", "", str),
-        volume_total=s.value("report/volume_total", "", str),
-        basic_info=s.value("report/basic_info", "", str),
-        mandatory_clause=s.value("report/mandatory_clause", "无", str),
-        extra_references=list(extra) if extra else [],
-    )
+    return deepcopy(_active_meta) if _active_meta is not None else new_project_meta()
 
 
 def save_meta(meta: ReportMeta):
-    s = _qs()
-    s.setValue("report/project_name", meta.project_name)
-    s.setValue("report/design_stage", meta.design_stage)
-    s.setValue("report/product_level", meta.product_level)
-    s.setValue("report/record_number", meta.record_number)
-    s.setValue("report/specialty", meta.specialty)
-    s.setValue("report/calculator", meta.calculator)
-    s.setValue("report/checker", meta.checker)
-    s.setValue("report/reviewer", meta.reviewer)
-    s.setValue("report/approver", meta.approver)
-    s.setValue("report/volume_current", meta.volume_current)
-    s.setValue("report/volume_total", meta.volume_total)
-    s.setValue("report/basic_info", meta.basic_info)
-    s.setValue("report/mandatory_clause", meta.mandatory_clause)
-    s.setValue("report/extra_references", meta.extra_references)
-    s.sync()
-    if s.status() != QSettings.Status.NoError:
+    """Replace the active project metadata, including during transaction rollback."""
+    global _active_meta
+    settings = _qs()
+    settings.sync()
+    if settings.status() != QSettings.Status.NoError:
         raise OSError("报告设置未能完整写入，请检查配置目录的访问权限。")
+    _active_meta = deepcopy(meta)
+
+
+def _remember_roles(meta, original):
+    settings = _qs()
+    for role in _PERSONAL_ROLES:
+        if getattr(meta, role) != getattr(original, role):
+            settings.setValue(f"report/{role}", getattr(meta, role))
+    settings.sync()
+    if settings.status() != QSettings.Status.NoError:
+        raise OSError("人员设置未能完整写入，请检查配置目录的访问权限。")
 
 
 def load_calc_purpose(module_key: str) -> str:
-    s = _qs()
-    return s.value(f"report/calc_purpose_{module_key}", "", str)
+    return load_meta().calc_purposes.get(module_key, "")
 
 
 def save_calc_purpose(module_key: str, text: str):
-    s = _qs()
-    s.setValue(f"report/calc_purpose_{module_key}", text)
-    s.sync()
+    meta = load_meta()
+    if text:
+        meta.calc_purposes[module_key] = text
+    else:
+        meta.calc_purposes.pop(module_key, None)
+    save_meta(meta)
+
+
+def _mark_project_dirty(dialog):
+    parent = dialog.parentWidget()
+    while parent is not None:
+        manager = getattr(parent, "project_manager", None)
+        if manager is not None:
+            manager.mark_dirty()
+            return
+        parent = parent.parentWidget()
 
 
 # ============================================================
@@ -231,12 +235,12 @@ def _hr() -> QFrame:
 class ProjectSettingsDialog(QDialog):
     """全局项目设置对话框（Level 1）
     包含工程名称、设计阶段、产品级别、人员、基本资料、强标条款、项目特有参考文献。
-    数据持久化到 QSettings。
+    工程字段保存在工程文件，个人角色默认值保存在本机。
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("项目设置 — 计算书信息")
+        self.setWindowTitle("计算书信息")
         self.setMinimumSize(640, 560)
         self.setStyleSheet(DIALOG_STYLE)
         self._meta = load_meta()
@@ -259,7 +263,7 @@ class ProjectSettingsDialog(QDialog):
         grp1 = QGroupBox("工程信息")
         g1lay = QVBoxLayout(grp1)
         g1lay.setSpacing(6)
-        self.ed_project = QLineEdit(); self.ed_project.setPlaceholderText("如：南峰寺水库灌区改扩建工程")
+        self.ed_project = QLineEdit(); self.ed_project.setPlaceholderText("请输入工程名称")
         self.cb_stage = QComboBox(); self.cb_stage.addItems(["规划", "项目建议书", "可行性研究", "初步设计", "招标设计", "施工详图设计"])
         self.cb_level = QComboBox(); self.cb_level.addItems(["一级", "二级", "三级"])
         self.ed_record = QLineEdit(); self.ed_record.setPlaceholderText("可留空")
@@ -319,8 +323,9 @@ class ProjectSettingsDialog(QDialog):
         t3lay.addWidget(self.ref_list, 1)
         ref_btns = QHBoxLayout()
         self.ed_ref_input = QLineEdit()
-        self.ed_ref_input.setPlaceholderText("如：《南峰寺水库初步设计报告》")
+        self.ed_ref_input.setPlaceholderText("输入参考文献名称，按回车添加")
         btn_add_ref = QPushButton("添加"); btn_add_ref.clicked.connect(self._add_ref)
+        self.ed_ref_input.installEventFilter(self)
         btn_del_ref = QPushButton("删除"); btn_del_ref.clicked.connect(self._del_ref)
         ref_btns.addWidget(self.ed_ref_input, 1)
         ref_btns.addWidget(btn_add_ref)
@@ -352,7 +357,9 @@ class ProjectSettingsDialog(QDialog):
         m = self._meta
         self.ed_project.setText(m.project_name)
         idx = self.cb_stage.findText(m.design_stage)
-        if idx >= 0: self.cb_stage.setCurrentIndex(idx)
+        if idx < 0 and m.design_stage:
+            self.cb_stage.addItem(m.design_stage)
+        self.cb_stage.setCurrentText(m.design_stage or "施工详图设计")
         idx = self.cb_level.findText(m.product_level)
         if idx >= 0: self.cb_level.setCurrentIndex(idx)
         self.ed_record.setText(m.record_number)
@@ -367,6 +374,12 @@ class ProjectSettingsDialog(QDialog):
         self.ed_mandatory.setPlainText(m.mandatory_clause or "无")
         for ref in m.extra_references:
             self.ref_list.addItem(QListWidgetItem(ref))
+
+    def eventFilter(self, obj, event):
+        if obj is self.ed_ref_input and event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self._add_ref()
+            return True
+        return super().eventFilter(obj, event)
 
     def _add_ref(self):
         txt = self.ed_ref_input.text().strip()
@@ -398,10 +411,12 @@ class ProjectSettingsDialog(QDialog):
             for i in range(self.ref_list.count())
         ]
         try:
+            _remember_roles(m, load_meta())
             save_meta(m)
         except OSError as exc:
             QMessageBox.critical(self, "保存失败", str(exc))
             return
+        _mark_project_dirty(self)
         self.accept()
 
     def get_meta(self) -> ReportMeta:
@@ -500,14 +515,16 @@ class ExportConfirmDialog(QDialog):
         # 计算依据（只读预览）
         grp2 = QGroupBox("计算依据（规范 + 项目参考文献）")
         g2lay = QVBoxLayout(grp2)
-        refs = self._base_references + self._meta.extra_references
-        ref_lbl = QLabel("\n".join(f"{i+1}、{r}" for i, r in enumerate(refs)))
-        ref_lbl.setWordWrap(True)
-        ref_lbl.setStyleSheet(f"color:{T1}; font-size:12px; padding:4px;")
-        edit_hint = QLabel('（如需修改规范或添加项目文件，请在侧边栏"项目设置"中调整）')
-        edit_hint.setStyleSheet(f"color:{T2}; font-size:11px;")
-        g2lay.addWidget(ref_lbl)
-        g2lay.addWidget(edit_hint)
+        self.ref_lbl = QLabel()
+        self.ref_lbl.setWordWrap(True)
+        self.missing_info = QLabel()
+        self.missing_info.setStyleSheet("color:#a73720;")
+        edit = QPushButton("编辑计算书信息…")
+        edit.clicked.connect(self._edit_meta)
+        g2lay.addWidget(self.ref_lbl)
+        g2lay.addWidget(self.missing_info)
+        g2lay.addWidget(edit, 0, Qt.AlignRight)
+        self._refresh_meta()
         root.addWidget(grp2)
 
         root.addStretch()
@@ -525,8 +542,24 @@ class ExportConfirmDialog(QDialog):
         btns.addWidget(self.btn_ok)
         root.addLayout(btns)
 
+    def _edit_meta(self):
+        dialog = ProjectSettingsDialog(self)
+        if dialog.exec():
+            self._meta = dialog.get_meta()
+            self._refresh_meta()
+
+    def _refresh_meta(self):
+        self.ref_lbl.setText("\n".join(f"{i}、{ref}" for i, ref in enumerate(self.get_references(), 1)))
+        missing = [label for label, value in (("工程名称", self._meta.project_name), ("基本资料", self._meta.basic_info)) if not value.strip()]
+        self.missing_info.setText("待补充：" + "、".join(missing))
+        self.missing_info.setVisible(bool(missing))
+
     def _on_accept(self):
-        save_calc_purpose(self.module_key, self.ed_purpose.toPlainText().strip())
+        purpose = self.ed_purpose.toPlainText().strip()
+        custom = purpose if purpose != self._auto_purpose.strip() else ""
+        if custom != load_calc_purpose(self.module_key):
+            save_calc_purpose(self.module_key, custom)
+            _mark_project_dirty(self)
         self.accept()
 
     def get_calc_purpose(self) -> str:

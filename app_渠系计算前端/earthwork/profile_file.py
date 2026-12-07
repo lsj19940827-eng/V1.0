@@ -55,6 +55,9 @@ def _dxf_geometry(curve):
     return {"vertices": [point[:2] for point in points], "bulges": [point[2] for point in points]}
 
 
+DXF_COORDINATE_UNITS = {1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
+
+
 def read_dxf_candidates(path, *, reference="pipe_axis"):
     """Read each model-space polyline independently, including its CAD identity."""
     import ezdxf
@@ -86,6 +89,21 @@ def read_dxf_candidates(path, *, reference="pipe_axis"):
                    "declared_dxf_units": units, "source_insunits": units}
 
 
+def read_dxf_curves(paths, token=None):
+    curves, errors = [], []
+    for path in dict.fromkeys(paths):
+        if token:
+            token.raise_if_cancelled()
+        try:
+            lines, source = read_dxf_candidates(path)
+            lines.sort(key=lambda line: line.get("profile", {}).get("station_start", float("inf")))
+            units = DXF_COORDINATE_UNITS.get(source.get("declared_dxf_units"), "m")
+            curves.extend(dict(line, source=source, units=units) for line in lines)
+        except (ValueError, OSError) as error:
+            errors.append(f"{Path(path).name}：{error}")
+    return curves, errors
+
+
 def read_profile_file(path, *, reference, units, dxf_only=False):
     from 土石方计算.services.design_profiles import normalize_design_profile
 
@@ -96,7 +114,7 @@ def read_profile_file(path, *, reference, units, dxf_only=False):
     if suffix == ".dxf":
         items, source = read_dxf_candidates(path, reference=reference)
         if len(items) != 1:
-            raise ValueError("此文件含多条多段线，请在“工程与地形”的管线纵断面中导入并核对匹配结果")
+            raise ValueError("此文件含多条多段线，请在「2 断面与施工 → 纵断面来源」导入并核对匹配结果")
         if "error" in items[0]:
             raise ValueError(items[0]["error"])
         return items[0]["profile"], dict(source, coordinate_units=units), None

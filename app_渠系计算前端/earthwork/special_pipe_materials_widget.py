@@ -348,11 +348,29 @@ class SpecialPipeMaterialsWidget(QWidget):
         if index < 0:
             return
         rows = self._state()["rows"]
+        removed = rows[index]
+        history = getattr(self, "edit_history", None)
+        before = history.snapshot() if history else None
+        original = deepcopy(rows)
+        owner = self._active_id
         rows.pop(index)
         self._building = True
         self._render_rows(rows)
         self._building = False
         self._changed()
+        label = "删除材料记录 " + str(removed.get("name") or index + 1)
+        if history:
+            history.record(label, before)
+            return
+        from .undo_feedback import offer_undo
+        def restore():
+            if self._active_id != owner or self._state()["rows"] != rows:
+                return False
+            self._building = True
+            self._render_rows(original)
+            self._building = False
+            self._changed()
+        offer_undo(self, "已" + label, restore)
 
     def import_station_rows(self):
         group = self.group()

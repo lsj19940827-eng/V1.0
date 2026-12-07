@@ -4,7 +4,6 @@ from copy import deepcopy
 import pytest
 
 from app_渠系计算前端.earthwork.pipe_special_segments import PipeSpecialSegmentsWidget
-from app_渠系计算前端.earthwork.segment_parameter_dialog import LocatedSegmentParameters
 from test_default_section_schemes import source
 from test_special_pipe_materials import group, selected
 from test_special_pipe_materials_ui import app
@@ -242,28 +241,19 @@ def test_empty_single_pipe_prioritizes_dn_and_does_not_save_new_table_values_as_
     candidate, _ = draft_section_scheme_fields(actual, scheme, {})
     candidate["section_scheme_binding"] = {"scheme_id": scheme["scheme_id"], "scheme_snapshot": scheme}
     required = set(scheme["required_fields"])
-    dialog = LocatedSegmentParameters(candidate, scheme, required, required, "K", None, general=actual)
+    from app_渠系计算前端.earthwork.pipe_special_parameter_editor import PipeSpecialParameterEditor
+    dialog = PipeSpecialParameterEditor(candidate, scheme, required, {}, lambda values: draft_section_scheme_fields(actual, scheme, values),
+                                       None, located=True, title=scheme["title"], terrain_case=None)
     try:
-        dialog.show()
-        app.processEvents()
-        preview = dialog.parameter_preview
-        assert preview.first_missing == "section.nominal_diameter_m"
-        assert dialog.pipe_table.currentColumn() == 6 and dialog.pipe_table.hasFocus()
-        assert "先填规格" in preview.pending_count.text()
-        dialog.pipe_table.item(0, 6).setText("700")
-        app.processEvents()
-        assert preview.first_missing == "construction.foundation_replacement.side_slope"
-        assert preview.pending_list.count() == 1
+        dialog.fields["section.nominal_diameter_m"].setText("700")
         assert float(dialog.fields["construction.working_space_left"].text()) == pytest.approx(.8)
-        assert float(dialog.fields["construction.foundation_replacement_width"].text()) == pytest.approx(2.60621778, abs=1e-5)
-        dialog.replacement_dimensions[preview.first_missing].edit.setText(".4")
+        slope = "construction.foundation_replacement.side_slope"
+        dialog.replacement_dimensions[slope].edit.setText(".4")
         dialog.accept()
-        assert dialog.result() == QDialog.Accepted, warnings
-        changes = dialog.adopted_changes()
-        assert changes["construction.foundation_replacement.side_slope"] == .4
-        assert not ({"construction.working_space_left", "construction.working_space_right",
-                     "construction.pipe_seat.extension", "construction.pipe_seat.base_thickness",
-                     "construction.foundation_replacement_width"} & changes.keys())
+        assert dialog.result() == QDialog.Accepted, dialog.message.text()
+        assert dialog.values[slope] == .4
+        assert not {"construction.working_space_left", "construction.working_space_right",
+                    "construction.foundation_replacement_width"} & dialog.values.keys()
     finally:
         dialog.close()
 
@@ -275,18 +265,6 @@ def test_second_pipe_can_remove_and_restore_the_shared_drawing_size(app):
     from 土石方计算.services.pipe_dimensions import mark_imported_pipe_diameter
     mark_imported_pipe_diameter(actual)
     scheme = selected("tzk_pipe_d")
-    candidate, _ = draft_section_scheme_fields(actual, scheme, {})
-    candidate["section_scheme_binding"] = {"scheme_id": scheme["scheme_id"], "scheme_snapshot": scheme}
-    required = set(scheme["required_fields"])
-    dialog = LocatedSegmentParameters(candidate, scheme, required, required, "K", None, general=actual)
-    try:
-        assert float(dialog.fields["construction.working_space_left"].text()) == .8
-        dialog.pipe_table.item(1, 6).setText("350")
-        app.processEvents()
-        assert float(dialog.fields["construction.working_space_left"].text()) == .5
-        assert dialog.parameter_preview.size_input is None
-        dialog.pipe_table.item(1, 6).setText("700")
-        app.processEvents()
-        assert float(dialog.fields["construction.working_space_left"].text()) == .8
-    finally:
-        dialog.close()
+    for nominal, workspace in ((.7, .8), (.35, .5), (.7, .8)):
+        candidate, _ = draft_section_scheme_fields(actual, scheme, {"section.pipes[2].nominal_diameter_m": nominal})
+        assert candidate["construction"]["working_space_left"] == pytest.approx(workspace)

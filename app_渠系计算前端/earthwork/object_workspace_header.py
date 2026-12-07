@@ -1,6 +1,6 @@
 """Object identity and actions shared by construction workspaces."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QLabel, QVBoxLayout, QWidget
 
 from .theme import set_role
 
@@ -30,6 +30,13 @@ class ObjectWorkspaceHeader(QWidget):
         self.meta.setWordWrap(True)
         set_role(self.meta, "subtitle")
         layout.addWidget(self.meta)
+
+    def add_action(self, title, callback):
+        button = QPushButton(title)
+        self.actions.addWidget(button)
+        button.clicked.connect(callback)
+        button.hide()
+        return button
 
     def set_status(self, text, role="chip"):
         self.badge.setText(text)

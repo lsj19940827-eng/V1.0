@@ -121,6 +121,7 @@ class TerrainPlanMixin:
         self.terrain_fit_button = QPushButton("还原视图")
         self.terrain_fit_button.setToolTip("恢复当前范围的全图；在图上滚动鼠标滚轮可放大或缩小。")
         self.terrain_fit_button.setEnabled(False)
+        self.terrain_fit_button.hide()
         self.terrain_fit_button.clicked.connect(self._reset_terrain_zoom)
         toolbar.addWidget(self.terrain_fit_button)
         self.terrain_expand_button = QPushButton("放大查看")
@@ -172,9 +173,12 @@ class TerrainPlanMixin:
         self.terrain_canvas = _TerrainPlanCanvas(self.terrain_figure)
         self.terrain_canvas.setObjectName("terrainPlanCanvas")
         self.terrain_canvas.setAccessibleName("地形与线路平面图")
-        self.terrain_canvas.setToolTip("滚轮以鼠标位置为中心缩放，双击图面放大查看。")
+        self.terrain_canvas.setToolTip("拖动平移，滚轮缩放，双击放大查看。")
         self.terrain_canvas.mpl_connect("scroll_event", self._zoom_terrain_plan)
         self.terrain_canvas.mpl_connect("button_press_event", self._terrain_plan_clicked)
+        self._map_drag = None
+        self.terrain_canvas.mpl_connect("motion_notify_event", self._pan_terrain_plan)
+        self.terrain_canvas.mpl_connect("button_release_event", self._end_terrain_pan)
         self.terrain_canvas.mpl_connect("motion_notify_event", self._show_plan_coordinates)
         self.terrain_canvas.mpl_connect("figure_leave_event", self._show_plan_coordinates)
         self.terrain_canvas.setMinimumSize(280, 240)
@@ -200,6 +204,10 @@ class TerrainPlanMixin:
             number.setAlignment(Qt.AlignCenter)
             guide_layout.addWidget(number, index, 0)
             guide_layout.addWidget(action, index, 1, Qt.AlignLeft)
+        formats = QLabel("工程 .qxproj　地形 DWG / DXF、测点表、网格")
+        formats.setWordWrap(True)
+        set_role(formats, "muted")
+        guide_layout.addWidget(formats, 3, 0, 1, 2)
         plot_layout.addWidget(self.terrain_guide, 0, 0, Qt.AlignCenter)
         layout.addLayout(plot_layout, 1)
         footer = QHBoxLayout()
@@ -260,6 +268,7 @@ class TerrainPlanMixin:
         axes.set_xlim(*xlim)
         axes.set_ylim(*ylim)
         self.terrain_fit_button.setEnabled(True)
+        self.terrain_fit_button.show()
         self.terrain_canvas.show_zoom(axes)
 
     def _reset_terrain_zoom(self):
@@ -269,11 +278,34 @@ class TerrainPlanMixin:
         axes.set_xlim(*xlim)
         axes.set_ylim(*ylim)
         self.terrain_fit_button.setEnabled(False)
+        self.terrain_fit_button.hide()
         self.terrain_canvas.draw_idle()
 
     def _terrain_plan_clicked(self, event):
         if event.dblclick and event.button == MouseButton.LEFT:
             self._toggle_enlarged_terrain_plan()
+        elif event.button in (MouseButton.LEFT, MouseButton.MIDDLE) and event.inaxes and event.inaxes.has_data():
+            axes = event.inaxes
+            self._map_drag = (axes, event.x, event.y, axes.get_xlim(), axes.get_ylim())
+
+    def _end_terrain_pan(self, event):
+        self._map_drag = None
+
+    def _pan_terrain_plan(self, event):
+        if self._map_drag is None:
+            return
+        axes, x, y, limits_x, limits_y = self._map_drag
+        if axes not in self.terrain_figure.axes:
+            self._map_drag = None
+            return
+        dx = (event.x - x) * (limits_x[1] - limits_x[0]) / max(1, axes.bbox.width)
+        dy = (event.y - y) * (limits_y[1] - limits_y[0]) / max(1, axes.bbox.height)
+        axes.set_xlim(limits_x[0] - dx, limits_x[1] - dx)
+        axes.set_ylim(limits_y[0] - dy, limits_y[1] - dy)
+        self._terrain_zoom = (self._plan_view_source, axes.get_xlim(), axes.get_ylim())
+        self.terrain_fit_button.setEnabled(True)
+        self.terrain_fit_button.show()
+        self.terrain_canvas.draw_idle()
 
     def _toggle_enlarged_terrain_plan(self):
         if self._terrain_enlarged_dialog is not None:
@@ -284,7 +316,7 @@ class TerrainPlanMixin:
         dialog = QDialog(self, Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         dialog.setObjectName("enlargedTerrainPlan")
         dialog.setWindowTitle("地形与线路平面")
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
         layout = QVBoxLayout(dialog)
         layout.addWidget(self._terrain_plan_widget, 1)
         self._terrain_enlarged_dialog = dialog
@@ -301,7 +333,7 @@ class TerrainPlanMixin:
         self.terrain_expand_button.setText("放大查看")
         self.terrain_expand_button.setToolTip("在大窗口查看地形与线路平面，也可双击图面。")
         self.terrain_expand_button.setVisible(any(axes.has_data() for axes in self.terrain_figure.axes))
-        self.terrain_canvas.setToolTip("滚轮以鼠标位置为中心缩放，双击图面放大查看。")
+        self.terrain_canvas.setToolTip("拖动平移，滚轮缩放，双击放大查看。")
         self._terrain_plan_widget.show()
         dialog.deleteLater()
 
@@ -338,6 +370,7 @@ class TerrainPlanMixin:
         else:
             self._terrain_zoom = None
         self.terrain_fit_button.setEnabled(bool(self._terrain_zoom))
+        self.terrain_fit_button.setVisible(bool(self._terrain_zoom))
         self._update_terrain_display_action()
         self.terrain_canvas.draw_idle()
 
@@ -348,6 +381,10 @@ class TerrainPlanMixin:
         self.cancel_button.setVisible(busy or main_busy)
         self.centerline_source_button.setEnabled(not busy and not main_busy)
         self._update_terrain_display_action()
+        if busy and not main_busy:
+            if hasattr(self, "_delivery_log_button"):
+                self._delivery_log_button.hide()
+            self._map_feedback_generation = self.feedback.start("恢复工程地形", "正在读取保存的地形网格。")
         if not busy and not main_busy:
             self.cancel_button.setText("取消")
         if not busy:
@@ -373,22 +410,42 @@ class TerrainPlanMixin:
                 tin = self._cache_tin(tin, token, request["options"])
             return tin
 
+        project_id = self.project_id
+        def current_request():
+            return self.project_id == project_id and self._map_request_key(self._terrain_request()) == key
+
+        def owns_feedback():
+            return self.feedback.active and getattr(self, "_map_feedback_generation", None) == self.feedback.generation
+
         def done(tin):
-            if self._map_request_key(self._terrain_request()) == key:
+            if current_request():
                 self._terrain_map_note = ""
                 self._accept_tin(tin)
+                if owns_feedback():
+                    self.feedback.succeed("工程地形已恢复。")
 
         def finish(message, *, failed=False):
-            if self._map_request_key(self._terrain_request()) != key:
+            if not current_request():
                 return
             self._terrain_map_note = message
             if failed:
                 self._terrain_import_failed = True
+            if owns_feedback():
+                (self.feedback.fail if failed else self.feedback.cancelled)(message)
             self._log(message)
             self._refresh_workflow()
 
+        def restore_failed(error):
+            if not current_request():
+                return
+            from .operation_errors import operation_error, save_error_log
+            text, technical = operation_error(error)
+            if owns_feedback() and technical and (path := save_error_log(error)):
+                self._show_log_action(path)
+            finish("地形平面恢复未完成：" + text, failed=True)
+
         self.map_terrain_runner.submit(load, on_success=done,
-            on_error=lambda error: finish("地形平面恢复未完成：" + str(error), failed=True),
+            on_error=restore_failed,
             on_cancelled=lambda: finish("地形平面恢复已取消。"))
 
     @staticmethod
@@ -451,7 +508,6 @@ class TerrainPlanMixin:
             xy = np.concatenate(routes)
             low, high = xy.min(axis=0), xy.max(axis=0)
             route_extent = (*low, *high)
-        self.terrain_fit_button.setVisible(bool(routes) or self._tin is not None)
         self._set_terrain_display_context()
         key = self._request_terrain_display()
         display = self._terrain_display_cache.get(key)
@@ -465,7 +521,7 @@ class TerrainPlanMixin:
             self.terrain_display_status.setToolTip(self._terrain_display_text(display, key))
             status = "已叠加线路与地形" if routes else "已显示地形，尚无可显示的设计线路"
             if self._pending_terrain_note:
-                status = "当前采用地形 · " + self._pending_terrain_note
+                status = "当前采用地形 · " + status
             if extent and route_extent and (
                     route_extent[0] < extent[0] or route_extent[1] < extent[1]
                     or route_extent[2] > extent[2] or route_extent[3] > extent[3]):
@@ -512,7 +568,7 @@ class TerrainPlanMixin:
             self._fit_terrain_plan(axes, extent, route_extent)
         elif self._tin is None:
             if self._pending_terrain_note or self._terrain_map_note:
-                message = self._pending_terrain_note or self._terrain_map_note
+                message = "已显示设计线路" if routes else ""
             elif self.map_terrain_runner.isRunning():
                 message = "正在读取本工程的地形缓存。"
             elif self.runner.isRunning() and self._pending_terrain_path:
@@ -648,12 +704,13 @@ class TerrainPlanMixin:
         recovering = bool(self._pending_terrain_note or self._terrain_import_failed)
         self.terrain_display_range.setVisible(has_terrain)
         self.terrain_layer_button.setVisible(has_terrain)
-        self.terrain_display_button.setVisible(has_terrain or restoring or recovering)
+        self.terrain_display_button.setVisible(
+            has_terrain or restoring or (recovering and not self._pending_terrain_path))
         if self.terrain_display_runner.isRunning():
             label = "停止预览"
         elif restoring:
             label = "停止读取"
-        elif recovering:
+        elif recovering and not self._pending_terrain_path:
             label = "重试地形"
         else:
             label = "刷新显示"

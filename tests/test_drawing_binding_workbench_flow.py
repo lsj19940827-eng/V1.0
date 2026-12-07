@@ -14,6 +14,7 @@ from app_渠系计算前端.earthwork.workbench_panel import SectionWorkbenchPan
 from app_渠系计算前端.earthwork.workbench_parameters import AssetParameterDialog
 from app_渠系计算前端.earthwork.project_resources import prepare_project_resources
 from app_渠系计算前端.project_codec import ProjectCodec
+from test_section_workbench_ui import wait_for
 from 土石方计算.models.terrain import TINModel
 from 土石方计算.services.workbench_calculator import calculate_workbench
 
@@ -33,7 +34,8 @@ def test_import_edit_recalculate_waterline_reopen_keeps_actual_height_and_user_t
     panel.show()
     monkeypatch.setattr(panel,"preview_selected",lambda:None)
     try:
-        QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+        QTest.mouseClick(panel.import_button, Qt.LeftButton)
+        wait_for(app, lambda: not panel.runner.isRunning())
         # Matching is a recommendation until the engineer chooses a scheme.
         assert not panel._inputs.get("drawing_bindings")
         from 土石方计算.services.drawing_bindings import binding_candidates,apply_drawing_bindings
@@ -70,7 +72,8 @@ def test_import_edit_recalculate_waterline_reopen_keeps_actual_height_and_user_t
             node.update(structure_height=1.67,top_elevation=9.67)
             node["section_params"]["H_total"]=1.67
         panel.source_page_button.click()
-        QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+        QTest.mouseClick(panel.import_button, Qt.LeftButton)
+        wait_for(app, lambda: not panel.runner.isRunning())
         actual=panel._all_assets()[0][1]
         assert actual["section"]["inner_height"]==1.67
         assert "structural_inner_height" not in actual["section"]

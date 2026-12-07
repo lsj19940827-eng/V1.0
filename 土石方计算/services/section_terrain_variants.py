@@ -12,7 +12,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from .contracts import ConstructionInputError
-from .drawing_bindings import _get, _set
+from .asset_field_paths import _get, _set
 
 _LABELS = {"cut": "全挖", "mixed": "半挖半填", "fill": "全填"}
 

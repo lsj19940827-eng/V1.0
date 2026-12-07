@@ -157,7 +157,8 @@ def test_curved_invert_unequal_thickness_and_independent_wall_changes_stay_expli
 def editor(monkeypatch):
     app=QApplication.instance() or QApplication([])
     warnings=[]
-    monkeypatch.setattr(QMessageBox,"warning",lambda *args:warnings.append(args[-1]))
+    monkeypatch.setattr("app_渠系计算前端.earthwork.workbench_parameters.input_warning",
+                        lambda parent, title, message, field: warnings.append(message))
     yield app,warnings
     app.processEvents()
 

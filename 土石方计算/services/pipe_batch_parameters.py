@@ -23,8 +23,8 @@ BATCH_FIELDS = {
                       ("construction.working_space_left", "construction.working_space_right")),
     "bedding_thickness": ("砂垫层基底厚度（m）", ("construction.pipe_seat.base_thickness",)),
     "bedding_angle": ("砂垫层包角（°）", ("construction.pipe_seat.support_angle",)),
-    "excavation_slope_left": ("左开挖坡比（1 : n）", ("construction.excavation_slope_left",)),
-    "excavation_slope_right": ("右开挖坡比（1 : n）", ("construction.excavation_slope_right",)),
+    "excavation_slope_left": ("左开挖坡比（1:m）", ("construction.excavation_slope_left",)),
+    "excavation_slope_right": ("右开挖坡比（1:m）", ("construction.excavation_slope_right",)),
     "manual_backfill_height": ("人工夯实至管顶以上（m）",
                                ("construction.backfill_partition.above_crown_height_m",)),
 }

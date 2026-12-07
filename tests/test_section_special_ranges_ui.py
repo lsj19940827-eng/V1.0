@@ -5,7 +5,8 @@ import json
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
+from tests.workspace_history_host import undo_project, workspace_with_history
 from test_section_scheme_board import app, board
 from test_section_workbench_ui import ui
 
@@ -38,7 +39,7 @@ def test_ordinary_pipe_is_presented_as_default_without_creating_bindings(board):
     assert "待匹配" not in board.ranges_table.item(0, 4).text()
     assert board.updated_inputs == original
     assert not _parts(board)[0].get("section_scheme_binding")
-    assert not board.has_changes and not board._history
+    assert not board.has_changes and not board.project_host.edit_history.undo
 
 
 def test_add_special_requires_explicit_both_endpoints_and_never_applies_whole_line(board):
@@ -57,7 +58,7 @@ def test_add_special_requires_explicit_both_endpoints_and_never_applies_whole_li
     assert board.updated_inputs == original
     board.end_edit.setText("120")
     assert board.apply_button.isEnabled()
-    assert not board.has_changes and not board._history
+    assert not board.has_changes and not board.project_host.edit_history.undo
 
 
 def test_locating_a_station_preserves_unapplied_special_range(board):
@@ -125,10 +126,10 @@ def test_consecutive_special_ranges_keep_unfilled_gaps_default_and_undo_separate
         (0, 30), (30, 60), (60, 180), (180, 220), (220, 300)]
     assert [part["construction"]["bedding_thickness"] for part in parts] == [.1, .2, .1, .3, .1]
     assert sum(bool(part.get("section_scheme_binding")) for part in parts) == 2
-    QTest.mouseClick(board.undo_button, Qt.LeftButton)
-    assert board.updated_inputs == first and board.has_changes
-    QTest.mouseClick(board.undo_button, Qt.LeftButton)
-    assert board.updated_inputs == original and not board.has_changes
+    undo_project(board)
+    assert serialize_inputs(board.updated_inputs) == serialize_inputs(first) and board.has_changes
+    undo_project(board)
+    assert serialize_inputs(board.updated_inputs) == serialize_inputs(original) and not board.has_changes
 
 
 def test_selecting_ordinary_range_clears_special_candidate_selection(board):
@@ -138,8 +139,8 @@ def test_selecting_ordinary_range_clears_special_candidate_selection(board):
     board._select_range(0)
     assert board._scheme()["condition"] == "general"
     assert not board._preview_candidate
-    assert board.start_edit.text() == "K0+000"
-    assert board.end_edit.text() == "K0+180"
+    assert board.start_edit.text() == "K0+000.000"
+    assert board.end_edit.text() == "K0+180.000"
     assert board._parameter_edits["construction.bedding_thickness"].text() == "0.1"
 
 
@@ -156,8 +157,8 @@ def test_restore_default_changes_only_filled_range_and_supports_undo(board):
         (0, 100), (100, 120), (120, 180), (180, 200), (200, 300)]
     assert [part["construction"]["bedding_thickness"] for part in parts] == [.1, .3, .1, .3, .1]
     assert parts[2]["section_scheme_binding"]["scheme_id"] == "general"
-    QTest.mouseClick(board.undo_button, Qt.LeftButton)
-    assert board.updated_inputs == previous
+    undo_project(board)
+    assert serialize_inputs(board.updated_inputs) == serialize_inputs(previous)
 
 
 def test_unfinished_special_draft_reopens_with_raw_range_and_parameters(board, app):
@@ -169,7 +170,7 @@ def test_unfinished_special_draft_reopens_with_raw_range_and_parameters(board, a
     board._parameter_changed("construction.bedding_thickness")
     state = json.loads(json.dumps(board.export_workspace_state(), ensure_ascii=False))
     actual = deepcopy(board.updated_inputs)
-    restored = EngineeringDrawingsDialog(inputs=actual, library_path=board.library_path)
+    restored = workspace_with_history(inputs=actual, library_path=board.library_path)
     adopted = []
     restored.inputs_applied.connect(adopted.append)
     try:
@@ -181,14 +182,14 @@ def test_unfinished_special_draft_reopens_with_raw_range_and_parameters(board, a
         assert restored._preview_candidate and restored.has_pending_draft()
         assert not restored.apply_button.isEnabled()
         assert restored.updated_inputs == actual and not adopted
-        assert not restored.has_changes and not restored._history
+        assert not restored.has_changes and not restored.project_host.edit_history.undo
         restored.end_edit.setText("220")
         assert restored.apply_button.isEnabled()
         restored._apply()
         assert [part["construction"]["bedding_thickness"] for part in _parts(restored)] == [
             .1, .2, .1, .45, .1]
     finally:
-        restored.reject()
+        restored.close()
         restored.runner.wait(3000)
         restored.deleteLater()
         app.processEvents()
@@ -263,6 +264,7 @@ def test_general_comparison_previews_defaults_without_changing_calculation(ui):
     panel.show()
     panel._open_section_preparation_item(owner["network_id"], asset["asset_id"])
     app.processEvents()
+    panel.pipe_tabs.setCurrentIndex(1)
     board = panel.pipe_general
     assert panel._section_workspace is None
     model = board.comparison.model

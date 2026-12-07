@@ -206,70 +206,11 @@ def test_range_and_quality_parameters_invalidate_cache(tmp_path, options):
     assert not builder._cache_is_valid(path, [], builder._build_signature(**values))
 
 
-def test_legacy_build_thread_keeps_appended_cloud_and_uses_shifted_coordinates():
-    from 土石方计算.ui.panel_handlers import _TINBuildThread
-    points = np.array([[0, 0, 100], [1, 0, 100], [0, 1, 100], [1, 1, 100]], dtype=float)
-    # 旧输入可能只记载等高线的来源列表；数值点表包含新增点，必须全部建网。
-    source = [TerrainPoint(1000, 1000, 100), TerrainPoint(1001, 1000, 100)]
-    thread = _TINBuildThread(points, tp_list=source, edges=[ConstraintEdge(0, 1)])
-    output, errors = [], []
-    thread.finished.connect(output.append)
-    thread.error.connect(errors.append)
-    thread.run()
-    assert not errors
-    assert len(output) == 1
-    assert output[0].num_points == 4
-    assert output[0].get_bbox() == (0.0, 0.0, 1.0, 1.0)
-
-
-def legacy_panel(path):
-    from types import SimpleNamespace
-
-    def text_control(value):
-        return SimpleNamespace(text=lambda: value, currentText=lambda: value, value=lambda: value)
-
-    return SimpleNamespace(
-        _fmt=text_control("CSV/TXT (X,Y,Z)"), _terrain_path=text_control(str(path)),
-        _ox=text_control(1000), _oy=text_control(2000),
-        _terrain_lbl=SimpleNamespace(setText=lambda _: None),
-        _tin_stat=SimpleNamespace(setText=lambda _: None),
-        _btn_tin=SimpleNamespace(setEnabled=lambda _: None),
-        _log_msg=lambda *args: None, _infobar=lambda *args: None,
-        _terrain_tp_list=[TerrainPoint(99999, 99999, 100)],
-        _terrain_edges=[ConstraintEdge(0, 0)], _terrain_src_files=["old.dxf"],
-    )
-
-
-def test_legacy_file_load_resets_sources_and_shifts_all_point_representations(tmp_path):
-    from 土石方计算.ui.panel_handlers import _EarthworkPanelHandlers
+def test_independent_terrain_reader_preserves_measured_coordinates(tmp_path):
+    from 土石方计算.io.independent_terrain import load_terrain
     path = tmp_path / "points.csv"
     path.write_text("1000,2000,100\n1001,2000,100\n1000,2001,100\n1001,2001,100\n")
-    panel = legacy_panel(path)
-    _EarthworkPanelHandlers._on_load_terrain(panel)
-    assert panel._terrain_src_files == [str(path)]
-    assert panel._terrain_edges == []
-    np.testing.assert_array_equal(panel._terrain_pts,
-                                  [[point.x, point.y, point.z] for point in panel._terrain_tp_list])
-    assert panel._terrain_pts[:, :2].max() == 1
-
-
-def test_legacy_append_counts_cloud_points_in_later_constraint_indices(tmp_path, monkeypatch):
-    from 土石方计算.ui.panel_handlers import _EarthworkPanelHandlers
-    from 土石方计算.io.dxf_terrain_reader import DXFTerrainReader
-    path = tmp_path / "contour.dxf"
-    path.write_text("mock DXF source")
-    panel = legacy_panel(path)
-    panel._terrain_pts = np.array([[0, 0, 100], [1, 0, 100]], dtype=float)
-    panel._terrain_tp_list = [TerrainPoint(0, 0, 100), TerrainPoint(1, 0, 100)]
-    panel._terrain_edges = []
-    panel._fmt.currentText = lambda: "DXF 等高线"
-    panel._layer_name = type("Text", (), {"text": lambda self: "SQX"})()
-    panel._contour_step = type("Step", (), {"value": lambda self: 1})()
-    monkeypatch.setattr(DXFTerrainReader, "__init__", lambda self, path: None)
-    monkeypatch.setattr(DXFTerrainReader, "read_contours", lambda *args, **kwargs:
-                        ([TerrainPoint(1000, 2001, 100), TerrainPoint(1001, 2001, 100)],
-                         [ConstraintEdge(0, 1)]))
-    _EarthworkPanelHandlers._on_append_terrain(panel)
-    assert panel._terrain_edges == [ConstraintEdge(2, 3)]
-    np.testing.assert_array_equal(panel._terrain_pts,
-                                  [[point.x, point.y, point.z] for point in panel._terrain_tp_list])
+    tin = load_terrain(path)
+    assert tin.num_points == 4
+    assert tin.get_bbox() == (1000., 2000., 1001., 2001.)
+    assert TINInterpolator(tin).query(1000.5, 2000.5) == pytest.approx(100)

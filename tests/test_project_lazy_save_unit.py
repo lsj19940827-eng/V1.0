@@ -151,7 +151,7 @@ def test_invalid_module_shape_fails_before_changing_existing_inputs(runtime):
     manager, registry, created = runtime
     panel = registry.get('open_channel')
     panel.state['input'] = '原始数据'
-    with pytest.raises(ValueError, match='JSON 对象'):
+    with pytest.raises(ValueError, match='数据格式有误'):
         manager._restore_project_data({'open_channel_panel': [], 'pressure_pipe_panel': {'input': '新'}})
     assert panel.state['input'] == '原始数据'
     assert created == ['open_channel']

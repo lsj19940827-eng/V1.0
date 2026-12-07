@@ -68,7 +68,7 @@ class BoreSketch(QWidget):
             painter.drawLine(centre + QPointF(pipe, 0), centre + QPointF(radius, 0))
         label = f"开挖洞径 Ø{bore:.2f} m"
         if nominal and nominal <= bore:
-            label += f"\n每侧预留 {(bore-nominal)/2:g} m"
+            label += f"\n单侧预留 {(bore-nominal)/2:g} m"
         painter.setPen(QColor("#263747"))
         painter.drawText(QRectF(0, centre.y()+radius+3, self.width(), 41), Qt.AlignCenter, label)
 
@@ -115,16 +115,17 @@ class TrenchlessSectionCard(QFrame):
         self.nominal_diameter = QLineEdit()
         self.nominal_diameter.setMaximumWidth(180)
         self.nominal_diameter.textEdited.connect(self._nominal_edited)
-        self.form.addRow("公称直径（mm）", self.nominal_diameter)
+        self.form.addRow("公称直径 DN（mm）", self.nominal_diameter)
         self.form.addRow(watch_nominal_mm(self.nominal_diameter))
         self.nominal_source = _label()
         self.form.addRow("尺寸来源", self.nominal_source)
-        self.form.addRow(section_label("沟槽与构造（m）"))
+        self.form.addRow(section_label("圆孔开挖参数"))
         self.clearance_edit = QLineEdit()
         self.clearance_edit.setMaximumWidth(180)
-        self.clearance_edit.setToolTip("修改开挖直径时按公称直径反算每侧预留。修改每侧预留时按公式更新开挖直径。")
+        self.clearance_edit.setToolTip("修改开挖直径时按公称直径反算单侧预留。修改单侧预留时按公式更新开挖直径。")
         self.clearance_edit.textEdited.connect(self._clearance_edited)
-        self.form.addRow("每侧预留（m）", self.clearance_edit)
+        self.form.addRow("单侧预留（m）", self.clearance_edit)
+        self.form.addRow(QLabel("开挖洞径 = 公称直径 DN + 2 × 单侧预留（均按 m 换算）"))
         self.diameter_edit = QLineEdit()
         self.diameter_edit.setMaximumWidth(180)
         self.diameter_edit.textEdited.connect(self._diameter_edited)
@@ -165,7 +166,9 @@ class TrenchlessSectionCard(QFrame):
         self.save_button.clicked.connect(self._save)
         buttons.addWidget(self.restore_button)
         buttons.addStretch(1)
+        set_role(self.cancel_button, "ghostDanger")
         buttons.addWidget(self.cancel_button)
+        buttons.addSpacing(16)
         buttons.addWidget(self.save_button)
         layout.addWidget(self.actions)
         self._load_span()
@@ -228,7 +231,8 @@ class TrenchlessSectionCard(QFrame):
         basis = _LENGTH_BASIS.get(row.get("length_basis"), "")
         self.length.setText(f"{length:.3f} m · {basis}" if length is not None else "待核起止桩号" if self._row else "—")
         self.length.setToolTip(basis)
-        self.profile_button.setVisible(self._profile_available and row.get("length_basis") != "design_profile_spatial")
+        self.profile_button.setVisible(self._profile_available)
+        self.profile_button.setText("返回管线纵断面" if row.get("length_basis") == "design_profile_spatial" else "设置本管道纵断面来源")
         self._preview()
 
     def _diameter_edited(self, text):
@@ -267,9 +271,9 @@ class TrenchlessSectionCard(QFrame):
             self.draft_changed.emit()
 
     def _automatic_clearance(self):
-        clearance = finite_number(self._clearance_text, "每侧预留")
+        clearance = finite_number(self._clearance_text, "单侧预留")
         if clearance < 0:
-            raise ValueError("每侧预留不能小于 0 m。")
+            raise ValueError("单侧预留不能小于 0 m。")
         return clearance
 
     def _preview(self):
@@ -299,7 +303,8 @@ class TrenchlessSectionCard(QFrame):
                     length, basis = _bore_length(self._incomplete_sources.get(self._key, {}), *span)
                     self.length.setText(f"{length:.3f} m · {_LENGTH_BASIS[basis]}")
                     self.length.setToolTip(_LENGTH_BASIS[basis])
-                    self.profile_button.setVisible(self._profile_available and basis != "design_profile_spatial")
+                    self.profile_button.setVisible(self._profile_available)
+                    self.profile_button.setText("返回管线纵断面" if basis == "design_profile_spatial" else "设置本管道纵断面来源")
                 override = finite_number(self._override_text, "开挖直径") if manual else None
                 if manual and nominal is not None:
                     if override < nominal:
@@ -346,7 +351,9 @@ class TrenchlessSectionCard(QFrame):
         self.volume.setText(result)
         dirty = self._key in self._drafts
         self.restore_button.setEnabled(self._override_text is not None)
+        self.restore_button.setVisible(self._override_text is not None)
         self.cancel_button.setEnabled(dirty)
+        self.cancel_button.setVisible(dirty)
         self.save_button.setEnabled(dirty and self._parameters is not None)
 
     def _save(self):

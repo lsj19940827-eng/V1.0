@@ -27,16 +27,15 @@ def test_mixed_source_import_alignment_and_cover_stay_staged_per_siphon(ui, tmp_
     assets.append(second)
     original = deepcopy(assets)
     source = tmp_path / "short-profile.DXF"
-    drawing = ezdxf.new()
-    drawing.header["$INSUNITS"] = 1
+    drawing = ezdxf.new(units=6)
     drawing.modelspace().add_lwpolyline([(0, 7), (8, 8)])
     drawing.saveas(source)
 
     def select_file(_parent, _title, _directory, file_filter):
         assert file_filter == "DXF (*.dxf)"
-        return str(source), file_filter
+        return [str(source)], file_filter
 
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", select_file)
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", select_file)
 
     dialog = SiphonProfilesDialog(data)
     try:
@@ -45,17 +44,18 @@ def test_mixed_source_import_alignment_and_cover_stay_staged_per_siphon(ui, tmp_
         assert "覆土" in dialog.table.item(1, 5).text()
         assert dialog.import_button.text() == "导入 DXF"
         assert dialog.findChildren(QComboBox) == [dialog.mode]
-        assert any(label.text() == "管道中心线（米）" for label in dialog.findChildren(QLabel))
+        assert any("图纸单位自动识别" in label.text() for label in dialog.findChildren(QLabel))
         assert dialog.rows[0][1]["design_profile"]["reference"] == "common_outer_bottom"
         dialog.table.selectRow(1)
         dialog.mode.setCurrentIndex(dialog.mode.findData("exact"))
         dialog.import_button.click()
+        assert dialog.import_runner.wait(10000)
         assert dialog.reports[1]["status"] == "mismatch"
         dialog.mode.setCurrentIndex(dialog.mode.findData("align_end"))
         assert dialog.reports[1]["status"] == "aligned"
         assert evaluate_profile(dialog.changed_assets[1], 110.)[0] == 8.
         assert "起端延伸" in dialog.details.text()
-        assert dialog.mode.findData("cover_depth") == -1
+        assert dialog.mode.findData("cover_depth") >= 0
         assert not dialog.findChildren(QDoubleSpinBox)
         assert dialog.changed_assets[1]["construction"]["cover_depth"] == original[1]["construction"]["cover_depth"]
         assert dialog.changed_assets[1]["siphon_axis_input"]["source"]["filename"] == source.name
@@ -66,7 +66,8 @@ def test_mixed_source_import_alignment_and_cover_stay_staged_per_siphon(ui, tmp_
         for suffix in (".csv", ".json"):
             source = tmp_path / ("unsupported" + suffix)
             dialog.import_button.click()
-            assert dialog.details.text() == "请选择 DXF 纵断面轴线文件"
+            assert dialog.import_runner.wait(10000)
+            assert "请选择 DXF 纵断面轴线文件" in dialog.details.text()
             assert dialog.changed_assets == saved
         assert assets == original
     finally:

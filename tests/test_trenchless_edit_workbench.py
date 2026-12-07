@@ -97,7 +97,8 @@ def test_trenchless_applied_settings_and_draft_roundtrip_and_use_current_batch_d
     panel.show_project_and_terrain()
     panel.start_calculation()
     assert panel.section_views.currentWidget() is panel.section_object_summary
-    assert panel.workflow_stack.currentWidget() is panel.section_page
+    assert panel.workflow_stack.currentWidget() is panel.source_page
+    card = _open_bore(panel)
     assert not panel.runner.isRunning() and panel._result is None
     card.save_button.click()
     assert not card.save_button.isEnabled()

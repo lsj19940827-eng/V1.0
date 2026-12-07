@@ -17,6 +17,7 @@ from .contracts import ConstructionInputError, finite_number
 
 
 SURFACE_THICKNESS_MODE = "surface_thickness"
+PIT_LAYER_MODE = "pit_surface_thickness"
 LAYERED_SECTION_TYPES = frozenset({
     "trapezoidal_channel", "rectangular_channel", "u_channel", "compound_trapezoidal_channel",
     "rectangular_culvert", "circular_culvert", "arch_culvert",
@@ -48,11 +49,11 @@ def layer_config(construction):
     """
     construction = construction or {}
     mode=construction.get("excavation_layer_mode")
-    if mode not in (None,"","none",SURFACE_THICKNESS_MODE):
+    if mode not in (None,"","none",SURFACE_THICKNESS_MODE,PIT_LAYER_MODE):
         raise ConstructionInputError("未知开挖分层方式，请选择原单层/分级或覆盖层厚度简化分层")
-    if mode != SURFACE_THICKNESS_MODE:
+    if mode not in (SURFACE_THICKNESS_MODE, PIT_LAYER_MODE):
         return None
-    if any(construction.get("excavation_stages_" + side) is not None
+    if mode == SURFACE_THICKNESS_MODE and any(construction.get("excavation_stages_" + side) is not None
            for side in ("left", "right", "front", "back")):
         raise ConstructionInputError("覆盖层/基岩分层放坡不能同时设置分级边坡或马道，请先清除分级设置")
     labels = {"overburden_thickness": "覆盖层竖直厚度",
@@ -70,6 +71,10 @@ def layer_config(construction):
 def validate_layer_asset(asset):
     """Reject unsupported enabled assets before independent paths can bypass it."""
     construction = asset.get("construction") or {}
+    if construction.get("excavation_layer_mode") == PIT_LAYER_MODE:
+        if asset.get("section_type") != "rectangular_pit":
+            raise ConstructionInputError("四侧地层分级坡须用于矩形基坑")
+        return layer_config(construction)
     if construction.get("excavation_layer_mode") != SURFACE_THICKNESS_MODE:
         return layer_config(construction)
     if asset.get("section_type") not in LAYERED_SECTION_TYPES:

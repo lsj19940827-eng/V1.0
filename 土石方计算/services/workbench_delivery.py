@@ -20,8 +20,8 @@ def delivery_directory(root, inputs, *, project_name=""):
     """Use a fresh directory so a repeated run preserves previous deliverables."""
     names = dict.fromkeys(str(n.get("name") or n.get("network_name") or "").strip()
                           for n in inputs.get("networks", []))
-    name = str(project_name or "").strip() or "、".join(n for n in names if n) or "土石方算量"
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)[:65].strip(" .") or "土石方算量"
+    name = str(project_name or "").strip() or "、".join(n for n in names if n) or "工程量计算"
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)[:65].strip(" .") or "工程量计算"
     return resolved_path(root) / (name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:4])
 
 
@@ -101,7 +101,7 @@ def save_workbench_delivery(payload, directory, *, workbench_state=None,
     from app_渠系计算前端.project_codec import ProjectCodec
 
     if not section_result_publishable(payload):
-        raise ValueError("成果尚未完成固定间距计算或自适应收敛复核，不能保存为有效交付")
+        raise ValueError("请先点击「开始算量」完成计算，再保存成果文件。")
     require_independent_section_export(payload)
     validation = payload.get("validation") or {}
     unsupported_only = bool(validation.get("automatic_unsupported_only"))

@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QCheckBox, QDialog, QGraphicsSimpleTextItem, QLineEdit, QToolButton
+from PySide6.QtWidgets import QCheckBox, QDialog, QGraphicsSimpleTextItem, QLabel, QLineEdit
 
 from app_渠系计算前端.earthwork.pipe_general_section import PipeGeneralSectionWidget
 from test_section_workbench_ui import inputs, ui
@@ -41,14 +41,19 @@ def test_general_size_preview_applies_and_restores_millimetres(ui):
         board.set_context(value, MEMBERS)
         board.show()
         app.processEvents()
+        assert board.cancel_button.isHidden()
         assert board.edits[DN].text() == "700"
         assert board.edits[WALL].text() == "0"
         output = board.edits[OUTSIDE]
         assert not output.text() and output.placeholderText() == "0.700"
+        assert "自动推算" in board.edit_form.labelForField(output).text()
+        for field, unit in (("working_space_left", "（m）"), ("excavation_slope_left", "（1:m）")):
+            assert unit in board.edit_form.labelForField(board.edits["construction." + field]).text()
         assert board.focus_parameter("section.pipes[1].outer_diameter")
         assert output.hasFocus()
 
         board.edits[WALL].setText("10")
+        assert not board.cancel_button.isHidden()
         assert output.placeholderText() == "0.720"
         assert board.comparison.model.geometry_model.structure["pipes"][0]["outer_diameter"] == pytest.approx(.72)
         assert asset["section"] == before
@@ -99,11 +104,51 @@ def test_enlarged_general_form_edits_dn_and_uses_same_preview(ui):
         assert _field(dialog, QLineEdit, OUTSIDE).placeholderText() == "0.720"
         _field(dialog, QLineEdit, DN).setText("800")
         assert _field(dialog, QLineEdit, OUTSIDE).placeholderText() == "0.820"
+        # With both windows open, a newer change in the main form must survive.
+        board.edits[WALL].setText("12")
+        dialog.save_parameters.click()
+        assert dialog.isVisible() and not applied and "已修改" in dialog.message.text()
+        board.edits[WALL].setText("10")
         dialog.save_parameters.click()
         section = applied[-1]["networks"][0]["assets"][0]["section"]
         assert section["nominal_diameter_m"] == .8
         assert section["outer_diameter"] == pytest.approx(.82)
         assert board.first_unapplied_edit() is None
+    finally:
+        board.close()
+        board.deleteLater()
+        app.processEvents()
+
+
+def test_manual_outer_survives_dn_edit_and_returns_to_formula(ui):
+    from PySide6.QtWidgets import QCheckBox
+    app, _, _, _ = ui
+    project, _ = _nominal_inputs()
+    board = PipeGeneralSectionWidget()
+    adopted = []
+    board.inputs_applied.connect(adopted.append)
+    try:
+        board.set_context(project, MEMBERS)
+        toggle = next(box for box in board.findChildren(QCheckBox) if box.text() == "手动指定外径")
+        toggle.click()
+        board.edits[OUTSIDE].setText(".86")
+        board.edits[DN].setText("720")
+        board.edits[WALL].setText("20")
+        board.save_button.click()
+        section = adopted[-1]["networks"][0]["assets"][0]["section"]
+        assert section["manual_construction_outer_m"] == .86
+        assert section["outer_diameter"] == .86
+        board.set_context(adopted[-1], MEMBERS)
+        board.edits[DN].setText("750")
+        board.save_button.click()
+        assert adopted[-1]["networks"][0]["assets"][0]["section"]["outer_diameter"] == .86
+        board.set_context(adopted[-1], MEMBERS)
+        toggle = next(box for box in board.findChildren(QCheckBox) if box.text() == "手动指定外径")
+        toggle.click()
+        board.save_button.click()
+        section = adopted[-1]["networks"][0]["assets"][0]["section"]
+        assert section["outer_diameter"] == pytest.approx(.79)
+        assert section.get("manual_construction_outer_m") is None
     finally:
         board.close()
         board.deleteLater()
@@ -211,7 +256,7 @@ def test_one_general_spec_displays_all_affected_station_ranges(ui):
         app.processEvents()
 
 
-def test_multi_pipe_and_completion_controls_expand_only_when_used(ui):
+def test_multi_pipe_and_completion_controls_show_applicable_inputs(ui):
     app, _, _, _ = ui
     value, _ = _nominal_inputs()
     board = PipeGeneralSectionWidget()
@@ -231,22 +276,30 @@ def test_multi_pipe_and_completion_controls_expand_only_when_used(ui):
             "bank_slope_left": "1.4",
             "bank_slope_right": "2",
         }
-        assert not count.isVisible() and not spacing.isVisible() and not mode.isVisible()
+        note = next(label for label in board.findChildren(QLabel) if label.text() == "机械夯填厚度随地形计算")
+        assert not count.isVisible() and not spacing.isVisible()
+        assert mode.isVisible() and note.isVisible()
+        assert all(not board.edits[f"construction.{key}"].isVisible() for key in fill)
         next(check for check in board.findChildren(QCheckBox) if check.text() == "多管并行").click()
         assert count.isVisible() and spacing.isVisible()
         count.setText("3")
         spacing.setText(".45，.75")
-        disclosure = next(button for button in board.findChildren(QToolButton) if button.text() == "回填完成面")
-        disclosure.click()
-        assert mode.isVisible()
-        assert all(not board.edits[f"construction.{key}"].isVisible() for key in fill)
         mode.setCurrentIndex(mode.findData("cover_depth"))
+        assert not note.isVisible()
+        assert not board.save_button.isEnabled()
+        symmetric = next(check for check in board.findChildren(QCheckBox) if check.text() == "左右对称")
+        if symmetric.isChecked():
+            symmetric.click()
         for key, text in fill.items():
             field = board.edits[f"construction.{key}"]
             assert field.isVisible()
             field.setText(text)
-        disclosure.click()
-        assert not mode.isVisible()
+        mode.setCurrentIndex(mode.findData("restore_terrain"))
+        assert note.isVisible()
+        assert all(not board.edits[f"construction.{key}"].isVisible() for key in fill)
+        mode.setCurrentIndex(mode.findData("cover_depth"))
+        assert board.edits["construction.final_cover_depth"].text() == "2"
+        assert board.save_button.isEnabled()
         board.save_button.click()
         asset = applied[-1]["networks"][0]["assets"][0]
         assert asset["section"]["pipe_count"] == 3
@@ -260,7 +313,7 @@ def test_multi_pipe_and_completion_controls_expand_only_when_used(ui):
         dialog = board.findChild(QDialog, "enlargedGeneralPipeSection")
         path = "construction.bank_top_width_left"
         field = _field(dialog, QLineEdit, path)
-        assert not field.isVisible()
+        assert field.isVisible()
         view = dialog.view
         label = next(item for item in view.scene().items()
                      if isinstance(item, QGraphicsSimpleTextItem) and item.data(0) == path)

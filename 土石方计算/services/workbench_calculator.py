@@ -82,28 +82,13 @@ def _shift_profile(asset, delta):
 
 def _pit_elements(element, asset):
     """Split at all physical material/shape discontinuities, without tiny spans."""
-    from .pit_sections import pit_config, offset_at_height
-    cfg=pit_config(asset); section=asset["section"]; c=asset.get("construction",{})
+    from .pit_sections import pit_config, pit_material_events
+    cfg=pit_config(asset)
     positions={element["station_start"],element["station_end"]}
     local=asset["pit_local_start"]
-    ext=float(c.get("bedding_extension",0))
-    for half in (cfg["length"]/2,float(section.get("foundation_length",0))/2,
-                 float(section.get("foundation_length",0))/2+ext):
-        for x in (-half,half):
-            s=asset["station_start"]+x-local
-            if element["station_start"]<s<element["station_end"]:positions.add(s)
-    for member in asset.get("associated_pier_occupancy",[]):
-        for key in ("local_start","local_end"):
-            s=asset["station_start"]+float(member[key])-local
-            if element["station_start"]<s<element["station_end"]:positions.add(s)
-    for side,direction in (("front",1),("back",-1)):
-        height=0.
-        for grade in cfg["grades"][side][:-1]:
-            height+=grade.height
-            for upper in (False,True):
-                x=direction*(cfg["length"]/2+offset_at_height(cfg["grades"][side],height,upper_side=upper))
-                s=asset["station_start"]+x-local
-                if element["station_start"]<s<element["station_end"]:positions.add(s)
+    for x in pit_material_events(asset, cfg):
+        s=asset["station_start"]+x-local
+        if element["station_start"]<s<element["station_end"]:positions.add(s)
     result=[]; a=np.asarray(element["start_xy"]);b=np.asarray(element["end_xy"])
     for start,end in zip(sorted(positions),sorted(positions)[1:]):
         part=deepcopy(element);part.update(station_start=start,station_end=end,length=end-start)
@@ -217,7 +202,7 @@ def prepare_workbench_inputs(tin, inputs, *, include_independent_pits=False, col
             if identifier in seen:raise ConstructionInputError("施工对象来源身份重复")
             seen.add(identifier);a["asset_id"]=identifier
             from .dedicated_structure_geometry import aqueduct_foundation_pits
-            generated=aqueduct_foundation_pits(original,alignment,route_id=route_id,parent_asset_id=identifier)
+            generated=aqueduct_foundation_pits(original,alignment,route_id=route_id,parent_asset_id=identifier,tin=tin)
             if generated:
                 source["pits"].extend(generated)
                 removed={item["parent_component_id"] for item in generated}
@@ -231,6 +216,9 @@ def prepare_workbench_inputs(tin, inputs, *, include_independent_pits=False, col
                     if spec.get("component_id") not in removed]
                 a["generated_foundation_ids"]=[item["asset_id"] for item in generated]
             a.update(original_asset_id=old_id,route_id=route_id,station_offset=delta,workbench_geometry=True)
+            a["station_prefix"] = raw.get("station_prefix") or a.get("station_prefix") or "K"
+            if raw.get("source_route_name") or raw.get("name"):
+                a["route_name"] = raw.get("source_route_name") or raw["name"]
             a["station_start"]+=delta;a["station_end"]+=delta
             _shift_profile(a,delta)
             for member in a.get("section",{}).get("discrete_components",[]):
@@ -257,6 +245,8 @@ def prepare_workbench_inputs(tin, inputs, *, include_independent_pits=False, col
         if identifier in seen:raise ConstructionInputError("基坑与渠道对象身份重复")
         seen.add(identifier);a["asset_id"]=identifier
         e,cfg,lo=pit_route(a,tin,station_start=cursor)
+        if "surveyed_opening" in cfg:
+            a["surveyed_opening"]=cfg["surveyed_opening"]
         a.update(station_start=cursor,station_end=e["station_end"],pit_local_start=lo,
                  original_asset_id=identifier,route_id="independent_pits",station_offset=cursor-lo,
                  workbench_geometry=True,kind="pit")
@@ -475,7 +465,11 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
                 if key in original.get("section",{}):
                     asset.setdefault("section",{})[key]=deepcopy(original["section"][key])
         source_assets.append(asset)
+    from .aqueduct_body_takeoff import attach_body_schedule, POLICY as body_policy
+    measured_body = attach_body_schedule(payload, source_assets)
     quantity_items=payload.setdefault("quantity_items",[])
+    from .aqueduct_substructure_takeoff import attach_substructure_schedule
+    measured_substructure = attach_substructure_schedule(payload, source_assets, source.get("pits", ()))
     gate_items, gate_pending = gate_takeoff if gate_takeoff is not None else workbench_gate_quantities(source)
     if not (payload.get("validation") or {}).get("sluice_gate_only"):
         quantity_items.extend(gate_items)
@@ -483,6 +477,10 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
     tunnel_rules, scope_issues = scope_tunnel_quantity_rules(source, source_assets)
     scope_issues.extend(gate_pending)
     for asset in source_assets:
+        # Source assets above already use unshifted route chainage in both their
+        # interval and discrete components. Generate body joints on that same axis.
+        if asset.get("station_offset") and asset.get("section", {}).get("aqueduct_body"):
+            asset = {**asset, "station_offset": 0.}
         if asset.get(TUNNEL_EXPOSURE_ORIGIN):
             rules = tunnel_rules.get(asset["asset_id"], [])
             asset["section"]["quantity_rules"] = [item["input_snapshot"] for item in rules]
@@ -571,6 +569,15 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
     no_terrain_kind = "not_required_for_sluice_gate_only" if result.validation.get("sluice_gate_only") else "not_required_for_trenchless_only"
     snapshot={"workbench":source,"accuracy":settings,"calculation_method":"sections","calculation_contract":COMPUTATION_CONTRACT,
               "terrain_choice":terrain_choice(tin,identity) if tin is not None else {"kind":no_terrain_kind}}
+    if measured_body:
+        snapshot["aqueduct_body_policy"] = body_policy
+        payload["aqueduct_body_policy"] = body_policy
+    if measured_substructure:
+        from .aqueduct_substructure_takeoff import TAKEOFF_POLICY
+        if ((payload.get("validation") or {}).get("retained_actual_sampling_reassessed")
+                and (payload.get("inputs") or {}).get("aqueduct_substructure_policy") != TAKEOFF_POLICY):
+            raise ConstructionInputError("盖梁按真实剖面扣除基坑回填，请重新剖切断面")
+        snapshot["aqueduct_substructure_policy"] = payload["aqueduct_substructure_policy"] = TAKEOFF_POLICY
     if settings.get("overlap_policy") == "independent_sections" and any(p.get("associated_pier_occupancy") for p in source.get("pits", [])):
         from .workbench_identity import AQUEDUCT_PIER_EARTHWORK_POLICY
         if ((payload.get("validation") or {}).get("retained_actual_sampling_reassessed")
@@ -623,7 +630,7 @@ def _finalize_workbench(tin,source,network,excluded,result,settings,*,ready_payl
     result.assets=payload["assets"];result.sections=payload["sections"]
     result.segments=payload["segments"]
     result.quantity_items=deepcopy(payload["quantity_items"])
-    if gate_items:
+    if gate_items or measured_body or measured_substructure:
         result.quantities["all_concrete_volume"] = payload["all_concrete_volume"]
     if payload.get("special_pipe_materials_policy"):
         # Newly adopted supports may not exist among the soil solver's roles.
@@ -867,12 +874,13 @@ def query_workbench_section(tin,workbench_inputs,asset_id,station,side="right",a
     net,_ = _partition_section_earthwork(value, net, effective_construction(value.get("effective_asset", a)),
         layered=any(config is not None for config in configurations),
         include_unclassified=any(config is None for config in configurations))
-    value["quantity_components"]=section_components(a,value,net,{r:polygon_metrics(g,value["curvature"]) for r,g in net.items()})
+    metrics={r:polygon_metrics(g,value["curvature"]) for r,g in net.items()}
+    value["quantity_components"]=section_components(a,value,net,metrics)
     record={"section_id":f"view-{a['asset_id']}-{float(station).hex()}-{side}","asset_id":a["asset_id"],
             "station":float(station),"side":side,"route_id":a["route_id"],"view_only":True,
             "center_xy":value["center"].tolist(),"tangent":value["tangent"].tolist(),
             "design_elevation":value["design_elevation"],"ground_points":[list(p) for p in value["ground"]],
-            "roles":{r:{**polygon_metrics(g,value["curvature"]),"geometry":mapping(g)} for r,g in net.items()},
+            "roles":{r:{**metrics[r],"geometry":mapping(g)} for r,g in net.items()},
             "construction_geometry":{r:mapping(g) for r,g in value["roles"].items()},
             "overlap_diagnostics":diag,**_section_structure_fields(value,net)}
     if a["section_type"]=="rectangular_pit":record.update(coordinate_kind="pit_local_slice",local_position=float(station))

@@ -12,10 +12,11 @@ from .network_exporter import SECTION_NAMES
 from ..services.construction_rules import is_circular_culvert
 from ..services.unmeasured_terrain_scope import AUTOMATIC_TERRAIN_GAP_CODE, AUTOMATIC_TERRAIN_GAP_FIELD
 from ..services.unsupported_pipe_scope import AUTOMATIC_UNSUPPORTED_PIPE_CODE, AUTOMATIC_UNSUPPORTED_PIPE_FIELD
+from ..services.quantity_terms import quantity_message, route_display_name
 
 SHEET_NAME = "悬空区段"
 TERRAIN_GAP_SHEET = "地形缺测区段"
-HEADERS = ("线路", "建筑物", "起桩(m)", "终桩(m)", "长度(m)")
+HEADERS = ("线路", "建筑物", "起桩（m）", "终桩（m）", "长度（m）")
 _TABLES = (
     (SHEET_NAME, AUTOMATIC_UNSUPPORTED_PIPE_CODE, "unsupported"),
     (TERRAIN_GAP_SHEET, AUTOMATIC_TERRAIN_GAP_CODE, "terrain_unmeasured"),
@@ -121,13 +122,15 @@ def _range_rows(payload, label, code, *, channel_name=""):
         if key in seen:
             continue
         seen.add(key)
-        line = names.get(route) or _text(item.get("route_name") or item.get("network_name")) or route
+        line = names.get(route) or _text(item.get("route_name") or item.get("network_name")) or route_display_name(route)
+        if line == route:
+            line = route_display_name(route)
         if route and line in duplicate_names:
-            line = f"{line}（{route}）"
+            line = f"{line}（{route_display_name(route)}）"
         name = skipped_range_building_name(item, inputs)
         row = [line, name, start, end, end-start]
         if code == AUTOMATIC_TERRAIN_GAP_CODE:
-            row.append(item.get("reason") or label)
+            row.append(quantity_message(item.get("reason") or label))
         rows.append((route, source, row))
     rows.sort(key=lambda item: (item[0], item[2][2], item[2][3], item[1]))
     return [row for _route, _source, row in rows]

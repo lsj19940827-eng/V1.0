@@ -33,7 +33,7 @@ def extra_material_roles(assets):
             from .section_terrain_variants import terrain_variant_asset
             variants.extend(terrain_variant_asset(asset, code, validate=False, apply_selectors=False)
                             for code in asset["section_scheme_terrain_variants"])
-        from .drawing_bindings import _set
+        from .asset_field_paths import _set
         from .section_scheme_bindings import _field_paths
         selectors = [*(asset.get("section_scheme_selectors") or []),
             *(row for variant in (asset.get("section_scheme_terrain_variants") or {}).values()
@@ -168,6 +168,21 @@ def section_components(asset, value, net, metrics):
         metrics["concrete"].update(weighted_area=rate,quantity_method="normal_material_area_actual_spatial_axis_length")
     for role, label in (("concrete", "衬砌/结构混凝土"), ("bedding", "垫层/找平")):
         if role not in metrics:
+            continue
+        if role == "concrete" and "aqueduct_body_rates" in structure:
+            from .aqueduct_body_takeoff import BODY_PARTS, POLICY
+            config = section["aqueduct_body"]
+            for key, name in BODY_PARTS.items():
+                area = structure["aqueduct_body_rates"][key]
+                grade = (config.get("material_grade") or section.get("material_specs", {}).get("concrete", {}).get("grade")
+                         or section.get("material_grade", ""))
+                result.append({"component_id": "aqueduct_"+key, "name": name, "material": "concrete",
+                               "grade": grade, "unit": "m3", "method": POLICY, "template_id": config["template_id"],
+                               "source_ids": [config["template_id"]], "section_measure": area, "rate": area,
+                               **({"scope_category": "tie_rod"} if key == "ties" else {})})
+            area = math.fsum(structure["aqueduct_body_rates"].values())
+            metrics[role].update(area=area, weighted_area=area, quantity_method=POLICY)
+            value["gross_concrete_weighted_area"] = area
             continue
         spec = dict((section.get("material_specs") or {}).get(role, {}))
         spec.setdefault("name", label)

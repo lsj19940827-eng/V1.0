@@ -26,21 +26,39 @@ def test_legacy_batch_migrates_without_changing_source():
 @pytest.mark.parametrize('payload, message', [
     ({'version': '99.0'}, '高于当前支持'),
     ({'version': '损坏'}, '版本格式无效'),
-    ({'pressure_pipe_manager_data': []}, 'JSON 对象'),
-    ({'siphon_manager_data': {'siphons': {'错误': 1}}}, 'JSON 对象'),
+    ({'earthwork_panel': []}, '工程量计算数据格式有误'),
+    ({'earthwork_panel': {'schema_version': '1.0', 'settings': {'profile_step': float('nan')}}},
+     '计算设置／断面间距'),
+    ({'pressure_pipe_manager_data': []}, '有压管道管理数据格式有误'),
+    ({'siphon_manager_data': {'siphons': {'错误': 1}}}, '倒虹吸管理（倒虹吸列表）数据格式有误'),
+    ({'report_meta': []}, '报告信息格式有误'),
     ({'report_meta': {'extra_references': [42]}}, '文本列表'),
-    ({'report_meta': {'project_name': 123}}, '必须是文本'),
+    ({'report_meta': {'project_name': 123}}, '工程名称必须是文本'),
     ({'report_meta': {'future_field': '新版本内容'}}, '未支持字段'),
-    ({'water_profile_panel': {'ui_settings': []}}, 'JSON 对象'),
+    ({'water_profile_panel': {'ui_settings': []}}, '水面线界面设置数据格式有误'),
     ({'water_profile_panel': {'version': '2.0'}}, '高于当前支持'),
-    ({'water_profile_panel': {'nodes': [None]}}, '由对象组成的列表'),
-    ({'water_profile_panel': {'table_state': []}}, 'table_state 无效'),
-    ({'water_profile_panel': {'table_state': {'version': 2}}}, 'table_state 无效'),
-    ({'water_profile_panel': {'table_state': {'rows': [{'cell_data': {'坏键': 1}}]}}}, 'table_state 无效'),
+    ({'water_profile_panel': {'nodes': [None]}}, '水面线节点数据必须是由对象组成的列表'),
+    ({'water_profile_panel': {'table_state': []}}, '水面线表格状态无效'),
+    ({'water_profile_panel': {'table_state': {'version': 2}}}, '水面线表格状态无效'),
+    ({'water_profile_panel': {'table_state': {'rows': [{'cell_data': {'坏键': 1}}]}}}, '水面线表格状态无效'),
 ])
 def test_invalid_or_future_data_rejected_before_runtime(payload, message):
-    with pytest.raises(ProjectFormatError, match=message):
+    with pytest.raises(ProjectFormatError, match=message) as exc_info:
         ProjectCodec.normalize(payload)
+    error_text = str(exc_info.value)
+    for internal_key in (
+        'earthwork_panel',
+        'pressure_pipe_manager_data',
+        'siphon_manager_data',
+        'siphons',
+        'pipes',
+        'report_meta',
+        'project_name',
+        'ui_settings',
+        'nodes',
+        'table_state',
+    ):
+        assert internal_key not in error_text
 
 
 def test_sidecar_import_only_for_missing_embedded_data(tmp_path):

@@ -23,7 +23,7 @@ def attach_inputs(panel, assets=None):
 
 
 @pytest.mark.parametrize(("label", "decision"), [
-    ("应用并继续", "apply"), ("放弃并继续", "discard"), (None, "stay"),
+    ("应用全部修改并继续", "apply"), ("逐项处理", "review"), (None, "stay"),
 ])
 def test_draft_leave_dialog_choices_and_escape(ui, label, decision):
     app, create, _, _ = ui
@@ -43,7 +43,7 @@ def test_draft_leave_dialog_choices_and_escape(ui, label, decision):
 
     QTimer.singleShot(0, choose)
     assert WorkbenchWorkflowMixin._draft_leave_decision(panel) == decision
-    assert set(visible) == {"应用并继续", "放弃并继续", "留在此页"}
+    assert set(visible) == {"应用全部修改并继续", "逐项处理", "留在此页"}
 
 
 def mixed_pipes():
@@ -116,7 +116,7 @@ def test_top_steps_keep_the_object_rail_for_construction(ui):
         assert panel.preparation_tree.isVisible() == (index == 1)
 
 
-def test_save_shortcut_applies_only_the_visible_object_draft(ui):
+def test_save_shortcut_applies_draft_and_writes_project(ui, tmp_path, monkeypatch):
     app, create, _, _ = ui
     panel = create()
     panel._inputs = inputs(pipe=True)
@@ -127,10 +127,17 @@ def test_save_shortcut_applies_only_the_visible_object_draft(ui):
     panel._show_pipe_segments("N", "A")
     assert panel.workbench_calculate.property("ewRole") == "secondary"
     field = panel.pipe_general.edits["construction.working_space_left"]
-    saved = []
+    from app_渠系计算前端.project_manager import ProjectManager
+    from app_渠系计算前端.project_codec import ProjectCodec
+    manager = panel.project_manager = ProjectManager(panel)
+    manager._current_path = str(tmp_path / "草稿工程.qxproj")
+    monkeypatch.setattr(manager, "_get_panel", lambda slot, **_: panel if slot == "earthwork_panel" else None)
+    monkeypatch.setattr(manager, "_collect_project_data", lambda: {"version": "2.0", "earthwork_panel": panel.to_project_dict()})
+    receipts = []
+    manager.status_message.connect(receipts.append)
     action = QAction(panel)
     action.setShortcut("Ctrl+S")
-    action.triggered.connect(lambda: saved.append(True))
+    action.triggered.connect(manager.save_project)
     panel.addAction(action)
     field.setFocus()
     field.selectAll()
@@ -140,9 +147,16 @@ def test_save_shortcut_applies_only_the_visible_object_draft(ui):
     QTest.keyClick(field, Qt.Key_S, Qt.ControlModifier)
     app.processEvents()
     assert panel._inputs["networks"][0]["assets"][0]["construction"]["working_space_left"] == .83
-    assert not panel._workspace_has_draft() and not saved
-    QTest.keyClick(panel, Qt.Key_S, Qt.ControlModifier)
-    assert saved == [True]
+    assert not panel._workspace_has_draft()
+    assert receipts[-1] == "已应用修改并保存工程"
+    saved = ProjectCodec.read(manager._current_path)["earthwork_panel"]
+    assert saved["workbench_inputs"]["networks"][0]["assets"][0]["construction"]["working_space_left"] == .83
+    field = panel.pipe_general.edits["construction.working_space_left"]
+    field.selectAll()
+    QTest.keyClicks(field, "-2")
+    QTest.keyClick(field, Qt.Key_S, Qt.ControlModifier)
+    assert panel._workspace_has_draft() and field.property("ewInvalid")
+    assert ProjectCodec.read(manager._current_path)["earthwork_panel"]["workbench_inputs"] == saved["workbench_inputs"]
 
 
 def test_channel_design_profile_is_one_line_entry_and_restores_as_a_separate_view(ui):
@@ -168,7 +182,7 @@ def test_channel_design_profile_is_one_line_entry_and_restores_as_a_separate_vie
     item = panel._preparation_channel_profile_items[key]
     tree = panel.preparation_tree
     assert item.text(0) == "设计纵断面"
-    assert item.text(2) == "K0+100 ～ K0+120"
+    assert item.text(2) == "K0+100.000 ～ K0+120.000"
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=tree.visualItemRect(item).center())
     app.processEvents()
     wait_for(app, lambda: bool(panel.route_profile_page._preview._profiles))
@@ -188,17 +202,18 @@ def test_channel_design_profile_is_one_line_entry_and_restores_as_a_separate_vie
     assert not panel.route_profile_page.isVisible()
 
 
-def test_confirmation_returns_to_the_missing_design_or_terrain_control(ui, terrain_file):
+def test_confirmation_returns_to_the_missing_design_or_terrain_control(ui, terrain_file, monkeypatch):
     app, create, _, _ = ui
     panel = create()
     panel.show()
     panel._navigate_workflow(2)
     app.processEvents()
-    assert panel.results_source_button.isVisible()
-    assert panel.results_source_button.text() == "读取设计资料"
-    panel.results_source_button.click()
-    assert panel.workflow_stack.currentIndex() == 0
-    assert panel.load_button.hasFocus()
+    assert panel.empty_project_actions.isVisible()
+    buttons = {b.text(): b for b in panel.empty_project_actions.findChildren(QPushButton)}
+    opened = []
+    monkeypatch.setattr(panel, "choose_input", lambda: opened.append(True))
+    buttons["打开项目文件"].click()
+    assert opened == [True]
 
     attach_inputs(panel)
     panel._navigate_workflow(2)
@@ -231,16 +246,17 @@ def test_section_and_result_actions_follow_current_task(ui):
     app.processEvents()
     assert panel.workflow_stack.currentIndex() == 2
     assert panel.result_states.currentWidget() is panel.result_preflight
-    assert not panel.calculate_button.isVisible() and panel.results_source_button.isVisible()
-    assert panel.records_toggle.isVisible()
+    assert not panel.calculate_button.isVisible() and panel.empty_project_actions.isVisible()
+    assert not panel.records_toggle.isVisible()
     assert not panel.step.isVisible() and not panel.output_directory.isVisible()
     assert not panel.canvas.isVisible() and not panel.file_delivery_button.isVisible()
-    QTest.mouseClick(panel.results_interval_button, Qt.LeftButton)
-    assert panel.step.isVisible() and not panel.output_directory.isVisible()
-    QTest.mouseClick(panel.results_delivery_settings_button, Qt.LeftButton)
-    assert not panel.step.isVisible() and panel.output_directory.isVisible()
-    assert panel.auto_delivery.isVisible() and panel.drawing_settings_button.isVisible()
+    assert not panel.results_interval_button.isVisible()
+    assert not panel.results_delivery_settings_button.isVisible()
+    assert not panel.output_directory.isVisible()
     assert not panel.messages.isVisible()
+    attach_inputs(panel)
+    panel._refresh_workflow()
+    assert panel.records_toggle.isVisible()
     QTest.mouseClick(panel.records_toggle, Qt.LeftButton)
     assert panel.messages.isVisible()
     QTest.mouseClick(panel.records_toggle, Qt.LeftButton)
@@ -370,10 +386,6 @@ def test_default_scheme_resolves_only_its_own_fields_before_proceeding_to_calcul
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._workbench_readiness().action == "calculate"
     panel.workbench_calculate.click()
-    assert panel.section_views.currentWidget() is panel.preparation_overview
-    panel.workbench_calculate.click()
-    assert panel.workflow_stack.currentIndex() == 2
-    panel.calculate_button.click()
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid and panel._result["excavation_volume"] > 0 and not warnings
 
@@ -441,7 +453,7 @@ def test_unmarked_missing_working_space_is_actionable_but_bound_exposed_pipe_is_
     channel["construction"].pop("working_space_left")
     snapshot = preparation_snapshot(data)
     issue, = snapshot.tasks
-    assert issue.field == "construction.working_space_left" and "左侧工作面" in issue.message
+    assert issue.field == "construction.working_space_left" and "左侧" in issue.message and "工作面" in issue.message
 
     data = inputs(pipe=True)
     pipe = data["networks"][0]["assets"][0]
@@ -525,7 +537,7 @@ def test_failed_terrain_import_keeps_calculation_unavailable_and_exposes_reason(
     assert "missing-terrain.npz" in panel.terrain_source_label.text()
     assert panel._tin is None
     assert not panel._workbench_readiness().can_calculate
-    assert "地形处理未完成" in panel.terrain_display_status.text()
+    assert "地形处理未完成" not in panel.terrain_display_status.text()
     assert panel.workflow_stack.currentIndex() == 0
     assert "地形处理未完成" in panel.messages.toPlainText()
     assert not warnings
@@ -584,8 +596,6 @@ def test_changed_terrain_replaces_calculation_action_with_recovery_and_keeps_his
     np.savez(terrain_file, points=points, triangles=triangles)
 
     panel.results_recalculate_button.click()
-    assert panel.calculate_button.text() == "开始算量" and panel.calculate_button.isEnabled()
-    panel.calculate_button.click()
     wait_for(app, lambda: not panel.runner.isRunning())
 
     assert panel._result == previous and not panel._valid
@@ -690,7 +700,7 @@ def test_adopting_a_draft_checks_live_inputs_even_without_a_refresh(section_work
     assert refreshed._parameter_edits["construction.bedding_thickness"].text() == "0.1"
 
 
-def test_staying_preserves_invalid_text_and_discard_continues_to_scope(section_workspace, ui, monkeypatch):
+def test_browsing_preserves_invalid_text_and_review_locates_it(section_workspace, ui, monkeypatch):
     panel, board = section_workspace
     before = serialize_inputs(panel._inputs)
     board.start_edit.setText("102")
@@ -701,10 +711,11 @@ def test_staying_preserves_invalid_text_and_discard_continues_to_scope(section_w
     station = board.station_edit.text()
     assert board.has_pending_draft()
 
-    for button in (panel.results_page_button, panel.source_page_button):
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: pytest.fail("只读切换不应询问草稿"))
+    for button, page in ((panel.results_page_button, panel.results_page), (panel.source_page_button, panel.source_page)):
         QTest.mouseClick(button, Qt.LeftButton)
         ui[0].processEvents()
-        assert panel.workflow_stack.currentWidget() is panel.section_page
+        assert panel.workflow_stack.currentWidget() is page
 
     assert panel._section_workspace is board and not board._closed
     assert board.start_edit.text() == "102" and board.end_edit.text() == "108"
@@ -713,9 +724,15 @@ def test_staying_preserves_invalid_text_and_discard_continues_to_scope(section_w
     assert field.text() == "待核厚度" and board.has_pending_draft()
     assert serialize_inputs(panel._inputs) == before
     assert "渠道A" in panel.preparation_tasks.topLevelItem(0).text(0)
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "discard")
     panel._open_section_scope()
-    assert panel.section_views.currentWidget() is panel.section_scope and not panel.preparation_scope_draft.isVisible()
+    assert panel.section_views.currentWidget() is panel.section_scope and panel.preparation_scope_draft.isVisible()
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "review")
+    assert not panel._require_applied_workspace()
+    assert board.has_pending_draft()
+    assert not panel._require_applied_workspace(apply_all=True)
+    assert field.property("ewInvalid")
+    board.discard_draft_button.click()
+    panel._open_section_scope()
     item = panel.preparation_scope_tree.topLevelItem(0)
     assert item is not None and item.flags() & Qt.ItemIsUserCheckable
     assert serialize_inputs(panel._inputs) == before
@@ -751,12 +768,12 @@ def test_unapplied_workspace_draft_blocks_calculation_and_keeps_history(section_
     assert board.has_pending_draft()
     submitted = []
     monkeypatch.setattr(panel.runner, "submit", lambda *args, **kwargs: submitted.append(args))
-    assert not panel._navigate_workflow(2)
+    assert panel._navigate_workflow(2)
     assert not panel._require_applied_workspace()
     ui[0].processEvents()
 
     assert not submitted and not panel.runner.isRunning()
-    assert panel.workflow_stack.currentIndex() == 1
+    assert panel.workflow_stack.currentIndex() == 2
     assert "未应用" in panel.draft_banner.text()
     assert field.text() == "0.35" and board.has_pending_draft()
     assert serialize_inputs(panel._inputs) == before
@@ -910,3 +927,111 @@ def test_reopened_uninstantiated_draft_blocks_calculation_until_explicit_resolut
     QTest.mouseClick(reopened.calculate_button, Qt.LeftButton)
     ui[0].processEvents()
     assert len(submissions) == 1
+
+def test_undo_redo_discard_and_committed_scope(ui):
+    app, create, _, _ = ui
+    panel = create()
+    panel._inputs = inputs(pipe=True)
+    panel._refresh_assets()
+    panel.show()
+    panel._show_pipe_segments("N", "A")
+    field = panel.pipe_general.edits["construction.working_space_left"]
+    field.selectAll()
+    QTest.keyClicks(field, "0.84")
+    panel.pipe_general.cancel_button.click()
+    assert not panel._workspace_has_draft()
+    assert panel.edit_history.restore() and panel._workspace_has_draft()
+    assert panel.pipe_general.edits["construction.working_space_left"].text() == "0.84"
+    assert panel.edit_history.restore(redo=True) and not panel._workspace_has_draft()
+    panel.set_visible_inclusion(False)
+    assert not panel._all_assets()[0][1]["enabled"]
+    QTest.keyClick(panel, Qt.Key_Z, Qt.ControlModifier)
+    assert panel._all_assets()[0][1].get("enabled", True)
+    assert panel.edit_history.redo
+    for key, (expected, _) in panel.edit_history.redo[-1][1].items():
+        assert panel.edit_history.snapshot()[key] == expected
+    QTest.keyClick(panel, Qt.Key_Y, Qt.ControlModifier)
+    assert not panel._all_assets()[0][1]["enabled"]
+
+
+def test_drawing_settings_follows_calculation_step_and_places_all_sections_first(ui, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QFormLayout
+
+    _, create, _, _ = ui
+    panel = create()
+    panel.step.setValue(100.)
+    assert panel._drawing_options["interval"] == pytest.approx(100.)
+
+    dialog, controls = panel._build_drawing_settings_dialog()
+    form = dialog.layout()
+    assert isinstance(form, QFormLayout)
+    all_row, _ = form.getWidgetPosition(controls["all_sections"])
+    interval_row, _ = form.getWidgetPosition(controls["interval"])
+    assert all_row < interval_row
+    assert controls["all_sections"].isChecked()
+    assert not controls["interval"].isEnabled()
+    assert controls["interval"].value() == pytest.approx(100.)
+    assert "100 m" in controls["interval_hint"].text() and "不生效" in controls["interval_hint"].text()
+
+    controls["all_sections"].setChecked(False)
+    assert controls["interval"].isEnabled()
+    assert controls["interval"].value() == pytest.approx(100.)
+    assert "100 m" in controls["interval_hint"].text() and "不会密于算量间距" in controls["interval_hint"].text()
+
+    # Explicitly customizing interval keeps it even when calculation step changes later.
+    controls["interval"].setValue(200.)
+    monkeypatch.setattr(panel, "_build_drawing_settings_dialog", lambda: (dialog, controls))
+    monkeypatch.setattr(dialog, "exec", lambda: QDialog.Accepted)
+    panel.drawing_settings()
+    assert not panel._drawing_options["all_sections"]
+    assert panel._drawing_options["interval"] == pytest.approx(200.)
+
+    panel.step.setValue(50.)
+    assert panel._drawing_options["interval"] == pytest.approx(200.)
+
+    # Reopening shows custom 200 m when unchecked, current 50 m when checked, and restores 200 m if unchecked again.
+    monkeypatch.undo()
+    dialog2, controls2 = panel._build_drawing_settings_dialog()
+    assert not controls2["all_sections"].isChecked()
+    assert controls2["interval"].isEnabled()
+    assert controls2["interval"].value() == pytest.approx(200.)
+
+    controls2["all_sections"].setChecked(True)
+    assert not controls2["interval"].isEnabled()
+    assert controls2["interval"].value() == pytest.approx(50.)
+
+    controls2["all_sections"].setChecked(False)
+    assert controls2["interval"].isEnabled()
+    assert controls2["interval"].value() == pytest.approx(200.)
+
+    # Switching back to all_sections and accepting resumes following calculation step.
+    controls2["all_sections"].setChecked(True)
+    monkeypatch.setattr(panel, "_build_drawing_settings_dialog", lambda: (dialog2, controls2))
+    monkeypatch.setattr(dialog2, "exec", lambda: QDialog.Accepted)
+    panel.drawing_settings()
+    assert panel._drawing_options["all_sections"]
+    assert panel._drawing_options["interval"] == pytest.approx(50.)
+
+    panel.step.setValue(80.)
+    assert panel._drawing_options["interval"] == pytest.approx(80.)
+
+
+def test_reopening_legacy_saved_project_syncs_default_drawing_interval_to_calc_step(ui):
+    _, create, _, _ = ui
+    panel = create()
+    saved = panel.to_project_dict()
+    saved["settings"] = {"sampling_mode": "fixed", "profile_step": 100.}
+    saved["drawing_options"] = {**saved["drawing_options"], "interval": 20., "all_sections": True}
+    saved["ui_state"].pop("drawing_interval_custom", None)
+
+    reopened = create()
+    reopened.from_project_dict(saved)
+    assert reopened.step.value() == pytest.approx(100.)
+    assert reopened._drawing_options["all_sections"] is True
+    assert reopened._drawing_options["interval"] == pytest.approx(100.)
+
+    dialog, controls = reopened._build_drawing_settings_dialog()
+    assert controls["all_sections"].isChecked()
+    assert not controls["interval"].isEnabled()
+    assert controls["interval"].value() == pytest.approx(100.)
+    dialog.close()

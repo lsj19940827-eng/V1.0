@@ -57,7 +57,7 @@ except ImportError:  # pragma: no cover - 兼容较旧 matplotlib
 from matplotlib.figure import Figure
 
 from app_渠系计算前端.case_manager import CaseWorkbenchStrip, apply_design_input_sidebar_policy
-from app_渠系计算前端.export_utils import ask_open_file
+from app_渠系计算前端.export_utils import ask_open_file, choose_export_path
 from app_渠系计算前端.result_navigation import CaseResultNavigationBar, sync_case_result_nav_bar
 from app_渠系计算前端.report_meta import ExportConfirmDialog, build_calc_purpose, load_meta
 from app_渠系计算前端.section_comparison import ComparisonColumn, fill_comparison_table
@@ -477,13 +477,14 @@ class SpillwaySteepChutePanel(QWidget):
         form.addWidget(self.advanced_group)
 
         # 操作区固定在滚动区外，展开参数或高缩放时也能直接计算。
+        self._results_dirty = False
         self._action_bar = QWidget()
         action_layout = QVBoxLayout(self._action_bar)
         action_layout.setContentsMargins(7, 5, 7, 5)
         action_layout.setSpacing(5)
         button_row = QHBoxLayout()
         self.load_example_btn = PushButton("载入教学算例")
-        self.clear_btn = PushButton("清空")
+        self.clear_btn = PushButton("清空结果")
         self.calculate_btn = PrimaryPushButton("计算")
         self.load_example_btn.clicked.connect(self.load_teaching_example)
         self.clear_btn.clicked.connect(self._clear)
@@ -501,6 +502,9 @@ class SpillwaySteepChutePanel(QWidget):
         export_row.addWidget(self.export_word_btn)
         export_row.addWidget(self.export_excel_btn)
         action_layout.addLayout(export_row)
+        self.stale_label = QLabel("参数已变，请重新计算。")
+        action_layout.addWidget(self.stale_label)
+        self._refresh_result_actions()
 
         layout.addWidget(group)
         layout.addStretch(1)
@@ -724,14 +728,16 @@ class SpillwaySteepChutePanel(QWidget):
         self.data_changed.emit()
 
     def _clear_results_after_input_change(self) -> None:
-        """参数变化后清空旧结果，避免导出或保存过期成果。"""
-        if not self._all_results and self.current_result is None and not self.input_params:
-            return
-        self._all_results = []
-        self.input_params = {}
-        self.current_result = None
-        self._display_all_results()
-        self.result_text.setHtml(self._result_css() + "<h3>参数已变更</h3><p>点击“计算”更新结果。</p>")
+        if self._all_results:
+            self._results_dirty = True
+            self._refresh_result_actions()
+
+    def _refresh_result_actions(self):
+        available = any(result.get("success") for _, _, result in self._all_results)
+        self.clear_btn.setEnabled(bool(self._all_results))
+        self.stale_label.setVisible(self._results_dirty)
+        self.export_word_btn.setEnabled(available and not self._results_dirty)
+        self.export_excel_btn.setEnabled(available and not self._results_dirty)
 
     @staticmethod
     def _parse_bed_slope(text: str) -> float:
@@ -1080,6 +1086,7 @@ class SpillwaySteepChutePanel(QWidget):
             result.setdefault("case_label", params.get("custom_label") or params.get("project_name") or f"工况{idx + 1}")
             results.append((idx, params, result))
 
+        self._results_dirty = False
         self._all_results = results
         self._load_case(active_idx)
         self._set_current_result_for_case(active_idx)
@@ -1125,6 +1132,7 @@ class SpillwaySteepChutePanel(QWidget):
 
     def _display_all_results(self) -> None:
         """刷新所有结果页。"""
+        self._refresh_result_actions()
         nav_items = [
             {
                 "case_idx": idx,
@@ -1361,6 +1369,8 @@ class SpillwaySteepChutePanel(QWidget):
 
     def _clear(self) -> None:
         """清空当前计算结果，保留用户输入和多工况。"""
+        self._results_dirty = False
+        self._show_tip("已清空", "计算结果已清空。", "success")
         self._save_current_case()
         self._all_results = []
         self.input_params = {}
@@ -1436,7 +1446,7 @@ class SpillwaySteepChutePanel(QWidget):
 
     def export_word(self) -> None:
         """导出计算书。"""
-        if not self.current_result:
+        if self._results_dirty or not self.current_result:
             self._show_tip("提示", "请先完成计算。", "warning")
             return
         meta = load_meta()
@@ -1460,7 +1470,7 @@ class SpillwaySteepChutePanel(QWidget):
         if dialog.exec() != QDialog.Accepted:
             return
         export_scope = dialog.get_export_scope()
-        path, _ = QFileDialog.getSaveFileName(
+        path, _ = choose_export_path(
             self,
             "导出计算书",
             self._default_export_path(
@@ -1483,18 +1493,17 @@ class SpillwaySteepChutePanel(QWidget):
                 calc_purpose=dialog.get_calc_purpose(),
                 references=dialog.get_references(),
             )
-            self._show_tip("导出成功", "文档计算书已保存。", "success")
             ask_open_file(path, self)
 
     def export_excel(self) -> None:
         """导出表格成果。"""
-        if not self.current_result:
+        if self._results_dirty or not self.current_result:
             self._show_tip("提示", "请先完成计算。", "warning")
             return
         current_params = self.input_params or self._safe_current_case_params()
         case_count = len(self._all_results) if self._all_results else 1
         current_label = self._case_label_for_export(self._current_case_idx, current_params)
-        path, _ = QFileDialog.getSaveFileName(
+        path, _ = choose_export_path(
             self,
             "导出表格",
             self._default_export_path(
@@ -1510,7 +1519,6 @@ class SpillwaySteepChutePanel(QWidget):
         if path:
             path = self._path_with_suffix(path, ".xlsx")
             export_spillway_steep_chute_excel(path, self._build_export_payload("all"))
-            self._show_tip("导出成功", "表格成果已保存。", "success")
             ask_open_file(path, self)
 
     def to_project_dict(self) -> dict[str, Any]:
@@ -1528,6 +1536,7 @@ class SpillwaySteepChutePanel(QWidget):
             "current_case_idx": self._current_case_idx,
             "input_params": input_params,
             "all_results": self._all_results,
+            "results_dirty": self._results_dirty,
             "current_result": self.current_result,
             "result_tab": self.notebook.tabText(self.notebook.currentIndex()),
             "advanced_expanded": not self.advanced_group.is_collapsed(),
@@ -1561,6 +1570,7 @@ class SpillwaySteepChutePanel(QWidget):
             for item in payload.get("all_results") or []
             if isinstance(item, (list, tuple)) and len(item) >= 3
         ]
+        self._results_dirty = bool(payload.get("results_dirty"))
         self.current_result = payload.get("current_result")
         if self.current_result and not self._all_results:
             self._all_results = [(self._current_case_idx, self._safe_current_case_params(), self.current_result)]

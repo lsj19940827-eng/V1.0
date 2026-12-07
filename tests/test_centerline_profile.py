@@ -212,7 +212,7 @@ def test_test_and_generated_design_provenance_are_retained_without_promoting_to_
     tested = cut_centerline_profile(strip([0., 10.]), network)
     assert tested["metadata"]["test_only"]
     assert tested["metadata"]["design_series"][0]["test_only"]
-    assert all(p["design_is_test"] and "TEST" in p["design_label"] for p in tested["points"])
+    assert all(p["design_is_test"] and "试算草稿" in p["design_label"] for p in tested["points"])
     for key in ("design_source", "quantity_basis", "construction_assumptions"):
         assert tested["metadata"][key] == network[key]
 

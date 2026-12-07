@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog
 from app_渠系计算前端.earthwork.workbench_parameters import AssetParameterDialog
 from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
 from 土石方计算.adapters.workbench_sources import import_workbench_project
-from test_section_workbench_ui import ui, terrain_file, inputs, wait_for
+from test_section_workbench_ui import click_design_import, ui, terrain_file, inputs, wait_for
 
 
 def main_culvert():
@@ -47,7 +47,7 @@ def test_import_main_culvert_full_template_default_completion_produces_actual_sm
     snapshot = main_culvert()
     before = deepcopy(snapshot)
     panel = create(project_provider=lambda: snapshot)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     assert panel.selected_asset()[1]["construction"]["target_mode"] == "union_terrain"
     panel.load_terrain_path(terrain_file)
     wait_for(app, lambda: not panel.runner.isRunning())

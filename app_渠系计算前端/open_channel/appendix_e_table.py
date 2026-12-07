@@ -7,6 +7,7 @@ import html
 import json
 from pathlib import Path
 
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_range_text
 
 APPENDIX_E_SUMMARY_NOTE = (
     "说明: α=1.00 为水力最佳断面(深窄), α 越大断面越宽浅, 面积增加但流速降低。"
@@ -173,8 +174,11 @@ def make_appendix_e_payload(schemes, sel_b, sel_h, v_min, v_max):
         "selected_row": selected_row,
         "velocity_range": {
             "min": float(v_min),
-            "max": float(v_max),
-            "label": f"流速约束范围 {float(v_min):g} ~ {float(v_max):g} m/s",
+            "max": None if v_max == UNLIMITED_VELOCITY else float(v_max),
+            "label": "流速约束范围 " + (
+                velocity_range_text(v_min, v_max, strict=True, spec="g")
+                if v_max == UNLIMITED_VELOCITY else f"{float(v_min):g} ~ {float(v_max):g} m/s"
+            ),
         },
         "summary": {
             "title": "【附录E断面方案对比表】",

@@ -9,7 +9,7 @@ import math
 import re
 from typing import Iterable, List, Sequence
 
-from app_渠系计算前端.velocity_validation import velocity_checks
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_checks, velocity_upper_text, velocity_range_text
 from app_渠系计算前端.tunnel.comparison import compute_tunnel_total_geometry_metrics
 
 
@@ -371,15 +371,27 @@ def _status_group(panel_key: str, params: dict, result: dict) -> SummaryGroup:
     """生成简短校核状态组。"""
     items: list[SummaryItem] = []
     v_min = _num(params.get("v_min"))
-    v_max = _num(params.get("v_max"))
+    raw_upper = params.get("v_max")
+    v_max = _num(raw_upper) if raw_upper is not None and str(raw_upper).strip() else UNLIMITED_VELOCITY
     v_design = _num(result.get("V_design"))
     if v_min is not None and v_max is not None and v_design is not None:
         design_ok, increased_ok, _ = velocity_checks(params, result, strict_design=panel_key == "open_channel")
         status = "通过" if design_ok else "需注意"
-        _append(items, "设计流速校核", f"{_fmt_velocity(v_design)}（{status}）", status)
+        checked = float(result.get("V_design_check", v_design))
+        reason = "通过"
+        if not design_ok:
+            if checked < v_min:
+                reason = f"低于不淤流速 {v_min:.3f} m/s"
+            elif checked > v_max:
+                reason = f"高于不冲流速 {v_max:.3f} m/s"
+            else:
+                limits = velocity_range_text(v_min, v_max, strict=panel_key == "open_channel", spec="g")
+                reason = f"未满足设计流速限值 {limits}"
+        _append(items, "设计流速校核", f"{_fmt_velocity(v_design)}（{reason}）", status)
         if panel_key in {"open_channel", "aqueduct"} and _use_increase(params):
             status = "通过" if increased_ok else "需注意"
-            _append(items, "加大流速不冲校核", status, status)
+            detail = status if increased_ok else f"{_fmt_velocity(result.get('V_increased'))}（不冲流速上限{velocity_upper_text(v_max, '.3f')}）"
+            _append(items, "加大流速不冲校核", detail, status)
     if panel_key in {"tunnel", "culvert"}:
         pct_key = "freeboard_pct_inc" if _use_increase(params) and _has_increase_result(result) else "freeboard_pct_design"
         hgt_key = "freeboard_hgt_inc" if _use_increase(params) and _has_increase_result(result) else "freeboard_hgt_design"
@@ -393,29 +405,22 @@ def _status_group(panel_key: str, params: dict, result: dict) -> SummaryGroup:
             actual_hgt = _num(result.get(hgt_key))
             if actual_hgt is not None and actual_hgt < arch_min_hgt - _FREEBOARD_HEIGHT_TOL:
                 kernel_check = False
-        if kernel_check is not None:
-            status = "通过" if kernel_check else "需注意"
-            _append(items, "净空校核", status, status)
-        else:
-            pct = _num(result.get(pct_key))
-            hgt = _num(result.get(hgt_key))
-            if pct is not None or hgt is not None:
-                min_pct = 15.0 if panel_key == "tunnel" else 10.0
-                max_pct = None if panel_key == "tunnel" else 30.0
-                pct_ok = pct is None or (
-                    pct >= min_pct - _FREEBOARD_PCT_TOL
-                    and (max_pct is None or pct <= max_pct + _FREEBOARD_PCT_TOL)
-                )
-                min_hgt = arch_min_hgt or _num(result.get("fb_min_required")) or 0.4
-                hgt_ok = hgt is None or hgt >= min_hgt - _FREEBOARD_HEIGHT_TOL
-                status = "通过" if pct_ok and hgt_ok else "需注意"
-                _append(items, "净空校核", status, status)
-    if panel_key in {"open_channel", "aqueduct"}:
-        fb = _num(result.get("Fb"))
-        if fb is not None:
-            _append(items, "超高校核", "见完整校核过程", "")
-    if not items:
-        return SummaryGroup("校核状态", [SummaryItem("状态", "见完整计算过程")])
+        pct, hgt = _num(result.get(pct_key)), _num(result.get(hgt_key))
+        min_pct = 15.0 if panel_key == "tunnel" else 10.0
+        min_hgt = arch_min_hgt or _num(result.get("fb_min_required")) or 0.4
+        reasons = []
+        if pct is not None:
+            if pct < min_pct - _FREEBOARD_PCT_TOL:
+                reasons.append(f"净空面积比 {pct:g}% 低于 {min_pct:g}%")
+            elif panel_key == "culvert" and pct > 30 + _FREEBOARD_PCT_TOL:
+                reasons.append(f"净空面积比 {pct:g}% 超过 30%")
+        if hgt is not None and hgt < min_hgt - _FREEBOARD_HEIGHT_TOL:
+            reasons.append(f"净空高度 {hgt:.3f} m 低于 {min_hgt:.3f} m")
+        if kernel_check is not None or pct is not None or hgt is not None:
+            passed = kernel_check if kernel_check is not None else not reasons
+            status = "通过" if passed else "需注意"
+            detail = "通过" if passed else "，".join(reasons) or "计算结果未通过净空校核"
+            _append(items, "净空校核", detail, status)
     return SummaryGroup("校核状态", items)
 
 

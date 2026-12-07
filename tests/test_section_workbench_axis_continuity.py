@@ -54,7 +54,7 @@ def test_generated_common_bottom_has_each_pipe_true_axis_jump_and_no_mutation():
         assert issue["right_axis_elevation"] == pytest.approx(5. + radius * math.sqrt(2))
         assert issue["axis_jump"] == pytest.approx(radius * (math.sqrt(2) - 1))
         assert issue["source_identity"] == "pressure:real-001" and issue["route_id"] == "N"
-        assert "K105.000000000" in issue["message"] and "第" in issue["message"]
+        assert "K0+105.000 " in issue["message"] and "第" in issue["message"]
     assert a == before and n["alignment"].to_dict() == plan
     json.dumps(report, allow_nan=False)
     with pytest.raises(PipeAxisContinuityError) as caught: require_pipe_axis_continuity(value)
@@ -276,7 +276,7 @@ def test_real_qt_preview_breaks_axes_disables_confirmation_and_cannot_force_acce
         button = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
         assert not button.isEnabled()
         labels = [w.text() for w in dialog.findChildren(QLabel)]
-        assert any("K105." in text and "跳变" in text for text in labels)
+        assert any("K0+105." in text and "高差" in text for text in labels)
         chart = dialog.findChild(PipePreviewChart)
         ground, = chart._ground
         assert (ground[0].x(), ground[0].y(), ground[-1].x(), ground[-1].y()) == pytest.approx((100., 10., 110., 10.5))
@@ -290,7 +290,7 @@ def test_real_qt_preview_breaks_axes_disables_confirmation_and_cannot_force_acce
     p.generate_cover(); wait_for(app, lambda: not p.runner.isRunning())
     assert viewed and a["design_profile"] == before["design_profile"] and not a["cover_preview_confirmed"]
     assert not p._valid and not p.file_delivery_button.isEnabled() and not warnings
-    if forge_accept: assert "跳变" in p.messages.toPlainText()
+    if forge_accept: assert "高差" in p.messages.toPlainText()
 
 
 def test_loaded_ready_history_and_stale_valid_flag_cannot_export_undefined_axis(ui, terrain_file, tmp_path):
@@ -333,7 +333,7 @@ def test_real_qt_actual_first_axis_import_checks_derived_multiple_pipes(ui, monk
         QTest.mouseClick(confirm, Qt.LeftButton); return dialog.result()
     monkeypatch.setattr(QDialog, "exec", execute)
     p.import_profile()
-    assert a == before and warnings and "第2根管" in warnings[-1] and "跳变" in warnings[-1]
+    assert a == before and warnings and "第2根管" in warnings[-1] and "高差" in warnings[-1]
 
 
 def test_exposed_view_shows_two_limits_disconnected_without_blocking_other_calculation(ui, terrain_file):

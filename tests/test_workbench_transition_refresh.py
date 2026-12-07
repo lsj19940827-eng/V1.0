@@ -7,7 +7,7 @@ from PySide6.QtTest import QTest
 
 from app_渠系计算前端.earthwork.channel_size_calculator import RectangularChannelCalculator
 from app_渠系计算前端.earthwork.transition_connections_dialog import TransitionConnectionsDialog
-from test_section_workbench_ui import ui
+from test_section_workbench_ui import click_design_import, ui
 from test_workbench_transition_connections import round_culverts_with_gate, transition_source
 from 土石方计算.services import estimated_connections
 from 土石方计算.services.design_profiles import evaluate_profile
@@ -28,7 +28,7 @@ def test_public_import_button_refreshes_connection_beds_and_keeps_user_selection
     # An existing project may contain a confirmed choice made before estimates.
     with monkeypatch.context() as legacy:
         legacy.setattr(estimated_connections, "add_estimated_connections", lambda inputs, *_: inputs)
-        QTest.mouseClick(panel.import_button, Qt.LeftButton)
+        click_design_import(panel)
     assert len(panel._inputs["transition_candidates"]) == 1
 
     def adopt(dialog):
@@ -44,9 +44,9 @@ def test_public_import_button_refreshes_connection_beds_and_keeps_user_selection
     QTest.mouseClick(panel.preparation_transition_button, Qt.LeftButton)
     assert len(connections(panel)) == 1
     identifier = connections(panel)[0]["asset_id"]
-    for row, (_, asset) in enumerate(panel._all_assets()):
-        if asset.get("transition_candidate_id"):
-            panel.table.item(row, 0).setCheckState(Qt.Unchecked)
+    from app_渠系计算前端.earthwork.section_preparation import route_identity
+    owner, asset = next((owner, part) for owner, part in panel._all_assets() if part.get("asset_id") == identifier)
+    panel._change_preparation_scope({(route_identity(owner), identifier)}, False)
     app.processEvents()
     assert connections(panel)[0]["enabled"] is False
 
@@ -56,7 +56,7 @@ def test_public_import_button_refreshes_connection_beds_and_keeps_user_selection
     assert len(connections(reopened)) == 1 and connections(reopened)[0]["enabled"] is False
     for elevation in (115., 120.):
         source["merged_panel"]["calculated_nodes"][1]["bottom_elevation"] = elevation
-        QTest.mouseClick(reopened.import_button, Qt.LeftButton)
+        click_design_import(reopened)
         app.processEvents()
         current, = connections(reopened)
         assert current["asset_id"] == identifier and current["enabled"] is False
@@ -79,7 +79,7 @@ def test_public_import_estimates_known_connection_and_refreshes_reopened_project
     app, create, _, warnings = ui
     source = transition_source(inherited_pressure_bottom=True)
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
 
     def estimate(current):
         record, = current._inputs["connector_estimates"]
@@ -102,7 +102,7 @@ def test_public_import_estimates_known_connection_and_refreshes_reopened_project
     reopened.from_project_dict(json.loads(json.dumps(panel.to_project_dict())))
     assert not estimate(reopened)["enabled"]
     source["merged_panel"]["calculated_nodes"][1]["bottom_elevation"] = 115.
-    QTest.mouseClick(reopened.import_button, Qt.LeftButton)
+    click_design_import(reopened)
     app.processEvents()
     refreshed = estimate(reopened)
     assert refreshed["asset_id"] == asset["asset_id"] and not refreshed["enabled"]
@@ -114,7 +114,7 @@ def test_round_culvert_estimate_keeps_user_scope_when_project_is_reopened_and_re
     app, create, _, warnings = ui
     source = round_culverts_with_gate()
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
 
     def estimated_assets(current):
         records = current._inputs["connector_estimates"]
@@ -136,7 +136,7 @@ def test_round_culvert_estimate_keeps_user_scope_when_project_is_reopened_and_re
     reopened.from_project_dict(saved_project)
     assert not estimated_assets(reopened)[0]["enabled"]
     source["merged_panel"]["calculated_nodes"][1]["bottom_elevation"] = 9.08
-    QTest.mouseClick(reopened.import_button, Qt.LeftButton)
+    click_design_import(reopened)
     app.processEvents()
     left, right = estimated_assets(reopened)
     assert left["asset_id"] == left_id and not left["enabled"]
@@ -149,14 +149,14 @@ def test_round_culvert_estimate_refresh_checks_the_adjoining_culverts_after_rest
     app, create, _, warnings = ui
     source = round_culverts_with_gate()
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     reference_id = panel._inputs["connector_estimates"][0]["reference_asset_id"]
     reference_row = next(row for row, (_, asset) in enumerate(panel._all_assets())
                          if asset["asset_id"] == reference_id)
     panel.table.item(reference_row, 0).setCheckState(Qt.Unchecked)
     app.processEvents()
     source["merged_panel"]["calculated_nodes"][1]["bottom_elevation"] = 9.08
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     left, right = sorted(panel._inputs["transition_candidates"], key=lambda row: row["station_start"])
     assert left["status"] == "needs_parameters"
@@ -173,7 +173,7 @@ def test_connection_uses_adjacent_culvert_dimensions_after_public_import(ui, mon
         node.update(name="下游暗涵", structure_type="暗涵-矩形", flow_section="2",
                     section={"inner_width": 3.25, "inner_height": 2.4, "base_thickness": .28})
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     candidate, = panel._inputs["transition_candidates"]
     assert candidate["source_types"] == ["隧洞-圆拱直墙型", "暗涵-矩形"]
@@ -210,7 +210,7 @@ def test_connection_adopts_calculated_dimensions_without_adjacent_channel_or_cul
         if not node.get("is_transition"):
             node.update(flow=2., flow_section="2")
     panel = create(project_provider=lambda: source)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     candidate, = panel._inputs["transition_candidates"]
     assert candidate["status"] == "needs_parameters"

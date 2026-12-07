@@ -43,8 +43,8 @@ def test_slow_fallback_progress_and_completion_only_touch_gui_thread(monkeypatch
 
     def slow_fallback(_path, *, stage_callback):
         worker_threads.append(threading.get_ident())
-        stage_callback("validate", "正在校验补丁适用性")
-        stage_callback("fallback", "补丁不适用，正在改用完整安装包")
+        stage_callback("validate", "正在检查已安装的文件")
+        stage_callback("fallback", "正在改用完整安装包")
 
         def report_download():
             for percent in range(20):
@@ -180,7 +180,7 @@ def test_update_helper_surfaces_full_package_guidance_for_patch_mismatch(monkeyp
             "success": False,
             "rollback_ok": False,
             "error_code": "patch_mismatch",
-            "user_message": "当前安装状态不适合直接应用补丁，请重新下载完整安装包后再试。",
+            "user_message": "当前版本需要使用完整安装包更新，请重新下载后再试。",
             "retry_mode": update_helper.updater.RETRY_MODE_FULL_PACKAGE,
             "error": "本机文件状态与补丁预期不一致",
             "log_path": "C:/temp/update-logs/install.log",
@@ -217,7 +217,7 @@ def test_update_helper_expands_failure_window_to_keep_stage_lines_readable(monke
             "success": False,
             "rollback_ok": False,
             "error_code": "patch_mismatch",
-            "user_message": "当前安装状态不适合直接应用补丁，请重新下载完整安装包后再试。",
+            "user_message": "当前版本需要使用完整安装包更新，请重新下载后再试。",
             "retry_mode": update_helper.updater.RETRY_MODE_FULL_PACKAGE,
             "error": "本机文件状态与补丁预期不一致",
             "log_path": "C:/temp/update-logs/install.log",
@@ -250,10 +250,10 @@ def test_update_helper_shows_patch_validation_progress_text(monkeypatch):
     monkeypatch.setattr(update_helper.UpdateHelperWindow, "_start_worker", lambda self: None)
 
     window = update_helper.UpdateHelperWindow("dummy-session.json")
-    window._on_stage_changed("validate", "正在校验补丁适用性（2/5）")
+    window._on_stage_changed("validate", "正在检查已安装的文件（2/5）")
 
-    assert "正在校验补丁适用性（2/5）" in window.status_label.text()
-    assert "正在校验补丁适用性（2/5）" in window.detail_text.toPlainText()
+    assert "正在检查已安装的文件（2/5）" in window.status_label.text()
+    assert "正在检查已安装的文件（2/5）" in window.detail_text.toPlainText()
     window.close()
 
 
@@ -274,7 +274,7 @@ def test_update_helper_shows_patch_to_full_fallback_text(monkeypatch):
     monkeypatch.setattr(update_helper.UpdateHelperWindow, "_start_worker", lambda self: None)
 
     window = update_helper.UpdateHelperWindow("dummy-session.json")
-    window._on_stage_changed("fallback", "补丁不适用，正在改用完整安装包")
+    window._on_stage_changed("fallback", "正在改用完整安装包")
 
     assert "改用完整安装包" in window.status_label.text()
     assert "改用完整安装包" in window.detail_text.toPlainText()

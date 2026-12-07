@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
@@ -24,6 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app_渠系计算前端.drawing_scale import DrawingScale
 from app_渠系计算前端.dxf_common import (
     DEFAULT_SCALE_OPTIONS,
     TrackedSectionMsp,
@@ -55,18 +55,18 @@ class DxfExportDialogResult:
 
 
 def choose_scale_denom(parent=None, initial_index: int = 2):
-    from app_渠系计算前端.styles import fluent_select
-
-    scale_str, ok = fluent_select(
-        parent,
-        "选择比例尺",
-        "输出比例尺 (图纸单位: mm):",
-        list(DEFAULT_SCALE_OPTIONS),
-        initial_index,
-    )
-    if not ok:
-        return None
-    return int(str(scale_str).split(":")[1])
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("DXF 出图比例")
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel("出图比例"))
+    initial = int(DEFAULT_SCALE_OPTIONS[initial_index].split(":")[1])
+    scale = DrawingScale(initial)
+    layout.addWidget(scale)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    return scale.value() if dialog.exec() == QDialog.Accepted else None
 
 
 class MultiCaseDxfExportDialog(QDialog):
@@ -117,9 +117,7 @@ class MultiCaseDxfExportDialog(QDialog):
         scale_group = QGroupBox("比例尺")
         scale_layout = QHBoxLayout(scale_group)
         scale_layout.addWidget(QLabel("输出比例尺："))
-        self._scale_combo = QComboBox()
-        self._scale_combo.addItems(list(DEFAULT_SCALE_OPTIONS))
-        self._scale_combo.setCurrentIndex(2)
+        self._scale_combo = DrawingScale(100)
         scale_layout.addWidget(self._scale_combo, 1)
         root.addWidget(scale_group)
 
@@ -219,7 +217,7 @@ class MultiCaseDxfExportDialog(QDialog):
         return DxfExportDialogResult(
             scope=self._selected_scope(),
             checked_case_indexes=self.checked_case_indexes(),
-            scale_denom=int(self._scale_combo.currentText().split(":")[1]),
+            scale_denom=self._scale_combo.value(),
         )
 
 
@@ -297,7 +295,7 @@ def export_combined_case_dxf(
     try:
         import ezdxf
     except ImportError:
-        raise ImportError("需要安装 ezdxf 库: pip install ezdxf")
+        raise ImportError("当前安装包缺少 DXF 导出组件，请重新安装完整版。")
 
     normalized_path = filepath if str(filepath).lower().endswith(".dxf") else f"{filepath}.dxf"
     doc = ezdxf.new("R2010")
@@ -373,7 +371,7 @@ def export_single_case_dxf(
     try:
         import ezdxf
     except ImportError:
-        raise ImportError("需要安装 ezdxf 库: pip install ezdxf")
+        raise ImportError("当前安装包缺少 DXF 导出组件，请重新安装完整版。")
 
     normalized_path = filepath if str(filepath).lower().endswith(".dxf") else f"{filepath}.dxf"
     doc = ezdxf.new("R2010")

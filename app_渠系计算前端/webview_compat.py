@@ -3,19 +3,17 @@
 
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import quote_from_bytes
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QLibraryInfo, QUrl
 from PySide6.QtWidgets import QTextBrowser
 
-try:
-    from PySide6.QtWebEngineWidgets import QWebEngineView as _QtWebEngineView
-    _WEB_ENGINE_IMPORT_ERROR = None
-except Exception as exc:  # pragma: no cover - 依赖环境相关
-    _QtWebEngineView = None
-    _WEB_ENGINE_IMPORT_ERROR = exc
+_NOT_IMPORTED = object()
+_QtWebEngineView = _NOT_IMPORTED
+_WEB_ENGINE_IMPORT_ERROR = None
 
 
 _SET_HTML_DATA_URL_LIMIT = (2 * 1024 * 1024) - 30
@@ -33,9 +31,7 @@ class FallbackHtmlView(QTextBrowser):
 
 def create_web_view(parent=None):
     """创建兼容的 HTML 视图。"""
-    if os.environ.get("CODEX_FORCE_QTEXTBROWSER") == "1":
-        return FallbackHtmlView(parent)
-    if _QtWebEngineView is not None:
+    if web_engine_available():
         view = _QtWebEngineView(parent)
         view.supports_scripted_html = True
         return view
@@ -351,8 +347,24 @@ def load_html_content(view, html_content, base_path=None, reset_scroll=True):
 
 
 def web_engine_available() -> bool:
+    global _QtWebEngineView, _WEB_ENGINE_IMPORT_ERROR
+    if os.environ.get("CODEX_FORCE_QTEXTBROWSER") == "1":
+        return False
+    if _QtWebEngineView is _NOT_IMPORTED:
+        try:
+            if sys.platform == "win32":
+                helper = os.environ.get("QTWEBENGINEPROCESS_PATH") or (
+                    Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.LibraryExecutablesPath)) / "QtWebEngineProcess.exe"
+                )
+                if not Path(helper).is_file():
+                    raise FileNotFoundError(helper)
+            from PySide6.QtWebEngineWidgets import QWebEngineView as _QtWebEngineView
+        except Exception as exc:  # pragma: no cover - 依赖环境相关
+            _QtWebEngineView = None
+            _WEB_ENGINE_IMPORT_ERROR = exc
     return _QtWebEngineView is not None
 
 
 def get_web_engine_import_error():
+    web_engine_available()
     return _WEB_ENGINE_IMPORT_ERROR

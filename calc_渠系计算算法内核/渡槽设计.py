@@ -35,6 +35,10 @@ U形断面超高不应小于槽身直径的1/10。通过加大流量时槽中水
 """
 
 import math
+try:
+    from calc_渠系计算算法内核.velocity_limits import velocity_range_text
+except ModuleNotFoundError:  # 直接运行单个水力计算脚本
+    from velocity_limits import velocity_range_text
 from functools import lru_cache
 from typing import Dict, Any, Tuple
 
@@ -464,7 +468,7 @@ def _record_velocity_checks(result, V_design, V_increased, v_min, v_max, check_i
     result['velocity_check_passed'] = design_ok and increased_ok
     errors = []
     if not design_ok:
-        errors.append(f"设计流速 V={V_design:.6f} m/s 不满足输入范围 [{v_min:.3f}, {v_max:.3f}] m/s")
+        errors.append(f"设计流速 V={V_design:.6f} m/s，须满足 {velocity_range_text(v_min, v_max, spec='.3f')}")
     if not increased_ok:
         errors.append(f"加大流速 V加大={V_increased:.6f} m/s 超过不冲流速 {v_max:.3f} m/s")
     if errors:
@@ -476,7 +480,8 @@ def quick_calculate_u(Q: float, n: float, slope_inv: float,
                       v_min: float, v_max: float,
                       manual_R: float = None,
                       manual_increase_percent: float = None,
-                      tie_rod_height: float = None) -> Dict[str, Any]:
+                      tie_rod_height: float = None, *,
+                      review_fixed_velocity: bool = False) -> Dict[str, Any]:
     """
     U形渡槽快速计算主函数
     
@@ -489,6 +494,7 @@ def quick_calculate_u(Q: float, n: float, slope_inv: float,
         manual_R: 指定内半径 (m)，可选
         manual_increase_percent: 指定加大百分比 (%)，可选
         tie_rod_height: 拉杆自身尺寸高度，按拉杆顶与槽顶齐平处理 (m)，可选
+        review_fixed_velocity: 已定槽身复核时保留流速越限提示，继续计算水深与净空
     
     返回:
         计算结果字典
@@ -910,7 +916,10 @@ def quick_calculate_u(Q: float, n: float, slope_inv: float,
     A_inc, P_inc = calculate_u_hydro_elements(h_increased, R, hydraulic_f)
     V_increased = Q_increased / A_inc if A_inc > 0 else 0
     if not _record_velocity_checks(result, V_design, V_increased, v_min, v_max, check_increase):
-        return result
+        if manual_R is None or not review_fixed_velocity:
+            return result
+        result['velocity_warning'] = result['error_message']
+        result['error_message'] = ''
     
     # 有效安全高差：无拉杆时为水面到槽顶，有拉杆时为水面到拉杆底
     tie_bottom_height = total_height - tie_rod_height

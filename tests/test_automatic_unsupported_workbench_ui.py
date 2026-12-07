@@ -137,7 +137,7 @@ def test_selected_long_folder_supports_workbook_bundle_and_reopening(ui, terrain
     panel.output_directory_button.click()
     assert panel.output_directory.text() == str(folder)
     panel._navigate_workflow(2)
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     panel.file_delivery_button.click()
     wait_for(app, lambda: not panel.runner.isRunning())
     directory = Path(panel.last_delivery_path)

@@ -28,8 +28,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -37,6 +39,7 @@ import zipfile
 import uuid
 import subprocess
 import fnmatch
+from contextlib import contextmanager
 from dataclasses import dataclass, asdict, replace, field
 from pathlib import Path
 from typing import Optional, Callable
@@ -246,13 +249,11 @@ def check_for_update(allow_downgrade: bool = False) -> Optional[UpdateInfo]:
 # ============================================================
 # 代理探测：自动选择最快下载源
 # ============================================================
-def _pick_fastest_url(url: str) -> str:
+def _pick_fastest_url(url: str, cancel_event=None) -> str:
     """
     并发探测各代理前缀，返回第一个有效文件响应的完整 URL。
     探测失败或超时则跳过，全部失败时返回原始直连 URL。
     """
-    import threading
-
     if not url.startswith("https://github.com/"):
         return url  # 非 GitHub URL 不走代理
 
@@ -284,7 +285,13 @@ def _pick_fastest_url(url: str) -> str:
     threads = [threading.Thread(target=_probe, args=(c,), daemon=True) for c in candidates]
     for t in threads:
         t.start()
-    found_event.wait(timeout=_PROXY_PROBE_TIMEOUT + 1)
+    deadline = time.monotonic() + _PROXY_PROBE_TIMEOUT + 1
+    while not found_event.is_set():
+        _check_download_cancelled(cancel_event)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        found_event.wait(min(remaining, 0.1) if cancel_event is not None else remaining)
 
     chosen = result_holder[0] or url
     if chosen != url:
@@ -315,6 +322,77 @@ class PartialDownloadError(Exception):
 # 涓嬭浇鏇存柊鍖?# ============================================================
 _NUM_WORKERS = max(1, min(16, int(os.getenv("UPDATER_DOWNLOAD_WORKERS", "8"))))
 _CHUNK_SIZE = 1024 * 1024  # 1MB per read
+_INTERACTIVE_REQUEST_TIMEOUT = 10
+
+
+def _check_download_cancelled(cancel_event):
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("download cancelled")
+
+
+class DownloadCancellation(threading.Event):
+    """Interrupt active HTTP reads when the user cancels the download."""
+
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.Lock()
+        self._sockets: set[socket.socket] = set()
+
+    def set(self):
+        with self._lock:
+            super().set()
+            active_sockets = tuple(self._sockets)
+        for stream in active_sockets:
+            try:
+                # Wake the reader without closing its buffered response from another thread.
+                socket.socket.shutdown(stream, socket.SHUT_RDWR)
+            except OSError:
+                pass
+            if os.name == "nt":
+                # Winsock may leave the read waiting after shutdown until the handle closes.
+                handle = stream.detach()
+                if handle != -1:
+                    try:
+                        socket.close(handle)
+                    except OSError:
+                        pass
+
+    @contextmanager
+    def watch_response(self, response, read_timeout):
+        # urllib's HTTPResponse wraps the socket in a buffered SocketIO reader.
+        stream = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+        with self._lock:
+            _check_download_cancelled(self)
+            if isinstance(stream, socket.socket):
+                stream.settimeout(read_timeout)
+                self._sockets.add(stream)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._sockets.discard(stream)
+
+
+@contextmanager
+def _open_download_response(request, timeout, cancel_event):
+    _check_download_cancelled(cancel_event)
+    # Until headers arrive there is no response socket to interrupt.
+    interactive = isinstance(cancel_event, DownloadCancellation)
+    request_timeout = _INTERACTIVE_REQUEST_TIMEOUT if interactive else timeout
+    with urllib.request.urlopen(request, timeout=request_timeout) as response:
+        if interactive:
+            with cancel_event.watch_response(response, timeout):
+                yield response
+        else:
+            _check_download_cancelled(cancel_event)
+            yield response
+
+
+def _remove_download_file(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _expected_segment_length(start: int, end: int) -> int:
@@ -334,33 +412,31 @@ def _download_segment(
     progress_arr: list, seg_idx: int,
     cancel_event=None,
 ):
-    """涓嬭浇文件的?[start, end] 字节段基到 dest_path"""
+    """将 [start, end] 字节段写入目标文件的对应位置。"""
     headers = {
         "User-Agent": f"{APP_NAME_EN}/updater",
         "Range": f"bytes={start}-{end}",
     }
     req = urllib.request.Request(url, headers=headers)
-    resp = urllib.request.urlopen(req, timeout=120)
     expected_bytes = _expected_segment_length(start, end)
-    status = getattr(resp, "status", None)
-    if status not in (None, 206):
-        raise IOError(f"Range 响应异常：期望 206，实际 {status}")
-    if status == 206 and not _segment_content_range_ok(resp.headers.get("Content-Range", ""), start, end):
-        raise IOError(f"Range 响应范围不匹配：{resp.headers.get('Content-Range', '')}")
     downloaded = 0
-    with open(dest_path, "r+b") as f:
-        f.seek(start)
-        while True:
-            if cancel_event and cancel_event.is_set():
-                raise InterruptedError("download cancelled")
-            chunk = resp.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            f.write(chunk)
-            chunk_size = len(chunk)
-            downloaded += chunk_size
-            progress_arr[seg_idx] += chunk_size
-    resp.close()
+    with _open_download_response(req, 120, cancel_event) as resp:
+        status = getattr(resp, "status", None)
+        if status not in (None, 206):
+            raise IOError(f"Range 响应异常：期望 206，实际 {status}")
+        if status == 206 and not _segment_content_range_ok(resp.headers.get("Content-Range", ""), start, end):
+            raise IOError(f"Range 响应范围不匹配：{resp.headers.get('Content-Range', '')}")
+        with open(dest_path, "r+b") as f:
+            f.seek(start)
+            while True:
+                _check_download_cancelled(cancel_event)
+                chunk = resp.read1(_CHUNK_SIZE)
+                _check_download_cancelled(cancel_event)
+                if not chunk:
+                    break
+                f.write(chunk)
+                downloaded += len(chunk)
+                progress_arr[seg_idx] = downloaded
     if downloaded != expected_bytes:
         raise IOError(f"分段下载字节数不完整：期望 {expected_bytes}，实际 {downloaded}")
 
@@ -371,9 +447,8 @@ def _download_from_url(
     progress_callback: Optional[Callable[[int, int], None]] = None,
     cancel_event=None,
 ) -> str:
-    """浠?HTTP URL 涓嬭浇 zip锛堟敮鎺佸绾跨▼鍒嗘骞跺彂锛?"""
+    """从 HTTP URL 下载更新包，支持并发分段。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    import threading
 
     filename = url.rsplit("/", 1)[-1] or f"{APP_NAME_EN}-update.zip"
     dest_path = os.path.join(dest_dir, filename)
@@ -383,10 +458,10 @@ def _download_from_url(
         url, method="HEAD",
         headers={"User-Agent": f"{APP_NAME_EN}/{APP_VERSION}"},
     )
-    resp = urllib.request.urlopen(req, timeout=60)
-    total = int(resp.headers.get("Content-Length", 0))
-    accept_ranges = resp.headers.get("Accept-Ranges", "").lower() == "bytes"
-    resp.close()
+    with _open_download_response(req, 60, cancel_event) as resp:
+        total = int(resp.headers.get("Content-Length", 0))
+        accept_ranges = resp.headers.get("Accept-Ranges", "").lower() == "bytes"
+    _check_download_cancelled(cancel_event)
 
     if total <= 0 or total < 10 * 1024 * 1024 or not accept_ranges:
         return _download_single(url, dest_path, total, progress_callback, cancel_event)
@@ -425,16 +500,14 @@ def _download_from_url(
     cancelled = False
     try:
         with ThreadPoolExecutor(max_workers=num_workers) as pool:
-            futures = []
             for i, (start, end) in enumerate(segments):
                 fut = pool.submit(
                     _download_segment, url, start, end, dest_path,
                     progress_arr, i, cancel_event,
                 )
-                futures.append(fut)
                 future_to_idx[fut] = i
 
-            for fut in as_completed(futures):
+            for fut in as_completed(future_to_idx):
                 try:
                     fut.result()
                 except InterruptedError:
@@ -442,15 +515,15 @@ def _download_from_url(
                     failed_indices.add(future_to_idx[fut])
                 except Exception:
                     failed_indices.add(future_to_idx[fut])
+    except Exception:
+        _remove_download_file(dest_path)
+        raise
     finally:
         stop_event.set()
         monitor.join(timeout=1)
 
-    if cancelled:
-        try:
-            os.remove(dest_path)
-        except OSError:
-            pass
+    if cancelled or (cancel_event is not None and cancel_event.is_set()):
+        _remove_download_file(dest_path)
         raise InterruptedError("download cancelled")
 
     if failed_indices:
@@ -486,8 +559,6 @@ def _resume_segments(
     url 应为直连 GitHub URL。
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    import threading
-
     n = len(failed_indices)
     progress_arr = [0] * n
     stop_event = threading.Event()
@@ -513,11 +584,9 @@ def _resume_segments(
                 futures.append(fut)
             for fut in as_completed(futures):
                 fut.result()  # 若直连也失败则直接抛出
+        _check_download_cancelled(cancel_event)
     except Exception:
-        try:
-            os.remove(dest_path)
-        except OSError:
-            pass
+        _remove_download_file(dest_path)
         raise
     finally:
         stop_event.set()
@@ -542,58 +611,56 @@ def _download_single(
     progress_callback: Optional[Callable[[int, int], None]] = None,
     cancel_event=None,
 ) -> str:
-    """骜汉绾垳跩涓嬭浇涓嬭。"""
+    """通过单个 HTTP 请求下载更新包。"""
     req = urllib.request.Request(
         url, headers={"User-Agent": f"{APP_NAME_EN}/{APP_VERSION}"}
     )
-    resp = urllib.request.urlopen(req, timeout=60)
-    if total <= 0:
-        total = int(resp.headers.get("Content-Length", 0))
     downloaded = 0
     last_cb_time = 0.0
     _CB_INTERVAL = 0.2
 
-    with open(dest_path, "wb") as f:
-        while True:
-            if cancel_event and cancel_event.is_set():
-                break
-            chunk = resp.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            f.write(chunk)
-            downloaded += len(chunk)
-            if progress_callback:
-                now = time.monotonic()
-                if now - last_cb_time >= _CB_INTERVAL:
-                    progress_callback(downloaded, total)
-                    last_cb_time = now
-
-    if cancel_event and cancel_event.is_set():
+    with _open_download_response(req, 60, cancel_event) as resp:
+        if total <= 0:
+            total = int(resp.headers.get("Content-Length", 0))
         try:
-            os.remove(dest_path)
-        except OSError:
-            pass
-        raise InterruptedError("download cancelled")
+            with open(dest_path, "wb") as f:
+                while True:
+                    _check_download_cancelled(cancel_event)
+                    chunk = resp.read1(_CHUNK_SIZE)
+                    _check_download_cancelled(cancel_event)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_callback:
+                        now = time.monotonic()
+                        if now - last_cb_time >= _CB_INTERVAL:
+                            progress_callback(downloaded, total)
+                            last_cb_time = now
+        except Exception:
+            _remove_download_file(dest_path)
+            raise
 
     if progress_callback:
         progress_callback(downloaded, total)
 
     if total > 0 and downloaded != total:
-        try:
-            os.remove(dest_path)
-        except OSError:
-            pass
+        _remove_download_file(dest_path)
         raise IOError(f"下载文件大小不完整：期望 {total}，实际 {downloaded}")
 
     return dest_path
 
 
-def _verify_package_checksum(zip_path: str, expected_sha256: str):
+def _verify_package_checksum(zip_path: str, expected_sha256: str, cancel_event=None):
     """校验下载包完整性，避免把坏包交给安装流程。"""
     expected_sha256 = (expected_sha256 or "").strip().lower()
     if not expected_sha256:
         return
-    actual_sha256 = _sha256_file(zip_path).lower()
+
+    def check_progress(_read, _total):
+        _check_download_cancelled(cancel_event)
+
+    actual_sha256 = _sha256_file(zip_path, check_progress if cancel_event is not None else None).lower()
     if actual_sha256 != expected_sha256:
         raise UpdatePreparationError("下载的更新包校验失败，请重新下载后再试。")
 
@@ -608,15 +675,19 @@ def _download_update_one_url(
     """下载单个候选地址，并在成功后校验 checksum。"""
     download_path = ""
     # 在本层选源并保留实际地址，失败后才有条件识别代理并直连续传。
-    selected_url = _pick_fastest_url(url)
+    selected_url = _pick_fastest_url(url, cancel_event)
+    _check_download_cancelled(cancel_event)
     try:
         download_path = _download_from_url(selected_url, dest_dir, progress_callback, cancel_event)
     except InterruptedError:
         raise  # 取消不走代理回退逻辑
     except PartialDownloadError as e:
         # 代理中途断流：已下载分段保留，仅直连补全失败分段
-        direct_url = _strip_proxy_prefix(selected_url)
-        if direct_url != selected_url:
+        try:
+            _check_download_cancelled(cancel_event)
+            direct_url = _strip_proxy_prefix(selected_url)
+            if direct_url == selected_url:
+                raise
             already = sum(
                 e.segments[i][1] - e.segments[i][0] + 1
                 for i in range(len(e.segments))
@@ -631,25 +702,16 @@ def _download_update_one_url(
             # 进度重置到确认已完成的字节数，避免进度条回跳
             if progress_callback:
                 progress_callback(already, e.total)
-            try:
-                download_path = _resume_segments(
-                    direct_url, e.dest_path, e.segments,
-                    e.failed_indices, already, e.total, progress_callback,
-                    cancel_event,
-                )
-            except Exception:
-                try:
-                    os.remove(e.dest_path)
-                except OSError:
-                    pass
-                raise
-        else:
-            try:
-                os.remove(e.dest_path)
-            except OSError:
-                pass
+            download_path = _resume_segments(
+                direct_url, e.dest_path, e.segments,
+                e.failed_indices, already, e.total, progress_callback,
+                cancel_event,
+            )
+        except Exception:
+            _remove_download_file(e.dest_path)
             raise
     except Exception:
+        _check_download_cancelled(cancel_event)
         direct_url = _strip_proxy_prefix(selected_url)
         if direct_url != selected_url:
             print(f"[updater] 代理连接失败，回退直连: {direct_url}")
@@ -657,14 +719,12 @@ def _download_update_one_url(
         else:
             raise
     try:
-        _verify_package_checksum(download_path, expected_sha256)
+        _check_download_cancelled(cancel_event)
+        _verify_package_checksum(download_path, expected_sha256, cancel_event)
+        _check_download_cancelled(cancel_event)
         return download_path
     except Exception:
-        try:
-            if download_path and os.path.exists(download_path):
-                os.remove(download_path)
-        except OSError:
-            pass
+        _remove_download_file(download_path)
         raise
 
 
@@ -683,32 +743,40 @@ def download_update(
     支持 cancel_event (threading.Event) 取消下载。
     """
     _ = source
-    if dest_dir is None:
-        dest_dir = tempfile.mkdtemp(prefix="canal_update_")
-
     candidates = _coerce_url_list(url)
     if not candidates:
         raise UpdatePreparationError("没有可用的更新包下载地址。")
 
-    last_error: Optional[BaseException] = None
-    for candidate in candidates:
-        try:
-            return _download_update_one_url(
-                candidate,
-                dest_dir,
-                progress_callback,
-                expected_sha256,
-                cancel_event,
-            )
-        except InterruptedError:
-            raise
-        except Exception as exc:
-            last_error = exc
-            print(f"[updater] 下载源失败，尝试下一个源: {candidate}")
+    _check_download_cancelled(cancel_event)
+    owns_dest_dir = dest_dir is None
+    if owns_dest_dir:
+        dest_dir = tempfile.mkdtemp(prefix="canal_update_")
 
-    if last_error:
-        raise last_error
-    raise UpdatePreparationError("所有更新包下载地址都不可用。")
+    last_error: Optional[BaseException] = None
+    try:
+        for candidate in candidates:
+            _check_download_cancelled(cancel_event)
+            try:
+                return _download_update_one_url(
+                    candidate, dest_dir, progress_callback, expected_sha256, cancel_event,
+                )
+            except InterruptedError:
+                raise
+            except Exception as exc:
+                _check_download_cancelled(cancel_event)
+                last_error = exc
+                print(f"[updater] 下载源失败，尝试下一个源: {candidate}")
+
+        if last_error:
+            raise last_error
+        raise UpdatePreparationError("所有更新包下载地址都不可用。")
+    except Exception:
+        if owns_dest_dir:
+            try:
+                os.rmdir(dest_dir)
+            except OSError:
+                pass
+        raise
 
 # ============================================================
 # 安装会话 / 独立更新助手
@@ -1404,7 +1472,7 @@ def _load_patch_manifest(extract_root: str) -> dict:
         raise UpdateInstallError(
             "补丁包缺少 patch_manifest.json，无法继续安装。",
             code="invalid_archive",
-            user_message="补丁包内容不完整，请重新下载完整安装包后再试。",
+            user_message="更新文件不完整，请重新下载完整安装包后再试。",
             retry_mode=RETRY_MODE_FULL_PACKAGE,
         )
     try:
@@ -1414,7 +1482,7 @@ def _load_patch_manifest(extract_root: str) -> dict:
         raise UpdateInstallError(
             f"补丁清单格式损坏：{manifest_path}",
             code="invalid_archive",
-            user_message="补丁包内容不完整，请重新下载完整安装包后再试。",
+            user_message="更新文件不完整，请重新下载完整安装包后再试。",
             retry_mode=RETRY_MODE_FULL_PACKAGE,
         ) from exc
 
@@ -1437,7 +1505,7 @@ def _raise_patch_mismatch(message: str):
     raise UpdateInstallError(
         message,
         code="patch_mismatch",
-        user_message="当前安装状态不适合直接应用补丁，请重新下载完整安装包后再试。",
+        user_message="当前版本需要使用完整安装包更新，请重新下载后再试。",
         retry_mode=RETRY_MODE_FULL_PACKAGE,
     )
 
@@ -1549,7 +1617,7 @@ def _apply_patch_update(session: UpdateSession, extract_root: str, patch_manifes
             raise UpdateInstallError(
                 f"补丁包缺少文件：{normalized}",
                 code="invalid_archive",
-                user_message="补丁包内容不完整，请重新下载完整安装包后再试。",
+                user_message="更新文件不完整，请重新下载完整安装包后再试。",
                 retry_mode=RETRY_MODE_FULL_PACKAGE,
             )
         dst = os.path.join(app_dir, normalized.replace("/", os.sep))
@@ -1600,7 +1668,7 @@ def _validate_patch_target_files(
                 raise UpdateInstallError(
                     f"补丁应用后仍存在应删除文件：{rel_path}",
                     code="target_verify_failed",
-                    user_message="补丁安装后校验失败，请重新下载完整安装包后再试。",
+                    user_message="更新后的文件校验失败，请重新下载完整安装包后再试。",
                     retry_mode=RETRY_MODE_FULL_PACKAGE,
                 )
             continue
@@ -1610,7 +1678,7 @@ def _validate_patch_target_files(
             raise UpdateInstallError(
                 f"补丁包缺少目标文件校验信息：{rel_path}",
                 code="target_verify_failed",
-                user_message="补丁安装后校验失败，请重新下载完整安装包后再试。",
+                user_message="更新后的文件校验失败，请重新下载完整安装包后再试。",
                 retry_mode=RETRY_MODE_FULL_PACKAGE,
             )
         current_hash = _get_current_file_state_hash(session.app_dir, rel_path)
@@ -1618,7 +1686,7 @@ def _validate_patch_target_files(
             raise UpdateInstallError(
                 f"补丁应用后目标文件校验失败：{rel_path} -> {current_hash}",
                 code="target_verify_failed",
-                user_message="补丁安装后校验失败，请重新下载完整安装包后再试。",
+                user_message="更新后的文件校验失败，请重新下载完整安装包后再试。",
                 retry_mode=RETRY_MODE_FULL_PACKAGE,
             )
 
@@ -1750,7 +1818,7 @@ def _run_update_session_once(
             progress_callback=lambda current, total: push(
                 "validate",
                 (
-                    f"正在解压补丁包（{current}/{total}）"
+                    f"正在解压更新文件（{current}/{total}）"
                     if session.is_patch
                     else f"正在解压完整安装包（{current}/{total}）"
                 ),
@@ -1764,9 +1832,9 @@ def _run_update_session_once(
                 progress_callback=lambda current, total, detail="": push(
                     "validate",
                     (
-                        f"正在校验补丁适用性（{current}/{total}，{detail}）"
+                        f"正在检查已安装的文件（{current}/{total}，{detail}）"
                         if detail
-                        else f"正在校验补丁适用性（{current}/{total}）"
+                        else f"正在检查已安装的文件（{current}/{total}）"
                     ),
                 ),
             )
@@ -1787,7 +1855,7 @@ def _run_update_session_once(
                 patch_manifest or {},
                 progress_callback=lambda current, total: push(
                     "apply",
-                    f"正在验收补丁结果（{current}/{total}）",
+                    f"正在核对更新后的文件（{current}/{total}）",
                 ),
             )
         else:
@@ -1902,7 +1970,7 @@ def _run_full_package_fallback(
     fallback_session_id = f"{session.session_id}-full"
     work_dir = os.path.join(session.app_dir, INTERNAL_WORK_DIR, fallback_session_id)
     try:
-        push("fallback", "补丁不适用，正在改用完整安装包")
+        push("fallback", "正在改用完整安装包")
         push("download", "正在下载完整安装包")
         full_zip_path = _download_full_package_for_fallback(session, work_dir, push)
         cleanup_targets = list(dict.fromkeys([*session.cleanup_targets, full_zip_path]))

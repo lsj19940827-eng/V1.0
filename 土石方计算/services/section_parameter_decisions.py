@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 
-from .drawing_bindings import _get
+from .asset_field_paths import _get
 from .pipe_dimensions import is_pipe_asset
 from .replacement_geometry import WIDTH, WIDTH_ALIAS, replacement_geometry_paths
 

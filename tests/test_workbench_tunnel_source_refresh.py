@@ -5,7 +5,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from test_section_workbench_ui import ui
+from test_section_workbench_ui import click_design_import, ui
 from test_tunnel_water_profile_inheritance import source
 from 推求水面线.shared.section_lining import ROCK_LINING_DEFAULT, TUNNEL_LINING_OVERRIDES_VERSION
 from 土石方计算.services.tunnel_source_parameters import apply_tunnel_lining_option
@@ -41,7 +41,7 @@ def test_flow_based_tunnel_lining_prefills_through_the_current_project(ui):
         node.update(flow=5.0, flow_section="1")
 
     panel = create(project_provider=lambda: snapshot)
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     asset = panel._all_assets()[0][1]
     assert asset["section"].get("lining_thickness") is None
     assert {rock: values["t"] for rock, values in asset["source_tunnel_lining_options"].items()} == {
@@ -62,7 +62,7 @@ def test_flow_based_tunnel_lining_prefills_through_the_current_project(ui):
     water["project_settings"]["设计流量列表"] = [4.99]
     for node in water["calculated_nodes"]:
         node["flow"] = 4.99
-    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     asset = panel._all_assets()[0][1]
     assert asset["section"]["lining_thickness"] == .40
@@ -89,13 +89,13 @@ def test_import_button_gives_explicit_new_source_dimensions_priority(ui):
     app,create,_,warnings=ui
     snapshot=source(explicit=True)
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     old=panel._all_assets()[0][1]
     old["section"].update(lining_thickness=.9,base_thickness=.8)
     old["construction"]["excavation_clearance"] = .2
     for node in snapshot["merged_panel"]["calculated_nodes"]:
         node["section_params"].update(t=.42,t0=.66)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     current=panel._all_assets()[0][1]
     assert current["section"]["lining_thickness"]==.42
@@ -108,10 +108,10 @@ def test_import_button_refreshes_previously_selected_rock_class(ui):
     app,create,_,warnings=ui
     snapshot=source()
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     apply_tunnel_lining_option(panel._all_assets()[0][1],"III类")
     snapshot["merged_panel"]["extra_caches"]["custom_rock_lining"]["III类"]={"t0":.64,"t":.44}
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     app.processEvents()
     current=panel._all_assets()[0][1]
     assert current["section"]["rock_class"]=="III类"
@@ -234,7 +234,7 @@ def test_local_source_library_choice_reimports_current_library_on_fresh_geometry
     app,create,_,warnings=ui
     snapshot=source()
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     before=_local_tunnel_choice(panel,monkeypatch,"III类")
     assert [(a["station_start"],a["station_end"]) for a in before]==[(0.,2.),(2.,8.),(8.,10.)]
     snapshot["merged_panel"]["extra_caches"]["custom_rock_lining"]["III类"]={"t0":.64,"t":.44}
@@ -242,7 +242,7 @@ def test_local_source_library_choice_reimports_current_library_on_fresh_geometry
         node["bottom_elevation"]+=1.
         node["section_params"].update(B=4.4,H_total=3.2,H_straight=1.)
         node.update(structure_height=3.2,top_elevation=9.2)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+    click_design_import(panel);app.processEvents()
     assets=[asset for _,asset in panel._all_assets()]
     assert [(a["station_start"],a["station_end"]) for a in assets]==[(0.,2.),(2.,8.),(8.,10.)]
     middle=assets[1]
@@ -280,10 +280,10 @@ def test_removed_local_source_class_is_visible_pending_after_reimport(ui,monkeyp
     app,create,_,warnings=ui
     snapshot=source()
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     _local_tunnel_choice(panel,monkeypatch,"III类")
     snapshot["merged_panel"]["extra_caches"]["custom_rock_lining"].pop("III类")
-    QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+    click_design_import(panel);app.processEvents()
     assets=[asset for _,asset in panel._all_assets()]
     middle=assets[1]
     assert (middle["station_start"],middle["station_end"])==(2.,8.)
@@ -299,9 +299,9 @@ def test_local_manual_thickness_survives_reimport_then_explicit_source_takes_pri
     app,create,_,warnings=ui
     snapshot=source()
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    click_design_import(panel)
     _local_tunnel_choice(panel,monkeypatch,"manual")
-    QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+    click_design_import(panel);app.processEvents()
     middle=panel._all_assets()[1][1]
     assert (middle["station_start"],middle["station_end"])==(2.,8.)
     assert middle["section"]["base_thickness"]==.62
@@ -310,7 +310,7 @@ def test_local_manual_thickness_survives_reimport_then_explicit_source_takes_pri
     assert not middle["source_tunnel_lining_selection_required"]
     for node in snapshot["merged_panel"]["calculated_nodes"]:
         node["section_params"].update(t0=.7,t=.45,excavation_clearance=.12)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+    click_design_import(panel);app.processEvents()
     middle=panel._all_assets()[1][1]
     assert middle["section"]["base_thickness"]==.7
     assert middle["section"]["lining_thickness"]==.45

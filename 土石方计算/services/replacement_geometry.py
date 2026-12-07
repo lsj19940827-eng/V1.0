@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .section_geometry import pipe_specs
-from .drawing_bindings import _get, _set
+from .asset_field_paths import _get, _set
 
 
 WIDTH = "construction.foundation_replacement_width"
@@ -134,6 +134,14 @@ def derived_replacement_fields(asset, scheme, explicit=None):
         if left is not None and right is not None and math.isclose(left, right, rel_tol=0, abs_tol=1e-10):
             if all(confirmed_slope(asset, path, explicit) for path in _SLOPES):
                 values[SLOPE] = left
+    elif SLOPE in paths and c.get("excavation_layer_mode") != "surface_thickness":
+        bottom = []
+        for side, path in zip(("left", "right"), _SLOPES):
+            stages = c.get("excavation_stages_" + side) or []
+            bottom.append(_number(stages[0].get("slope")) if stages else
+                          _number(c.get("excavation_slope_" + side)) if confirmed_slope(asset, path, explicit) else None)
+        if None not in bottom and math.isclose(*bottom, rel_tol=0, abs_tol=1e-10):
+            values[SLOPE] = bottom[0]
     return values
 
 

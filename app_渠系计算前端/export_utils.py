@@ -126,21 +126,64 @@ def try_convert_formula_line(line):
 # 导出后询问并打开文件
 # ============================================================
 
-def ask_open_file(filepath, parent=None):
-    """导出成功后询问用户是否用默认程序打开文件"""
-    from app_渠系计算前端.styles import fluent_question
-    if fluent_question(
-        parent, "导出成功",
-        f"文件已保存到:\n{filepath}\n\n是否立即打开该文件？",
-        yes_text="打开", no_text="关闭"
-    ):
-        try:
-            os.startfile(filepath)
-        except Exception:
-            try:
-                subprocess.Popen(['start', '', filepath], shell=True)
-            except Exception:
-                pass
+def choose_input_path(parent, title, initial, file_filter, *, multiple=False):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QFileDialog
+    settings = QSettings("ShuiFa", "QuxiDesign")
+    choose = QFileDialog.getOpenFileNames if multiple else QFileDialog.getOpenFileName
+    paths, selected = choose(parent, title, initial or settings.value("files/import_dir", "", str), file_filter)
+    if paths:
+        first_path = paths[0] if multiple else paths
+        settings.setValue("files/import_dir", os.path.dirname(os.path.abspath(first_path)))
+    return paths, selected
+
+
+def choose_export_path(parent, title, suggested_name, file_filter):
+    """Open the save dialog at the last export directory with an editable filename."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QFileDialog
+    settings = QSettings("ShuiFa", "QuxiDesign")
+    initial = os.fspath(suggested_name)
+    if not os.path.dirname(initial):
+        initial = os.path.join(settings.value("files/export_dir", "", str), initial)
+    path, selected_filter = QFileDialog.getSaveFileName(parent, title, initial, file_filter)
+    if path:
+        settings.setValue("files/export_dir", os.path.dirname(os.path.abspath(path)))
+    return path, selected_filter
+
+
+def choose_export_directory(parent, title, initial="", *, fallback=""):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QFileDialog
+    settings = QSettings("ShuiFa", "QuxiDesign")
+    folder = QFileDialog.getExistingDirectory(parent, title, initial or settings.value("files/export_dir", "", str) or fallback)
+    if folder:
+        settings.setValue("files/export_dir", os.path.abspath(folder))
+    return folder
+
+
+def ask_open_file(filepath, parent=None, *, details="", title="导出完成"):
+    """Show a non-modal export receipt with the file and its directory."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QApplication
+    from qfluentwidgets import InfoBar, InfoBarPosition, PushButton
+    parent = parent.window() if parent is not None else QApplication.activeWindow()
+    if parent is None:
+        return
+    filepath = os.path.abspath(filepath)
+    content = "\n".join(part for part in (os.path.basename(filepath), details) if part)
+    bar = InfoBar.success(title, content, duration=8000,
+                          position=InfoBarPosition.TOP_RIGHT, parent=parent)
+    if bar is None:
+        return
+    def open_target(target):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(target)):
+            InfoBar.warning("无法打开", f"请在文件资源管理器中打开 {target}", parent=parent)
+    for label, path in (("打开文件", filepath), ("打开所在文件夹", os.path.dirname(filepath))):
+        button = PushButton(label, bar)
+        button.clicked.connect(lambda _checked=False, target=path: open_target(target))
+        bar.addWidget(button)
 
 
 # ============================================================
@@ -940,7 +983,8 @@ def _add_page5_calc_intro(doc, meta, calc_purpose, references, calc_program_text
         _run_song(p, text, 12)
 
     _h4('1、计算目的')
-    _body(calc_purpose or '（计算目的未填写）')
+    if calc_purpose:
+        _body(calc_purpose)
 
     _h4('2、计算依据')
     for i, ref in enumerate(references, 1):
@@ -952,7 +996,7 @@ def _add_page5_calc_intro(doc, meta, calc_purpose, references, calc_program_text
         _run_song(p, f'{i}、{ref}', 12)
 
     _h4('3、基本资料')
-    basic = meta.basic_info.strip() if meta.basic_info.strip() else '（基本资料未填写，请在"项目设置"中补充）'
+    basic = meta.basic_info.strip()
     for seg in basic.split('\n'):
         seg = seg.strip()
         if seg:
@@ -1063,6 +1107,15 @@ def create_engineering_report_doc_from_template(meta, calc_title, calc_content_d
     # Para[17-20] — 专业/审查/校核/计算人员
     # 用 ljust 补足原始长度，保持下划线宽度与模板一致
     paras[17].runs[1].text = f' {meta.specialty or "水工"} '.ljust(18)
+    if meta.approver:
+        from copy import deepcopy
+        from docx.text.paragraph import Paragraph
+        approver = Paragraph(deepcopy(paras[18]._p), paras[18]._parent)
+        paras[18]._p.addprevious(approver._p)
+        approver.runs[0].text = '           审    定'
+        approver.runs[1].text = f'  {meta.approver}'.ljust(20)
+        if not paras[21].text.strip():
+            paras[21]._p.getparent().remove(paras[21]._p)
     paras[18].runs[1].text = f'  {meta.reviewer   or ""}'.ljust(20)
     paras[19].runs[1].text = f'  {meta.checker    or ""}'.ljust(20)
     paras[20].runs[1].text = f'  {meta.calculator or ""}'.ljust(20)
@@ -1096,6 +1149,8 @@ def create_engineering_report_doc_from_template(meta, calc_title, calc_content_d
     _fill_template_cell(tbl1.cell(1, 3), stage,            10)
     _fill_template_cell(tbl1.cell(2, 1), calc_title,       10, left=True)
     _fill_template_cell(tbl1.cell(2, 3), calc_content_desc,10, left=True)
+
+    _fill_template_cell(tbl1.cell(5, 1), clause, 10, left=True)
 
     # 将封面分节属性附到日期段，避免两个空段被挤到独立空白页。
     # 保留分节属性和书签：目录仍另起一页，正文的页码重启规则不受影响。
@@ -1159,7 +1214,7 @@ def create_engineering_report_doc_from_template(meta, calc_title, calc_content_d
         _run_song(p, f'{i}、{ref}', 12)
 
     _h4('3、基本资料')
-    basic = meta.basic_info.strip() or '（基本资料未填写，请在"项目设置"中补充）'
+    basic = meta.basic_info.strip()
     for seg in basic.split('\n'):
         seg = seg.strip()
         if seg:

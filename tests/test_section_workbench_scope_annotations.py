@@ -19,7 +19,7 @@ from 土石方计算.services.workbench_calculator import calculate_workbench
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LABEL = "局部TEST：张家山K13+002.790-K17+460.568未计"
+LABEL = "仅所选局部范围：张家山K13+002.790-K17+460.568未计"
 
 
 def sha(path):
@@ -145,9 +145,10 @@ def test_saved_excel_scope_title_and_actual_rows_preserve_every_original_record_
     assert invariance["actual_excluded_record_count"] == len(payload["excluded_assets"])
     saved = load_workbook(path, data_only=False)
     try:
-        assert saved["工程量汇总"]["A1"].value == "局部TEST断面法工程量（张家山K13+002.790-K17+460.568未计）"
+        assert saved["工程量汇总"]["A1"].value == "断面法工程量（仅所选局部范围，张家山K13+002.790-K17+460.568未计）"
         scope = saved["计量范围说明"]
-        assert scope["B3"].value == payload["acceptance_scope"]
+        assert scope["B1"].value == "仅所选局部范围"
+        assert scope["B3"].value == payload["acceptance_scope"].replace("局部TEST", "局部试算")
         actual = list(scope.iter_rows(min_row=7, values_only=True))
         measured = [row for row in actual if row[0] == "已计"]
         excluded = [row for row in actual if row[0] == "未计"]
@@ -186,6 +187,17 @@ def test_deferred_measured_object_cannot_be_labelled_uncounted(actual_partial, t
     with pytest.raises(ValueError, match="未计对象仍包含工程量"):
         annotate_saved_scope(source, path, {})
     assert sha(path) == original
+
+
+def test_workbench_section_export_names_selected_scope_on_paper(actual_partial, tmp_path):
+    from 土石方计算.io.section_exporter import export_section_result
+    _, payload = actual_partial
+    path = tmp_path / "施工断面.dxf"
+    export_section_result(payload, path, drawing_options={"sections_only": True}, write_audit=False)
+    document = ezdxf.readfile(path)
+    titles = [entity.plain_text() for layout in document.layouts if layout.name != "Model"
+              for entity in layout.query("MTEXT") if "土石方施工横断面" in entity.plain_text()]
+    assert titles and all("仅所选局部范围" in title and "TEST" not in title for title in titles)
 
 
 def test_missing_original_footer_rejected_without_altering_saved_file(actual_partial, tmp_path):
@@ -227,7 +239,10 @@ def test_actual_paper_or_projected_model_content_overlap_rejected(actual_partial
 
 def test_original_frozen_physics_and_drawing_bytes_preserved():
     qa = ROOT / "outputs/section_workbench_core_20261014"
-    manifest = json.loads((qa / "finite_helix_final_freeze_manifest.json").read_text(encoding="utf8"))
+    manifest_path = qa / "finite_helix_final_freeze_manifest.json"
+    if not manifest_path.is_file():
+        pytest.skip("需要本地历史工程冻结验收归档")
+    manifest = json.loads(manifest_path.read_text(encoding="utf8"))
     for relative, expected in manifest["backend_sha256"].items():
         assert sha(ROOT / relative) == expected
     for name, expected in manifest["qa_helper_sha256"].items():

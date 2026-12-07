@@ -42,7 +42,7 @@ def test_partial_gap_can_be_queried_and_exported(ui, terrain_file, tmp_path, mon
     panel.show_project_and_terrain()
     assert panel.terrain_gap_button.isVisibleTo(panel) and panel.terrain_coverage.text() == "施工断面地形缺测 1 段"
     panel.terrain_gap_button.click()
-    assert panel.workflow_stack.currentIndex() == 2 and panel.result_tabs.currentIndex() == 1
+    assert panel.workflow_stack.currentIndex() == 2 and panel.result_tabs.currentIndex() == 2
     assert panel._skipped_review_section == gaps[0]["review_section"]
     assert panel.station_spin.value() == pytest.approx(gaps[0]["review_section"]["station"], abs=.001)
     assert panel._result is result
@@ -81,7 +81,7 @@ def test_fully_unmeasured_keeps_export_and_recalculation_available(ui, terrain_f
     assert panel.result_issue_table.item(0, 0).text() == "原地形缺测"
     panel.result_issue_table.selectRow(0)
     panel.result_locate_button.click()
-    assert panel.result_tabs.currentIndex() == 1
+    assert panel.result_tabs.currentIndex() == 2
     assert "地形缺测" in panel.section_label.text()
     assert panel.review_excluded_picker.count() == 1
     panel.review_excluded_picker.activated.emit(0)

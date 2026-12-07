@@ -2,6 +2,14 @@
 from __future__ import annotations
 
 
+def quantity_title(title, payload):
+    if payload.get("defined_scope") and payload.get("partial_acceptance") is True:
+        return f"{title}（仅所选局部范围）"
+    if payload.get("test_only"):
+        return f"{title}（试算草稿）"
+    return title
+
+
 def _recorded_overlap_policies(payload):
     """Both service snapshots and low-level results record their quantity basis."""
     accuracy = (payload.get("inputs") or {}).get("accuracy") or {}

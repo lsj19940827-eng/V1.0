@@ -53,7 +53,7 @@ def test_pending_coverage_cannot_replace_new_terrain_after_reopening(ui, terrain
     assert checked[0].is_cancelled
     panel.from_project_dict(panel.to_project_dict())
     release_first.set()
-    wait_for(app, lambda: panel.terrain_coverage.text() == "轴线地形全线覆盖")
+    wait_for(app, lambda: panel.terrain_coverage.text().startswith("轴线中心线已覆盖"))
     assert len(checked) >= 2 and not checked[-1].is_cancelled
     assert panel.terrain_path.text() == str(terrain_file) and panel.terrain_gap_button.isHidden()
 

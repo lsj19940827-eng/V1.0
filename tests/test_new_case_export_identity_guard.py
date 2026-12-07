@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('new_case_identity_guard_test',
-    ROOT / 'outputs/section_workbench_drawings_20261014/new_case_identity_guard.py')
+HELPER = ROOT / 'outputs/section_workbench_drawings_20261014/new_case_identity_guard.py'
+if not HELPER.is_file():
+    pytest.skip('需要本地历史工程导出验收归档', allow_module_level=True)
+SPEC = importlib.util.spec_from_file_location('new_case_identity_guard_test', HELPER)
 guard = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(guard)
 

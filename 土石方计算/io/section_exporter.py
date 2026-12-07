@@ -14,6 +14,7 @@ import shutil
 
 import numpy as np
 from filesystem_paths import filesystem_path, resolved_path
+from .quantity_policy import quantity_title
 
 METHOD = "exact_tin_actual_midpoint_section_integration"
 VOLUMES = ("excavation_volume", "backfill_volume", "embankment_volume", "total_fill_volume")
@@ -104,16 +105,17 @@ def _csv(payload, path, table):
         return [values.get(key) for key in component_columns]
     def component_headers(*,section=False,physical=False):
         return [("土方几何基准 " if physical and special_note else "")+str(item.get("name",key[0]))+" "+str(item.get("grade", ""))+" "+
-                (("断面积m²" if key[3]=="m3" else "铺设展开长m") if section else
-                 {"m3":"m³","m2":"m²"}.get(key[3],key[3])) for key,item in component_columns.items()]
+                ({"m3":"断面积m²","m2":"铺设展开长m","count":"件"}.get(key[3],key[3]) if section else
+                 {"m3":"m³","m2":"m²","count":"件"}.get(key[3],key[3])) for key,item in component_columns.items()]
     physical_material_names=(["衬砌/结构混凝土（土方几何基准）","垫层（土方几何基准）"] if special_note else ["衬砌/结构混凝土","垫层"])
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         concrete_summary="衬砌/结构混凝土（土方几何基准）" if special_note and payload.get("soil_basis_material_totals") else "衬砌/结构混凝土"
         from ..services.workbench_scope import deferred_scope_note
         partial_note=deferred_scope_note(payload)
-        title=partial_note or ("全线TEST算量" if payload.get("test_only") else "全线工程量")
-        total="本次已计合计" if partial_note else "全线合计"
+        limited = bool(payload.get("defined_scope") and payload.get("partial_acceptance") is True)
+        title = quantity_title(partial_note or ("工程量" if limited else "全线工程量"), payload)
+        total="本次已计合计" if partial_note or limited else "全线合计"
         writer.writerow([title, *ROLE_NAMES.values(), "总填方",concrete_summary,"垫层",*[name for _,name in layer_columns],*component_headers(),*[name for _,name in bore_columns]])
         writer.writerow([total+("（各列单位）" if component_columns else " m³"), *(payload[key] for key in VOLUMES),*(payload.get(key) for key in MATERIAL_VOLUMES),*(payload.get(key) for key,_ in layer_columns),*component_values(payload),*(payload.get(key) for key,_ in bore_columns)])
         method_row=["计算方法",payload.get("integration_method",METHOD)]
@@ -251,7 +253,7 @@ def _legacy_dxf(payload,path):
         if not paths:continue
         left=min(float(p[:,0].min()) for _,p,_ in paths);right=max(float(p[:,0].max()) for _,p,_ in paths)
         bottom=min(float(p[:,1].min()) for _,p,_ in paths);top=max(float(p[:,1].max()) for _,p,_ in paths)
-        title=f"{'TEST ' if payload.get('test_only') else ''}{section['asset_id']} S={section['station']:.3f} Z0={bottom:.3f}"
+        title=quantity_title(f"{section['asset_id']} S={section['station']:.3f} Z0={bottom:.3f}", payload)
         views.append((section,paths,left,right,bottom,top,title,max(right-left,len(title)*.3),top-bottom+1.5))
     widths=[max((view[7] for i,view in enumerate(views) if i%4==col),default=0) for col in range(4)]
     xstarts=[0.]

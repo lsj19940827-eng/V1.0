@@ -10,7 +10,35 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem,
 )
 
-from .drawing_bindings_dialog import _LABELS
+_LABELS = {
+    "section.wall_thickness": "统一衬砌/墙厚", "section.wall_thickness_left": "左墙/衬砌厚度",
+    "section.wall_thickness_right": "右墙/衬砌厚度", "section.base_thickness": "底板/底弧厚度",
+    "section.roof_thickness": "顶板厚度", "section.inner_chamfers": "内倒角",
+    "section.u_arc_angle_degrees": "U 形底弧圆心角", "section.u_side_angle_degrees": "U 形侧墙外倾角",
+    "section.material_grade": "结构材料等级", "section.material_specs": "构件材料",
+    "section.material":"结构主材", "section.material_specs.concrete":"结构混凝土材料", "section.material_specs.bedding":"找平/垫层材料",
+    "section.structural_inner_height": "历史例图净高（仅参考）", "section.inner_width": "当前设计净宽",
+    "section.inner_height": "水面线实际结构净高", "section.inner_radius": "当前设计净内半径",
+    "hydraulic_height_max_m": "例图参考净高", "structural_inner_height_m": "例图参考结构净高",
+    "reference_dimensions": "例图参考尺寸（不覆盖当前设计）",
+    "required_dimensions": "适用净尺寸", "shape_supplements": "断面补充尺寸",
+    "example_structural_inner_height": "例图结构净高",
+    "section.component_specs": "砂浆、防渗等独立构件", "construction.bedding_thickness": "找平/垫层厚度",
+    "construction.bedding_extension": "找平/垫层每侧外伸", "construction.bedding_grade": "找平/垫层材料等级",
+    "path": "参数", "field": "参数", "old_value": "现值", "before": "现值",
+    "new_value": "图纸值", "after": "图纸值", "value": "值", "reason": "处理依据",
+    "previous": "现值", "current": "图纸值", "title": "图名",
+    "name": "名称", "material": "材料", "grade": "等级", "unit": "单位",
+    "component_id": "构件编号", "geometry_kind": "计量形态", "thickness_m": "厚度（m）",
+    "offset_m": "外偏（m）", "after_component_id": "铺设于构件外侧", "source_handles": "原图实体编号",
+    "source_sha256": "原图 SHA256", "source_identity": "原图身份", "project_name": "工程名称",
+    "project_key": "工程标识", "template_id": "模板编号", "template_version": "模板版本",
+    "adopted_value": "采用值", "original_value": "采用前的值", "message": "说明",
+    "concrete": "混凝土", "bedding": "找平/垫层", "steel": "钢材", "mortar": "砂浆",
+    "membrane": "防渗膜", "outer_offset_layer": "独立外铺材料层", "outer_surface": "实际外铺面积",
+    "missing_items": "未计分项", "missing_fields": "缺少参数", "required": "所需资料",
+    "mapeng": "马鹏支渠", "shihe": "石河分干渠", "left": "左干渠",
+}
 
 
 def drawing_option_title(scheme):
@@ -34,7 +62,7 @@ _VALUES = {
     "pipe_foundation": "管座、包封或底部垫层外缘", "pipe_outer": "管外壁", "occupancy": "结构及材料外缘",
     "buried": "明挖埋设", "elevated": "架空敷设", "exposed": "明管敷设",
     "with_membrane": "设复合膜", "without_membrane": "不设复合膜",
-    "flat": "平底沟槽", "offset": "沿外轮廓开挖", "m3": "m³", "m2": "m²",
+    "flat": "平底沟槽", "offset": "沿外轮廓开挖", "m3": "m³", "m2": "m²", "count": "件",
 }
 _FIELD_NAMES = {
     "enabled": "启用", "material_role": "材料归类", "separate_material": "单独列项计量",
@@ -224,40 +252,6 @@ def size_match_description(match):
     return f"{table}　{size} 对应 {row['match_value']:g} m 档"
 
 
-def refresh_drawing_preview(dialog, changes, labels, schedule_fields=None, size_match=None, replacement=None):
-    """Display a draft projection. The persisted evidence remains the initial snapshot."""
-    sources = dict(dialog.asset.get("drawing_parameter_sources") or {})
-    if schedule_fields is not None:
-        scheme = dialog.asset["section_scheme_binding"]["scheme_snapshot"]
-        metadata = {key: scheme.get(key) for key in ("scheme_id", "drawing_id", "source_sha256", "source_handles")}
-        sources = {path: {**metadata, "drawing_value": value, "adopted_value": value}
-                   for path, value in schedule_fields.items()}
-        dialog.drawing_size_match.setText(size_match_description(size_match))
-        row = size_match[3]
-        if row:
-            for path in {*row.get("fields", {}), *row.get("derived_fields", {})} & sources.keys():
-                sources[path]["size_row_handles"] = row.get("source_handles") or []
-    values = {**(dialog.asset.get("drawing_user_overrides") or {}), **changes}
-    for path, value in values.items():
-        sources[path] = {**sources.get(path, {}), "user_override": True, "adopted_value": value}
-    if replacement:
-        for path, row in replacement.items():
-            sources[path] = {**sources.get(path, {}), **row}
-            sources[path].pop("drawing_value", None)
-    if sources == getattr(dialog, "_shown_drawing_sources", None):
-        return
-    _fill_source_tree(dialog.drawing_source_tree, dialog.asset, sources, labels)
-    section = dialog.asset.get("section", {})
-    if hasattr(dialog, "drawing_specs_table"):
-        for row, (key, original) in enumerate(section["material_specs"].items()):
-            spec = changes.get("section.material_specs." + key, original)
-            grade = spec.get("grade") or "未填写"
-            item = dialog.drawing_specs_table.item(row, 2)
-            item.setText(grade)
-            item.setToolTip(grade)
-    dialog.drawing_material_details.setPlainText(_records_text(section.get("material_specs") or {},
-        section.get("component_specs") or [], sources))
-    dialog._shown_drawing_sources = sources
 
 
 def _records_text(specs, components, sources):

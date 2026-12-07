@@ -6,6 +6,8 @@ This module provides the reusable case tag chip, wrapping flow layout,
 rename dialog, and external case workbench used across the desktop panels.
 """
 
+from copy import deepcopy
+
 from PySide6.QtCore import Qt, QRect, QPoint, QSize, Signal, QEvent, QTimer
 from PySide6.QtGui import QPainter, QPen, QColor, QFontMetrics
 from PySide6.QtWidgets import (
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
 
 
 MAX_CASES = 30
+CASE_COLLAPSED_ROWS = 3
 DESIGN_INPUT_SIDEBAR_WIDTH_PX = 420
 DESIGN_OUTPUT_INITIAL_WIDTH_PX = 900
 
@@ -205,7 +208,6 @@ class RenameDialog(QDialog):
             "QPushButton:pressed{background:#005a9e;}"
         )
         self.ok_btn.clicked.connect(self.accept)
-        button_row.addWidget(self.ok_btn)
 
         self.cancel_btn = QPushButton("取消")
         self.cancel_btn.setFixedSize(80, 32)
@@ -217,6 +219,7 @@ class RenameDialog(QDialog):
         )
         self.cancel_btn.clicked.connect(self.reject)
         button_row.addWidget(self.cancel_btn)
+        button_row.addWidget(self.ok_btn)
 
         layout.addLayout(button_row)
 
@@ -355,7 +358,7 @@ class CaseTagNavigator(QWidget):
     expanded_changed = Signal(bool)
     view_state_changed = Signal()
 
-    def __init__(self, collapsed_rows=3, parent=None):
+    def __init__(self, collapsed_rows=CASE_COLLAPSED_ROWS, parent=None):
         super().__init__(parent)
         self._collapsed_rows = max(1, collapsed_rows)
         self._expanded = False
@@ -534,6 +537,7 @@ class CaseWorkbenchStrip(QWidget):
     add_requested = Signal()
     case_switched = Signal(int)
     case_renamed = Signal(int, str)
+    case_views_changed = Signal(object, int)
     apply_to_all_requested = Signal()
     copy_from_prev_requested = Signal()
     remove_current_requested = Signal()
@@ -552,7 +556,7 @@ class CaseWorkbenchStrip(QWidget):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(10)
 
-        self._navigator = CaseTagNavigator(collapsed_rows=3, parent=self)
+        self._navigator = CaseTagNavigator(collapsed_rows=CASE_COLLAPSED_ROWS, parent=self)
         self._navigator.case_switched.connect(self.case_switched.emit)
         self._navigator.case_renamed.connect(self.case_renamed.emit)
         self._navigator.expanded_changed.connect(self._refresh_auxiliary)
@@ -592,7 +596,7 @@ class CaseWorkbenchStrip(QWidget):
         self._copy_all_button.setCursor(Qt.PointingHandCursor)
         self._copy_all_button.setStyleSheet(CASE_QUICK_SS)
         self._copy_all_button.setToolTip("将当前工况的参数（不含 Q）复制到其余所有工况")
-        self._copy_all_button.clicked.connect(self.apply_to_all_requested.emit)
+        self._copy_all_button.clicked.connect(self._confirm_copy_all)
         action_row.addWidget(self._copy_all_button)
 
         self._copy_prev_button = QPushButton("从上一个复制")
@@ -606,20 +610,76 @@ class CaseWorkbenchStrip(QWidget):
         self._remove_button.setCursor(Qt.PointingHandCursor)
         self._remove_button.setStyleSheet(CASE_QUICK_SS)
         self._remove_button.setToolTip("删除当前选中的工况（至少保留一个）")
-        self._remove_button.clicked.connect(self.remove_current_requested.emit)
-        action_row.addWidget(self._remove_button)
+        self._remove_button.clicked.connect(self._remove_with_undo)
         action_row.addStretch(1)
+        self._remove_button.setStyleSheet(CASE_QUICK_SS + "QPushButton {color:#A62D24;}")
+        action_row.addWidget(self._remove_button)
 
         root.addLayout(action_row)
 
+        self._custom_labels = {}
+        self._current_index = 0
         self._case_count = 1
         self._refresh_auxiliary()
+
+    def _confirm_copy_all(self):
+        from app_渠系计算前端.styles import fluent_question
+        if fluent_question(self.window(), "复制工况参数", f"将当前参数复制到其余 {self._case_count - 1} 个工况，保留各自流量？", "复制参数", "取消"):
+            self.apply_to_all_requested.emit()
+
+    def _remove_with_undo(self):
+        from app_渠系计算前端.styles import fluent_question
+        from qfluentwidgets import InfoBar, InfoBarPosition, PushButton
+        owner = self.parentWidget()
+        while owner is not None and getattr(owner, "_case_strip", None) is not self:
+            owner = owner.parentWidget()
+        if owner is None:
+            if fluent_question(self.window(), "删除当前工况", "删除选中的工况？", "删除", "取消"):
+                self.remove_current_requested.emit()
+            return
+        before = deepcopy(owner.to_project_dict())
+        removed_index = self._current_index
+        self.remove_current_requested.emit()
+        if self._case_count != len(before["cases"]) - 1:
+            return
+        remaining = owner._cases
+        after = deepcopy(owner.to_project_dict())
+        bar = InfoBar.info("已删除工况", "", duration=6000, position=InfoBarPosition.TOP, parent=self.window())
+        button = PushButton("撤销", bar)
+        bar.addWidget(button)
+
+        def restore():
+            bar.close()
+            if owner._cases is not remaining:
+                return
+            live = owner.to_project_dict()
+            if live == after:
+                owner.from_project_dict(before)
+            else:
+                # Append when other work has changed so every existing result keeps
+                # its case index and the active form retains its current inputs.
+                restored = deepcopy(live)
+                index = len(restored["cases"])
+                restored["cases"].append(before["cases"][removed_index])
+                state = restored.setdefault("result_state", {})
+                state["results_dirty"] = True
+                stale = state.get("stale_result_case_indexes", [])
+                state["stale_result_case_indexes"] = sorted({*stale, index})
+                owner.from_project_dict(restored)
+            changed = getattr(owner, "data_changed", None)
+            if changed is not None:
+                changed.emit()
+
+        button.clicked.connect(restore)
 
     def navigator(self):
         return self._navigator
 
     def sync_cases(self, cases, current_index, view_getter):
         self._case_count = len(cases)
+        self._current_index = current_index
+        self._custom_labels = {index: case.get("custom_label", "") for index, case in enumerate(cases) if isinstance(case, dict)}
+        self.case_views_changed.emit(self._custom_labels, current_index)
         self._navigator.sync_cases(cases, current_index, view_getter)
         self._refresh_auxiliary()
 
@@ -645,6 +705,9 @@ class CaseWorkbenchStrip(QWidget):
         self._navigator.set_expanded(not self._navigator.is_expanded())
 
     def _refresh_auxiliary(self):
+        for button in (self._copy_all_button, self._copy_prev_button, self._remove_button):
+            button.setVisible(self._case_count > 1)
+        self._copy_prev_button.setEnabled(self._current_index > 0)
         self._count_label.setText(f"{self._case_count} 个计算工况")
         can_collapse = self._navigator.can_collapse()
         self._toggle_button.setVisible(can_collapse)

@@ -39,6 +39,25 @@ def prepared(two=False):
     return network["assets"]
 
 
+@pytest.mark.parametrize("vertices,holes,public", [
+    ([(0, 0), (1, 0), (0, 0)], [], "不同顶点"),
+    ([(0, 0), (1, 1), (0, 1), (1, 0)], [], "轮廓交点"),
+    ([(0, 0), (4, 0), (4, 4), (0, 4)], [[(5, 5), (6, 5), (6, 6)]], "超出外轮廓的内孔"),
+])
+def test_geos_failure_keeps_original_evidence_and_describes_geometry(vertices, holes, public):
+    from shapely.geometry import Polygon
+    from 土石方计算.core.construction_geometry import compute_construction_state
+
+    with pytest.raises(ValueError) as failure:
+        compute_construction_state(Polygon(), Polygon(), Polygon(), Polygon(vertices, holes))
+    error = failure.value
+    raw = str(error)
+    restore_workbench_error(error, [{"asset_id": "a", "name": "渡槽"}], coordinate_basis="source",
+                            asset_id="a", station=14560.)
+    assert "渡槽 K14+560.000" in str(error) and public in str(error)
+    assert "[" not in str(error) and error.backend_message == raw
+
+
 def test_source100_point_restores_real_name_route_side_and_retains_exact_raw_evidence():
     assets=prepared();before=deepcopy(assets)
     raw={"asset_id":"same-id","station":5.25,"side":"left","message":"实际施工范围跨越缺测地形"}
@@ -48,7 +67,7 @@ def test_source100_point_restores_real_name_route_side_and_retains_exact_raw_evi
     row=error.diagnostics[0]
     assert row["station"]==105.25 and row["station_basis"]=="source"
     assert row["route_id"]=="A" and row["asset_name"]=="渠道甲" and row["source_identity"]=="source-A"
-    assert "K105.250000" in str(error) and "桩前侧" in row["message"] and "缺测地形" in str(error)
+    assert "K0+105.250" in str(error) and "桩前侧" in row["message"] and "缺测地形" in str(error)
     assert "K5.250" not in str(error)
     assert error.backend_message==old_message and error.backend_diagnostics==[raw]
     assert row["backend_diagnostic"]==raw and assets==before
@@ -69,7 +88,7 @@ def test_each_side_of_multi_route_collision_uses_its_own_offset_and_identity():
     assert (row["source_identity"],row["other_source_identity"])==("source-B","source-A")
     assert row["original_asset_id"]==row["other_original_asset_id"]=="same-id"
     assert row["overlap_area"]==raw["overlap_area"] and row["backend_diagnostic"]==raw
-    assert "K205.500000" in str(error) and "K105.250000" in str(error)
+    assert "K0+205.500" in str(error) and "K0+105.250" in str(error)
     assert "混凝土/垫层" in str(error) and error.code=="material_conflict"
 
 
@@ -82,7 +101,7 @@ def test_unconverged_shared_history_is_not_changed_and_repeated_restore_does_not
     assets=prepared();restore_workbench_error(error,assets);first=deepcopy(error.diagnostics);text=str(error)
     assert history==before and error.backend_diagnostics==checks and error.diagnostics is not checks
     assert error.diagnostics[0]["station_start"]==100. and error.diagnostics[0]["station_end"]==110.
-    assert "K100.000000～K110.000000" in text and "0.7m³" in text
+    assert "K0+100.000～K0+110.000" in text and "0.7m³" in text
     assert error.diagnostics[1]["asset_id"]=="GLOBAL" and "全线" in error.diagnostics[1]["message"]
     restore_workbench_error(error,assets)
     assert error.diagnostics==first and str(error)==text and history==before
@@ -97,7 +116,7 @@ def test_true_algorithm_unsupported_keeps_type_code_and_true_location_not_missin
     restore_workbench_error(error,prepared())
     assert type(error) is UnsupportedPipeGeometry and error.code=="unsupported_coupled_pipe_curve"
     assert error.diagnostics[0]["station"]==103.
-    assert "算法尚不支持" in str(error) and "K103.000000" in str(error) and "缺少" not in str(error)
+    assert "算法尚不支持" in str(error) and "K0+103.000" in str(error) and "缺少" not in str(error)
     assert error.backend_diagnostics==[raw]
 
 
@@ -108,7 +127,7 @@ def test_support_after_record_restoration_is_already_source_and_never_subtracted
     restore_workbench_error(error,prepared(),coordinate_basis="source")
     assert type(error) is SupportValidationError and error.code=="unsupported_buried_restore"
     assert error.diagnostics[0]["station"]==105. and error.backend_diagnostics==[raw]
-    assert error.backend_station_basis=="source" and "K105.000000" in str(error) and "K205" not in str(error)
+    assert error.backend_station_basis=="source" and "K0+105.000" in str(error) and "K205" not in str(error)
 
 
 def test_query_context_can_locate_unstructured_error_without_fabricating_backend_diagnostics():
@@ -130,7 +149,7 @@ def test_unknown_or_ambiguous_identity_is_explicitly_unresolved_instead_of_guess
     assert rows[0]["coordinate_restoration_issue"]=="ambiguous_asset_identity"
     assert rows[1]["coordinate_restoration_issue"]=="unknown_asset_identity"
     assert all(r["station"]==5. and r["station_basis"]=="internal_unresolved" for r in rows)
-    assert all("内部K5.000000" in r["message"] and "route_id" not in r for r in rows)
+    assert all("桩号 0+005.000（待核对前缀）" in r["message"] and "route_id" not in r for r in rows)
     assert [r["backend_diagnostic"] for r in rows]==raw
 
 
@@ -195,7 +214,7 @@ def test_public_query_actual_coupled_curve_error_has_source100_chainage_and_pres
     error=failure.value
     assert error.code=="unsupported_coupled_pipe_curve" and "算法尚不支持" in str(error)
     assert error.diagnostics[0]["station"]==103. and error.diagnostics[0]["side"]=="left"
-    assert error.backend_diagnostics[0]["station"]==3. and "K103.000000" in str(error)
+    assert error.backend_diagnostics[0]["station"]==3. and "K0+103.000" in str(error)
     assert a==before
 
 
@@ -243,4 +262,4 @@ def test_public_not_converged_restores_real_interval_without_mutating_failed_res
     assert error.code=="not_converged"
     assert (error.diagnostics[0]["station_start"],error.diagnostics[0]["station_end"])==(101.,109.)
     assert result.convergence_history==before and error.backend_diagnostics==checks
-    assert "K101.000000～K109.000000" in str(error)
+    assert "K0+101.000～K0+109.000" in str(error)

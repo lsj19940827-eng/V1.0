@@ -46,7 +46,7 @@ def export_culvert_dxf(filepath, result, input_params, scale_denom=100):
     try:
         import ezdxf
     except ImportError:
-        raise ImportError("需要安装 ezdxf 库: pip install ezdxf")
+        raise ImportError("当前安装包缺少 DXF 导出组件，请重新安装完整版。")
     doc = ezdxf.new('R2010')
     setup_section_dxf_document(doc, scale_denom=scale_denom)
     draw_culvert_dxf_on_msp(

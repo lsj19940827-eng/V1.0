@@ -207,8 +207,8 @@ class InletShapeDialog(QDialog):
         btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消")
         btn_cancel.clicked.connect(self.reject)
-        blay.addWidget(btn_ok)
         blay.addWidget(btn_cancel)
+        blay.addWidget(btn_ok)
         lay.addLayout(blay)
 
     def _get_selected_shape(self):
@@ -419,8 +419,8 @@ class OutletShapeDialog(QDialog):
         btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消")
         btn_cancel.clicked.connect(self.reject)
-        blay.addWidget(btn_ok)
         blay.addWidget(btn_cancel)
+        blay.addWidget(btn_ok)
         lay.addLayout(blay)
 
         self._update_visibility()
@@ -738,7 +738,7 @@ class TrashRackConfigDialog(QDialog):
         brow = QHBoxLayout()
         btn_ok = PrimaryPushButton("确定"); btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消"); btn_cancel.clicked.connect(self.reject)
-        brow.addWidget(btn_ok); brow.addWidget(btn_cancel); brow.addStretch()
+        brow.addStretch(); brow.addWidget(btn_cancel); brow.addWidget(btn_ok)
         ll.addLayout(brow)
 
         lay.addWidget(left, stretch=1)
@@ -1849,8 +1849,7 @@ class InletSectionDialog(QDialog):
         btn_ok = PrimaryPushButton("确定"); btn_ok.clicked.connect(self._on_ok)
         btn_clr = PushButton("清除"); btn_clr.clicked.connect(self._on_clear)
         btn_cancel = PushButton("取消"); btn_cancel.clicked.connect(self.reject)
-        brow.addWidget(btn_ok); brow.addWidget(btn_clr); brow.addWidget(btn_cancel)
-        brow.addStretch()
+        brow.addWidget(btn_clr); brow.addStretch(); brow.addWidget(btn_cancel); brow.addWidget(btn_ok)
         lay.addLayout(brow)
 
         if B is not None and h is not None and m is not None:
@@ -1954,7 +1953,7 @@ class CommonSegmentAddDialog(QDialog):
         brow.addStretch()
         btn_ok = PrimaryPushButton("确定"); btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消"); btn_cancel.clicked.connect(self.reject)
-        brow.addWidget(btn_ok); brow.addWidget(btn_cancel)
+        brow.addWidget(btn_cancel); brow.addWidget(btn_ok)
         lay.addLayout(brow)
 
     def _on_ok(self):
@@ -2070,7 +2069,7 @@ class SimpleCommonEditDialog(QDialog):
         brow.addStretch()
         btn_ok = PrimaryPushButton("确定"); btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消"); btn_cancel.clicked.connect(self.reject)
-        brow.addWidget(btn_ok); brow.addWidget(btn_cancel)
+        brow.addWidget(btn_cancel); brow.addWidget(btn_ok)
         lay.addLayout(brow)
 
     def _on_pipe_trans_changed(self):
@@ -2176,7 +2175,7 @@ class CommonSegmentEditDialog(QDialog):
         brow.addStretch()
         btn_ok = PrimaryPushButton("确定"); btn_ok.clicked.connect(self._on_ok)
         btn_cancel = PushButton("取消"); btn_cancel.clicked.connect(self.reject)
-        brow.addWidget(btn_ok); brow.addWidget(btn_cancel)
+        brow.addWidget(btn_cancel); brow.addWidget(btn_ok)
         lay.addLayout(brow)
 
     def _on_ok(self):

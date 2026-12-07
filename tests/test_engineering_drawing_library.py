@@ -82,13 +82,13 @@ def test_frozen_library_and_workbench_object_open_readonly_source(tmp_path, monk
     catalog, _ = _fixture_catalog(tmp_path)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     assert library.catalog_path() == catalog
-    from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+    from app_渠系计算前端.earthwork.engineering_drawings_dialog import ConstructionSectionWorkspace
     from app_渠系计算前端.earthwork.workbench_panel import SectionWorkbenchPanel, serialize_inputs
     from test_section_workbench_ui import inputs
 
     app = QApplication.instance() or QApplication([])
     before = catalog.read_bytes()
-    browser = EngineeringDrawingsDialog()
+    browser = ConstructionSectionWorkspace()
     try:
         assert "未加载工程" in browser.asset_range.text()
         browser.view_mode.setCurrentIndex(browser.view_mode.findData("source"))

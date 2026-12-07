@@ -338,7 +338,7 @@ def _make_duplicate_row(module, *, seq, building_name, section_type, segment="1"
 
 
 @isolated_imports
-def test_import_prompt_uses_visible_host_parent(monkeypatch):
+def test_first_import_opens_file_picker_directly_with_visible_host_parent(monkeypatch):
     module = _load_batch_panel_module()
     BatchPanel = module.BatchPanel
     panel = BatchPanel.__new__(BatchPanel)
@@ -371,11 +371,10 @@ def test_import_prompt_uses_visible_host_parent(monkeypatch):
 
     BatchPanel._import_from_excel(panel)
 
-    assert captured["question_parent"] is host
-    assert captured["question_title"] == "导入Excel"
+    assert "question_parent" not in captured
     assert captured["file_parent"] is host
     assert captured["file_title"] == "选择Excel文件"
-    assert panel._has_opened_template is True
+    assert panel._has_opened_template is False
 
 
 @isolated_imports

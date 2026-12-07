@@ -19,6 +19,10 @@
 """
 
 import math
+try:
+    from calc_渠系计算算法内核.velocity_limits import velocity_range_text
+except ModuleNotFoundError:  # 直接运行单个水力计算脚本
+    from velocity_limits import velocity_range_text
 from dataclasses import dataclass, field
 from typing import Optional, Tuple, Dict, List, Any
 from enum import Enum
@@ -1132,7 +1136,8 @@ def quick_calculate_trapezoidal(Q: float, m: float, n: float, slope_inv: float,
 
         velocity_errors = []
         if not result['velocity_design_check_passed']:
-            velocity_errors.append(f"设计流速 V={V_design_check:.6f} m/s 不满足输入范围 ({v_min:.3f}, {v_max:.3f}) m/s")
+            limits = velocity_range_text(v_min, v_max, strict=True, spec=".3f")
+            velocity_errors.append(f"设计流速 V={V_design_check:.6f} m/s，须满足 {limits}")
         if not result['velocity_increased_check_passed']:
             if h_increased > 0:
                 velocity_errors.append(f"加大流速 V加大={V_increased_check:.6f} m/s 超过不冲流速 {v_max:.3f} m/s")

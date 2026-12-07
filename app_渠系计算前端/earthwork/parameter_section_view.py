@@ -6,7 +6,7 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPainterPathStroker
 from PySide6.QtWidgets import QApplication, QGraphicsPathItem, QGraphicsSimpleTextItem
-from shapely.geometry import box
+from shapely.geometry import LineString, box
 from 土石方计算.services.dedicated_structure_geometry import TUNNEL_TYPES
 from 土石方计算.services.pipe_construction_defaults import PIPE_BACKFILL_HEIGHT_PATH, sand_angle_controls_geometry
 from 土石方计算.services.pipe_dimensions import CONSTRUCTION_WALL, MATERIAL_OUTER
@@ -31,7 +31,7 @@ _ROLE = {
     "bedding": ("垫层", "#F3DAA7", "#997432"),
     "foundation_replacement": ("换填", "#DBCBB8", "#8A6E51"),
     "component": ("材料", "#DCCFE6", "#7C668B"),
-    "manual_backfill": ("土石回填（人工夯填）", "#E7CAB8", "#92664E"),
+    "manual_backfill": ("土石回填（人工夯实）", "#E7CAB8", "#92664E"),
     "mechanical_backfill": ("土石填筑（机械夯填）", "#DAE6D5", "#637E58"),
     "embankment": ("新增填筑", "#CFE4E8", "#567D87"),
 }
@@ -88,6 +88,7 @@ class _ParameterEdge(QGraphicsPathItem):
 
 class ParameterSectionView(SectionSchemeView):
     parameterRequested = Signal(str)
+    quantities_changed = Signal(str)
 
     def __init__(self, parent=None, *, show_pipe_trench=False):
         super().__init__(parent)
@@ -100,6 +101,7 @@ class ParameterSectionView(SectionSchemeView):
         self._selected_path = ""
         self._items = []
         self._details = {}
+        self._detail_layouts = {}
         self._overlay = []
         self._default_dimensions = []
         self._angles = {}
@@ -107,6 +109,23 @@ class ParameterSectionView(SectionSchemeView):
         self._press_position = None
         self.geometry_model = None
         self.set_section_parameters({})
+
+    def set_gate_section(self, section):
+        self._clear_parameter_state()
+        self._text_only = False
+        super().set_gate_section(section)
+        if self._text_only:
+            return
+        width, height = section["inner_width"], section["inner_height"]
+        for field, x, z, dx, dz, title in (
+                ("base_thickness", width / 2, 0, 0, -1, "底板"),
+                ("wall_thickness_left", 0, height / 2, -1, 0, "左边墙"),
+                ("wall_thickness_right", width, height / 2, 1, 0, "右边墙")):
+            size = section.get(field)
+            if size:
+                self._measurement(((x, z), (x + dx*size, z + dz*size)), f"{title} {size:.3f} m", "section." + field)
+        self._finish()
+        self._drawing_rect = QRectF(self.sceneRect())
 
     def _bind(self, item, primary, related=(), title=""):
         if not primary:
@@ -130,10 +149,7 @@ class ParameterSectionView(SectionSchemeView):
         item.setZValue(8)
         return self._bind(item, path, related, text)
 
-    def _place_label(self, item, *, outward=0):
-        layer = self.geometry_model.pipe_backfill if self.geometry_model else None
-        if layer is None or layer.completion is None:
-            return False
+    def _place_label(self, item, *, outward=0, upward_only=False):
         bounds = item.sceneBoundingRect()
         occupied = [other.sceneBoundingRect().adjusted(-4, -3, 4, 3)
                     for other in self.scene().items()
@@ -145,6 +161,8 @@ class ParameterSectionView(SectionSchemeView):
         offsets = (QPointF(sidestep, 0), QPointF(0, -row), QPointF(0, row),
                    QPointF(sidestep, -row), QPointF(sidestep, row))
         for offset in offsets:
+            if upward_only and offset.y() > 0:
+                continue
             if not any(bounds.translated(offset).intersects(rect) for rect in occupied):
                 item.setPos(item.pos() + offset)
                 return True
@@ -177,10 +195,16 @@ class ParameterSectionView(SectionSchemeView):
         item.setZValue(z)
         return self._bind(item, field, related, title)
 
-    def _measurement(self, endpoints, label, path, related=(), *, active=False, extension=None, outward=0):
+    def _measurement(self, endpoints, label, path, related=(), *, active=False, extension=None,
+                     vertical_at=None, outward=0, upward_only=False):
         first, last = [self._point(*xy) for xy in endpoints]
         color = _ACTIVE if active else _DIM
-        a, b = (first + extension, last + extension) if extension is not None else (first, last)
+        if vertical_at is not None:
+            a, b = QPointF(vertical_at, first.y()), QPointF(vertical_at, last.y())
+        elif extension is not None:
+            a, b = first + extension, last + extension
+        else:
+            a, b = first, last
         items = []
         ends = [(a, first)]
         if a != b:
@@ -192,14 +216,15 @@ class ParameterSectionView(SectionSchemeView):
             items.append(self._stroke([p-QPointF(2.8, -3), p+QPointF(2.8, -3)], path, related=related, color=color, z=5))
         vertical = bool(extension.x()) if extension is not None else abs(a.x()-b.x()) < abs(a.y()-b.y())
         anchor = (a+b)/2
-        if vertical and extension is not None:
-            anchor = a*.75 + b*.25
+        if vertical and (extension is not None or vertical_at is not None):
+            if extension is not None:
+                anchor = a*.75 + b*.25
             text = self._label(label, anchor, center=True, color=color, path=path, related=related, bold=active)
             text.moveBy(outward * (text.boundingRect().width()/2 + 6), 0)
         else:
             center = anchor + (QPointF(8, 0) if vertical else QPointF(0, -10))
             text = self._label(label, center, center=not vertical, color=color, path=path, related=related, bold=active)
-        if self._place_label(text, outward=outward):
+        if self._place_label(text, outward=outward, upward_only=upward_only):
             leader = self._leader(anchor, text, path, color=color, related=related)
             if leader is not None:
                 items.append(leader)
@@ -209,9 +234,11 @@ class ParameterSectionView(SectionSchemeView):
         items.extend((text, backing))
         return items
 
-    def _detail(self, path, endpoints, label, *aliases):
+    def _detail(self, path, endpoints, label, *aliases, **layout):
         for key in (path, *aliases):
             self._details[key] = (endpoints, label)
+            if layout:
+                self._detail_layouts[key] = layout
 
     def _edge_target(self, points, path, title, color):
         curve = QPainterPath(self._point(*points[0]))
@@ -252,8 +279,10 @@ class ParameterSectionView(SectionSchemeView):
                 lining = s.get("pipe_lining_regions", [])[i-1]
                 self._region(lining, "component", prefix+"lining_thickness", [prefix+"lining_material"], z=3.2)
             od_points = ((cx-radius, cz), (cx+radius, cz))
+            crown = pipe.get("outer_top", cz + radius)
+            diameter_layout = {"extension": QPointF(0, -(crown - cz) * self._scale - 8), "upward_only": True}
             self._detail(primary, od_points, "外径 " + _fmt(od) + " m", prefix+"nominal_diameter_m",
-                         *(("section.outer_diameter", "section.nominal_diameter_m") if i == 1 else ()))
+                         *(("section.outer_diameter", "section.nominal_diameter_m") if i == 1 else ()), **diameter_layout)
             if not envelope:
                 for field, title, start, end in (
                     ("inner_diameter", "内径", cx-pipe["inner_diameter"]/2, cx+pipe["inner_diameter"]/2),
@@ -264,7 +293,8 @@ class ParameterSectionView(SectionSchemeView):
                     self._detail(prefix+field, ((start,cz),(end,cz)), title+" "+value,
                                  *(("section."+field,) if i == 1 else ()))
             if len(s["pipes"]) == 1 or od*self._scale > 74:
-                dimension = self._measurement(od_points, "Ø " + _fmt(od) + " m", primary, related=aliases)
+                dimension = self._measurement(od_points, "Ø " + _fmt(od) + " m", primary,
+                                              related=aliases, **diameter_layout)
                 self._default_dimensions.append(dimension)
             if i < len(s["pipes"]):
                 nxt = s["pipes"][i]
@@ -329,8 +359,35 @@ class ParameterSectionView(SectionSchemeView):
                 ("wall_thickness_left", ((a,base),(left,base)), "左墙"),
                 ("wall_thickness_right", ((right,base),(d,base)), "右墙"),
             ):
-                if section.get(field) is not None and kind in {"rectangular_culvert","rectangular_channel","aqueduct_rectangular"}:
+                if section.get(field) is not None and (field in {"base_thickness", "roof_thickness"} or
+                                                        kind in {"rectangular_culvert","rectangular_channel","aqueduct_rectangular","arch_culvert"}):
                     self._detail("section."+field, endpoints, label+" "+_fmt(section[field])+" m")
+
+            if kind in {"u_channel", "trapezoidal_channel", "compound_trapezoidal_channel"}:
+                from shapely.geometry import LineString, Point
+                from shapely.ops import nearest_points
+                # Measure on the wall at mid-depth, away from its crest and floor.
+                z = (base + crest) / 2
+                chord = void.intersection(LineString([(a - 1, z), (d + 1, z)]))
+                if not chord.is_empty:
+                    for side, x, label in (("left", chord.bounds[0], "左壁厚"), ("right", chord.bounds[2], "右壁厚")):
+                        key = "wall_thickness_" + side
+                        if section.get(key) is None:
+                            key = "wall_thickness"
+                        if section.get(key) is not None:
+                            _, outside = nearest_points(Point(x, z), outer.boundary)
+                            self._detail("section." + key, ((x, z), (outside.x, outside.y)), label + " " + _fmt(section[key]) + " m")
+                if section.get("u_bottom_thickness") is not None:
+                    self._detail("section.u_bottom_thickness", ((0, b), (0, base)),
+                                 "底厚 " + _fmt(section["u_bottom_thickness"]) + " m")
+            if kind in TUNNEL_TYPES:
+                crown = crest
+                for key, label in (("lining_thickness", "衬砌"), ("shotcrete_thickness", "喷护")):
+                    thickness = section.get(key)
+                    if thickness is not None and thickness > 0:
+                        end = crown + thickness
+                        self._detail("section." + key, ((0, crown), (0, end)), f"{label} {_fmt(thickness)} m")
+                        crown = end
 
     def _materials(self, model, scheme):
         s, c = model.structure, model.construction
@@ -402,7 +459,7 @@ class ParameterSectionView(SectionSchemeView):
                 self._detail(path, ((cx,ab),(cx,at)), "换填厚 "+_fmt(at-ab)+" m", aliases[2])
                 self._detail(_WIDTH, ((al,at),(ar,at)), "上宽 "+_fmt(ar-al)+" m", aliases[3])
                 slope = float((c.get("foundation_replacement") or {}).get("side_slope") or 0)
-                self._detail(_SLOPE, ((al,at),(al+(at-ab)*slope,ab)), "收坡 1∶"+_fmt(slope))
+                self._detail(_SLOPE, ((al,at),(al+(at-ab)*slope,ab)), "收坡 1:"+_fmt(slope))
                 self._edge_target(((al,at),(ar,at)), _WIDTH, "换填上宽", _ROLE[role][2])
                 self._edge_target(((al,at),(al+(at-ab)*slope,ab)), _SLOPE, "换填收坡", _ROLE[role][2])
                 self._edge_target(((ar,at),(ar-(at-ab)*slope,ab)), _SLOPE, "换填收坡", _ROLE[role][2])
@@ -423,11 +480,21 @@ class ParameterSectionView(SectionSchemeView):
                     aliases = ["construction.bedding_thickness", *aliases] if thickness else []
                     aliases.extend(prefix+k for k in seat)
                     depth = float(seat.get("base_thickness") or 0)
-                    self._detail(path, ((cx,base-depth),(cx,base)), "底厚 "+_fmt(depth)+" m")
-                    name = (seat.get("name") or "包角垫层") + "  " +_fmt(depth)+" m"
+                    if depth > 0:
+                        endpoints = []
+                        for level in (base - depth, base):
+                            edge = area.intersection(LineString([(al, level), (ar, level)]))
+                            endpoints.append((al if edge.is_empty else edge.bounds[0], level))
+                        label = "基底厚度 " + _fmt(depth) + " m"
+                        bedding_layout = {"vertical_at": self._point(al, base).x() - 9, "outward": -1}
+                        self._detail(path, tuple(endpoints), label, **bedding_layout)
+                        self._default_dimensions.append(self._measurement(endpoints, label, path, **bedding_layout))
+                    else:
+                        self._detail(path, ((cx, base), (cx, base)), "基底厚度 0 m")
+                    name = seat.get("name") or "包角垫层"
                     angle = seat.get("support_angle", seat.get("angle", 120.))
                     if angle and model.drawing_details:
-                        name += " / " + _fmt(angle) + "°"
+                        name += "  " + _fmt(angle) + "°"
                     if angle and len(s.get("pipes", ())) == 1 and sand_angle_controls_geometry(seat):
                         x, z = s["pipe_centers"][0]
                         self._angles[prefix+"support_angle"] = (x, z, s["pipes"][0]["outer_diameter"]/2, float(angle))
@@ -449,6 +516,13 @@ class ParameterSectionView(SectionSchemeView):
     def _edges(self, model, scheme):
         if model.floor:
             self._stroke([self._point(*p) for p in model.floor], color="#698278", width=1.15, style=Qt.DashLine)
+        for side, (start, edge, foot) in model.channel_banks.items():
+            width = "construction.bank_top_width_" + side
+            slope = "construction.bank_slope_" + side
+            self._stroke([self._point(*start), self._point(*edge)], width, color="#638C82")
+            self._stroke([self._point(*edge), self._point(*foot)], slope, color="#638C82", style=Qt.DashLine)
+            self._detail(width, (start, edge), "渠顶平台 " + _fmt(abs(edge[0]-start[0])) + " m")
+            self._edge_target((edge, foot), slope, "填坡 1:" + _fmt(model.construction["bank_slope_" + side]), "#638C82")
         if model.trench_top:
             self._pipe_surfaces(model)
         for side, (points, grades) in model.slopes.items():
@@ -457,7 +531,7 @@ class ParameterSectionView(SectionSchemeView):
             path = "construction.excavation_" + ("stages_" if staged else "slope_") + side
             self._stroke([self._point(*xy) for xy in points], path, color="#43816F", style=Qt.DashLine, width=1.6)
             p = self._point(*points[-1])
-            label = self._label(name+"坡 "+"/".join("1∶"+_fmt(g) for g in grades), p+QPointF(0,-12),
+            label = self._label(name+"坡 "+"/".join("1:"+_fmt(g) for g in grades), p+QPointF(0,-12),
                                 center=True, color="#386C5E", path=path)
             if self._place_label(label, outward=-1 if side == "left" else 1):
                 self._leader(p, label, path, color="#386C5E")
@@ -476,6 +550,10 @@ class ParameterSectionView(SectionSchemeView):
                               outward=-1 if side == "left" else 1)
         outline = model.structure.get("tunnel_excavation_outline")
         self._region(outline, "pipe_seat", "construction.excavation_clearance", fill=False, z=4)
+        clearance = model.construction.get("excavation_clearance")
+        if outline is not None and clearance and not outline.is_empty:
+            top = outline.bounds[3]
+            self._detail("construction.excavation_clearance", ((0, top-clearance), (0, top)), f"超挖预留 {_fmt(clearance)} m")
 
     def _pipe_surfaces(self, model):
         layer = model.pipe_backfill
@@ -528,7 +606,7 @@ class ParameterSectionView(SectionSchemeView):
         if layer.fill_slope:
             midpoint, ratio = layer.fill_slope
             offset = 13 if details.surface == "hillside_mixed" else -30
-            self._label("填坡 1∶" + _fmt(ratio), self._point(*midpoint) + QPointF(0, offset),
+            self._label("填坡 1:" + _fmt(ratio), self._point(*midpoint) + QPointF(0, offset),
                         center=True, color=finished_color)
 
     def _completion_dimensions(self, model):
@@ -549,7 +627,7 @@ class ParameterSectionView(SectionSchemeView):
             if side in completion.fill_slopes:
                 anchor, grades = completion.fill_slopes[side]
                 path = "construction.bank_" + ("stages_" if model.construction.get("bank_stages_" + side) else "slope_") + side
-                title = name + "填坡 " + "/".join("1∶" + _fmt(ratio) for ratio in grades)
+                title = name + "填坡 " + "/".join("1:" + _fmt(ratio) for ratio in grades)
                 origin = self._point(*anchor)
                 label = self._label(title, origin, center=True, color=_FINISH_EDGE, path=path)
                 label.moveBy(direction * (label.boundingRect().width() / 2 + 10), -3)
@@ -621,13 +699,14 @@ class ParameterSectionView(SectionSchemeView):
         if self._last_parameters is not None:
             self.set_section_parameters(*self._last_parameters)
 
-    def set_section_parameters(self, asset, scheme=None, pending_paths=()):
+    def set_section_parameters(self, asset, scheme=None, pending_paths=(), *, reference_sections=()):
         pending_paths = tuple(pending_paths or ())
         self._last_parameters = (asset, scheme, pending_paths)
         previous_scale = self._scale
         previous_center = self.mapToScene(self.viewport().rect().center()) / previous_scale
         self._items.clear()
         self._details.clear()
+        self._detail_layouts.clear()
         self._overlay.clear()
         self._default_dimensions.clear()
         self._angles.clear()
@@ -638,15 +717,35 @@ class ParameterSectionView(SectionSchemeView):
             pipe_terrain_case=self._pipe_terrain_case,
         )
         s = model.structure
+        materials = s.get("materials", {})
+        figures = []
+        is_tunnel = str((asset or {}).get("section_type", "")).endswith("_tunnel")
+        summary_materials = (("concrete", "结构砼"),) if is_tunnel else (("concrete", "结构砼"), ("bedding", "垫层"))
+        for key, label in summary_materials:
+            geometry = materials.get(key)
+            if geometry is None:
+                figures.append(f"{label} 待补")
+                continue
+            area = geometry.area
+            if key == "concrete":
+                for component in ("pipe_seat", "pipe_encasement"):
+                    region = s.get("component_regions", {}).get(component)
+                    if region and region["material"] == "concrete":
+                        area += region["geometry"].area
+            figures.append(f"{label} {area:.3f} m³/m")
+        self.quantities_changed.emit("每延米  " + " · ".join(figures) if s else "")
         shape = s.get("outer")
         if shape is None:
             shape = s.get("net_void")
-        if shape is None or shape.is_empty:
+        self._text_only = shape is None or shape.is_empty
+        if self._text_only:
+            self._auto_fit = True
             self._label("补充结构尺寸后显示构造断面" if supports_parameter_section(asset) else "请选择可预览的断面", QPointF())
         else:
             envelope = s.get("occupancy",shape)
             l, b, r, t = envelope.bounds
             points = [p for p in model.floor]
+            points.extend(p for bank in model.channel_banks.values() for p in bank)
             for pts, _ in model.slopes.values():
                 points.extend(pts)
             if model.pipe_backfill:
@@ -689,7 +788,16 @@ class ParameterSectionView(SectionSchemeView):
                     x += w
                     shown += 1
                     if shown == 3:
+                        if len(paths) > shown:
+                            self._label(f"等 {len(paths)} 项", QPointF(x, y), color="#81683F")
                         break
+        for reference, label, color in reference_sections:
+            reference_model = parameter_geometry(reference, None, ())
+            outline = reference_model.structure.get("outer")
+            if outline is not None and not outline.is_empty:
+                item = self.scene().addPath(_graphic_path(outline, self._point), self._pen(color, 1.6, Qt.DashLine))
+                item.setZValue(4)
+                item.setToolTip(label)
         self._drawing_rect = self.scene().itemsBoundingRect().adjusted(-14,-13,14,13)
         self.scene().setSceneRect(self._drawing_rect)
         if self._auto_fit:
@@ -699,16 +807,31 @@ class ParameterSectionView(SectionSchemeView):
             self.centerOn(previous_center*self._scale)
         self.focusParameter(self._selected_path)
 
-    def show_message(self, message):
+    def _fit_bounds(self):
+        bounds = super()._fit_bounds()
+        if getattr(self, "_text_only", False):
+            viewport = self.viewport().size()
+            frame = QRectF(0, 0, max(bounds.width(), viewport.width()), max(bounds.height(), viewport.height()))
+            frame.moveCenter(bounds.center())
+            return frame
+        return bounds
+
+    def _clear_parameter_state(self):
+        self.quantities_changed.emit("")
         self._last_parameters = None
         self._items.clear()
         self._details.clear()
+        self._detail_layouts.clear()
         self._overlay.clear()
         self._default_dimensions.clear()
         self._angles.clear()
         self._gaps.clear()
         self._drawing_rect = None
         self.geometry_model = None
+
+    def show_message(self, message):
+        self._clear_parameter_state()
+        self._text_only = True
         super().show_message(message)
 
     def focusParameter(self, path):
@@ -734,13 +857,14 @@ class ParameterSectionView(SectionSchemeView):
         if detail:
             layer = self.geometry_model.pipe_backfill
             completion_visible = layer is not None and layer.completion is not None
-            if completion_visible:
+            layout = self._detail_layouts.get(self._selected_path, {})
+            if completion_visible or layout:
                 selected = {item for item, paths, _ in self._items if self._selected_path in paths}
                 for dimension in self._default_dimensions:
                     if selected.intersection(dimension):
                         for item in dimension:
                             item.setVisible(False)
-            self._overlay = self._measurement(*detail, self._selected_path, active=True)
+            self._overlay = self._measurement(*detail, self._selected_path, active=True, **layout)
             if not completion_visible:
                 bounds = self._overlay[-1].sceneBoundingRect().adjusted(-2,-2,2,2)
                 for dimension in self._default_dimensions:

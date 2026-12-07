@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from .quantity_policy import quantity_title
 
 
 FIELDS = ("excavation_volume", "backfill_volume", "embankment_volume", "total_fill_volume")
@@ -48,11 +49,11 @@ def _verify_sources(payload):
 
 
 def export_network_result(payload, path, calculation=None):
+    from app_渠系计算前端.runtime_platform import ensure_safe_windows_platform_queries
+    ensure_safe_windows_platform_queries()
     if payload.get("method") == "exact_tin_actual_midpoint_section_integration":
         from .section_exporter import export_section_result
         return export_section_result(payload, path, calculation)
-    from app_渠系计算前端.runtime_platform import ensure_safe_windows_platform_queries
-    ensure_safe_windows_platform_queries()
     if payload.get("status") != "READY" or not payload.get("converged"):
         raise ValueError("只能导出已完成并收敛的全线成果")
     _verify_sources(payload)
@@ -72,7 +73,7 @@ def export_network_result(payload, path, calculation=None):
         labels=(*LABELS,*(name+" m³" for _,name in layer_columns))
         with path.open("w", newline="", encoding="utf-8-sig") as stream:
             writer = csv.writer(stream)
-            writer.writerow(["全线TEST算量" if payload.get("test_only") else "全线工程量", *labels])
+            writer.writerow([quantity_title("全线工程量", payload), *labels])
             writer.writerow(["去重合计", *(payload.get(k) for k in fields)])
             writer.writerow([])
             writer.writerow(["对象编号", "名称", "类型", "起桩 m", "止桩 m", "真长 m", *labels])
@@ -134,7 +135,7 @@ def _sections(payload, path, calculation):
         right = max(p[:, 0].max() for _, p in paths)
         bottom = min(p[:, 1].min() for _, p in paths)
         top = max(p[:, 1].max() for _, p in paths)
-        title = f"{'TEST ' if payload.get('test_only') else ''}{asset['asset_id']} S={station:.3f} Z0={bottom:.3f}"
+        title = quantity_title(f"{asset['asset_id']} S={station:.3f} Z0={bottom:.3f}", payload)
         title_entity = model.add_text(title, dxfattribs={"height": text_height, "insert": (0, 0)})
         title_box = bbox.extents([title_entity])
         text_left = float(title_box.extmin.x) if title_box.has_data else 0.0

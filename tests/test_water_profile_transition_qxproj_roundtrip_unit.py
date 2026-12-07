@@ -305,7 +305,7 @@ def test_qxproj_roundtrip_supports_immediate_export_details_and_table_edit(monke
             restored._export_excel()
 
             assert export_path.exists(), "重开项目后应可不重算直接导出"
-            assert info_calls["success"], "导出成功后应走成功提示分支"
+            assert not info_calls["error"] and not info_calls["warning"]
             assert info_calls["open"] == [str(export_path)]
 
             wb = openpyxl.load_workbook(export_path)

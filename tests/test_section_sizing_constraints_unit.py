@@ -89,6 +89,46 @@ def test_arch_culvert_rejects_rectangular_freeboard_at_three_meters():
     assert result["success"] is False
 
 
+@pytest.mark.parametrize("strict,expected", [(False, "V ≥ 0.1 m/s"), (True, "V > 0.1 m/s")])
+def test_velocity_checks_show_only_entered_limits(strict, expected):
+    from app_渠系计算前端.result_summary import _status_group
+    from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_checks
+
+    params = {"v_min": 0.1, "v_max": UNLIMITED_VELOCITY}
+    result = {"V_design": 0.1, "V_increased": 101.0}
+    design_ok, increased_ok, lines = velocity_checks(params, result, strict_design=strict)
+    assert design_ok == (not strict)
+    assert increased_ok
+    assert expected in lines[0]
+    assert "上限不限" in lines[1]
+    assert "不限 m/s" not in "".join(lines)
+    for uncapped in ({"v_min": .1}, {"v_min": .1, "v_max": ""}):
+        assert velocity_checks(uncapped, result, strict_design=strict)[2] == lines
+        group = _status_group("open_channel" if strict else "aqueduct", uncapped, result)
+        design = next(item for item in group.items if item.label == "设计流速校核")
+        assert design.status == ("需注意" if strict else "通过")
+        if strict:
+            assert expected in design.value
+    params["v_max"] = 100.0
+    assert velocity_checks(params, result, strict_design=strict)[1] is False
+
+
+def test_unlimited_aqueduct_report_and_open_channel_appendix():
+    from types import SimpleNamespace
+    from app_渠系计算前端.aqueduct.panel import AqueductPanel
+    from app_渠系计算前端.open_channel.appendix_e_table import make_appendix_e_payload
+    from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY
+
+    params = dict(Q=5.0, n=0.014, slope_inv=2000, v_min=0.1, v_max=UNLIMITED_VELOCITY)
+    result = aqueduct.quick_calculate_rect(**params, manual_increase_percent=30)
+    panel = SimpleNamespace(input_params=params, _render_result_html=lambda html: None)
+    AqueductPanel._show_rect_detail(panel, result)
+    assert "V ≥ 0.1 m/s" in panel._export_plain_text
+    assert "不限 m/s" not in panel._export_plain_text
+    payload = make_appendix_e_payload([], 1, 1, 0.1, UNLIMITED_VELOCITY)
+    assert payload["velocity_range"] == {"min": 0.1, "max": None, "label": "流速约束范围 V > 0.1 m/s"}
+
+
 @pytest.mark.parametrize("height,required", [(1.0, 0.4), (2.0, 0.5), (3.0, 0.75), (3.01, 0.75), (8.0, 0.75)])
 def test_arch_culvert_clearance_table(height, required):
     assert culvert.get_required_freeboard_height_arch(height) == pytest.approx(required)

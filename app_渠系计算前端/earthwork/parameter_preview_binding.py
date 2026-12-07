@@ -103,10 +103,13 @@ class ParameterPreviewBinding(QWidget):
             title.setStyleSheet("font-weight:600;color:#214864")
             heading.addWidget(title)
             heading.addStretch()
-            fit = QPushButton("适合窗口")
-            fit.setAutoDefault(False)
-            fit.clicked.connect(self.view.fit_to_window)
-            heading.addWidget(fit)
+            for label, callback in (("−", lambda: self.view.zoom(1 / 1.2)),
+                                    ("＋", lambda: self.view.zoom(1.2)),
+                                    ("适合窗口", self.view.fit_to_window)):
+                button = QPushButton(label)
+                button.setAutoDefault(False)
+                button.clicked.connect(callback)
+                heading.addWidget(button)
             box.addLayout(heading)
             self.view.setMinimumSize(160, 130)
             self.view.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)

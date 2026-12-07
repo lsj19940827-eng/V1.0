@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 QA = ROOT / "outputs/section_workbench_core_20261014"
 MANIFEST = QA / "finite_helix_final_freeze_manifest.json"
 CORRECTED = QA / "verify_saved_cases_corrected.py"
+pytestmark = pytest.mark.skipif(
+    not MANIFEST.is_file() or not CORRECTED.is_file(), reason="需要本地历史工程回读验收归档"
+)
 
 
 def sha(path):

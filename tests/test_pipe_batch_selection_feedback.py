@@ -233,3 +233,52 @@ def test_dirty_special_record_with_ambiguous_new_group_keeps_its_draft(app):
     assert editor.pages.currentIndex() == 0 and editor.export_drafts() == draft
     assert not editor.save()
     assert all(record["length"] == 4 for record in editor._records)
+
+
+def test_pipe_overview_initial_layout_has_no_overlap_or_clipped_headers(ui):
+    app, create, _, _ = ui
+    panel = create()
+    panel._inputs = _three_pressure_runs()
+    panel._refresh_assets()
+    panel.resize(1180, 660)
+    panel.show()
+    # Enter preparation overview directly without switching tabs back and forth.
+    assert panel._show_preparation_overview()
+    for _ in range(3):
+        app.processEvents()
+    overview = panel.pipe_overview
+    assert panel.preparation_tabs.currentWidget() is overview
+    assert overview.table.rowCount() == 3
+    header = overview.table.horizontalHeader()
+    status_column = header.logicalIndex(0)
+    assert overview.table.horizontalHeaderItem(status_column).text() == "状态"
+    status_cell = overview.table.item(0, status_column)
+    assert "待补地形" in status_cell.text()
+    assert overview.table.viewport().rect().contains(overview.table.visualItemRect(status_cell))
+    assert overview.batch_bar.isVisible()
+    assert overview.select_all.isVisible()
+    assert overview.select_all.x() == header.sectionViewportPosition(header.logicalIndex(1))
+    assert not overview.table.geometry().intersects(overview.batch_bar.geometry())
+    assert overview.table.geometry().bottom() < overview.batch_bar.geometry().top()
+    assert overview.table.viewport().height() >= overview.table.verticalHeader().defaultSectionSize() * 3
+
+    # Toggling detailed columns should keep headers untruncated and layout non-overlapping.
+    overview.details_toggle.setChecked(True)
+    for _ in range(3):
+        app.processEvents()
+    assert overview.table.horizontalScrollBar().maximum() > 0
+    assert overview.table.viewport().rect().contains(overview.table.visualItemRect(status_cell))
+    for col in range(overview.table.columnCount()):
+        assert not overview.table.isColumnHidden(col)
+        assert overview.table.columnWidth(col) >= header.sectionSizeHint(col)
+    assert not overview.table.geometry().intersects(overview.batch_bar.geometry())
+
+    # Status filter changes must not collapse or overlap the overview layout.
+    panel.preparation_status.buttons["pending"].click()
+    for _ in range(2):
+        app.processEvents()
+    assert not overview.table.geometry().intersects(overview.batch_bar.geometry())
+    panel.preparation_status.buttons["pending"].click()
+    for _ in range(2):
+        app.processEvents()
+    assert not overview.table.geometry().intersects(overview.batch_bar.geometry())

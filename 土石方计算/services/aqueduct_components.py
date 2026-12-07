@@ -43,6 +43,15 @@ def _rules(asset):
     result = asset.get("section", {}).get("quantity_rules", [])
     if not isinstance(result, list):
         raise ConstructionInputError("section.quantity_rules 须为分项计量规则列表")
+    if ((asset.get("section", {}).get("aqueduct_body") or {}).get("waterstop") or {}).get("enabled"):
+        from .aqueduct_body_takeoff import body_waterstop_rule
+        rule = body_waterstop_rule(asset)
+        if rule:
+            if any(item.get("scope_category") == "joint_waterstop" and item.get("enabled", True)
+                   for field in ("quantity_rules", "discrete_components", "component_specs")
+                   for item in asset.get("section", {}).get(field, ()) if isinstance(item, dict)):
+                raise ConstructionInputError("已有手工接缝止水分项，请核对后选择一种计量方式")
+            return [*result, rule]
     return result
 
 
@@ -89,6 +98,9 @@ def _identity(asset, rule):
         raise ConstructionInputError("分项规则 id 与 component_id 不一致")
     if cid in _reserved_ids(asset) or rule.get("entity_component_id") or rule.get("covers_main_structure"):
         raise ConstructionInputError(f"分项 {cid} 已有结构/附属实体计量路径，不能重复计量")
+    if ((asset.get("section", {}).get("aqueduct_frame_layout") or {}).get("schema_version") == 2
+            and cid.startswith("substructure_")):
+        raise ConstructionInputError(f"分项 {cid} 已由渡槽下部结构计量")
     for key, label in (("name", "名称"), ("material", "材料")):
         if not isinstance(rule.get(key), str) or not rule[key].strip():
             raise ConstructionInputError("分项规则缺少" + label)
@@ -166,6 +178,7 @@ def quantity_rule_items(asset):
         spec = {**rule, "grade": rule.get("grade") or ""}
         metadata = _metadata(asset, spec, cid, rule["unit"], "explicit_user_quantity_rule")
         result.append({**metadata,
+                       **({"scope_category": rule["scope_category"]} if rule.get("scope_category") else {}),
                        "asset_id": asset["asset_id"], "asset_name": asset.get("name", ""),
                        "station_start": start, "station_end": end,
                        "quantity": quantity, "formula": formula,

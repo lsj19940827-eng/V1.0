@@ -18,6 +18,8 @@ from .finite_pipe_sections import pipe_height
 from .network_alignment import NetworkAlignment
 from .section_geometry import pipe_specs, section_structure
 from .workbench_scope import AssetDataPending
+from .quantity_terms import route_display_name
+from .section_scheme_bindings import format_station
 
 
 # Section quantities use an engineering joint tolerance of one millimetre.
@@ -59,7 +61,8 @@ def _included(asset, scope):
 
 def _context(network, asset):
     return {"route_id": str(network.get("route_id", network.get("network_id", network.get("name", "")))),
-            "route_name": network.get("name"), "asset_id": asset.get("asset_id"),
+            "station_prefix": network.get("station_prefix") or asset.get("station_prefix") or "K",
+            "route_name": network.get("source_route_name") or network.get("name"), "asset_id": asset.get("asset_id"),
             "name": asset.get("name", asset.get("asset_id", "管道")),
             "source_identity": deepcopy(asset.get("source_identity")), "coordinate_basis": "source"}
 
@@ -67,9 +70,10 @@ def _context(network, asset):
 def _issue(context, code, message, **values):
     row = {**deepcopy(context), "severity": "error", "code": code, **values}
     station = row.get("station")
-    where = f" K{station:.9f}" if station is not None else ""
+    where = " " + format_station(station, row["station_prefix"], fixed_precision=True) if station is not None else ""
     pipe = f" 第{row['pipe_number']}根管" if row.get("pipe_number") else ""
-    route = f"线路{row['route_id']} / " if row["route_id"] else ""
+    route = row.get("route_name") or route_display_name(row["route_id"])
+    route = f"{route} / " if route else ""
     row["message"] = f"{route}{row['name']}{where}{pipe}：{message}"
     return row
 
@@ -195,9 +199,9 @@ def _compare(context, left, right, *, other_asset_id=None):
         plan_jump = math.dist(l["axis_xy"], r["axis_xy"])
         if abs(jump) > AXIS_ELEVATION_TOLERANCE or plan_jump > AXIS_ELEVATION_TOLERANCE:
             diagnostics.append(_issue(context, "pipe_axis_transition_undefined",
-                f"左右实际管轴高程 {l['axis_elevation']:.9f} / {r['axis_elevation']:.9f}m，跳变 {jump:+.9f}m"
-                + (f"，横向偏距跳变 {offset_jump:+.9f}m" if abs(offset_jump) > AXIS_ELEVATION_TOLERANCE else "")
-                + (f"，平面实际管轴位置跳变 {plan_jump:.9f}m" if plan_jump > AXIS_ELEVATION_TOLERANCE else "")
+                f"左右实际管轴高程 {l['axis_elevation']:.3f} / {r['axis_elevation']:.3f} m（高差 {abs(jump):.3f} m）"
+                + (f"，横向偏距跳变 {offset_jump:+.3f}m" if abs(offset_jump) > AXIS_ELEVATION_TOLERANCE else "")
+                + (f"，平面实际管轴位置跳变 {plan_jump:.3f}m" if plan_jump > AXIS_ELEVATION_TOLERANCE else "")
                 + "；当前只定义两侧局部断面，未定义连续连接段。请调整控制高程或导入真实轴线",
                 station=left["station"], side="left/right", pipe_number=l["pipe_number"],
                 left_axis_elevation=l["axis_elevation"], right_axis_elevation=r["axis_elevation"], axis_jump=jump,
@@ -423,7 +427,6 @@ def calculate_checked_workbench(tin, inputs, *, terrain_request=None, allow_part
         from .workbench_calculator import asset_requires_section_terrain
         from .earthwork_scope import trenchless_exclusions, trenchless_excavation_quantities
         from .sluice_gate import workbench_has_ready_gates
-        from .workbench_scope import AssetDataPending
 
         if tin is not None or not allow_partial_scope:
             raise ConstructionInputError(terrain_unavailable_reason)
@@ -478,7 +481,10 @@ def calculate_checked_workbench(tin, inputs, *, terrain_request=None, allow_part
                 terrain_request=terrain_request,tin=tin)
             resolutions.append(report)
             progress=kwargs.get("progress")
-            if progress:progress("construction",0.,f"{asset.get('name','管道')} K{start:.3f}～{end:.3f}：默认放坡未能在原测区接地，该局部暂按支护直槽计算；支护结构量另计。")
+            if progress:
+                prefix = network.get("station_prefix") or "K"
+                span = "～".join(format_station(s, prefix, fixed_precision=True) for s in (start, end))
+                progress("construction",0.,f"{asset.get('name','管道')} {span}：默认放坡未能在原测区接地，该局部暂按支护直槽计算；支护结构量另计。")
 
 
 def require_result_pipe_axis_continuity(payload, *, current_inputs=None):

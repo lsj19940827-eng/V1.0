@@ -70,8 +70,30 @@ def test_clearance_sizing_button_only_shows_for_arch_section():
     panel.section_combo.setCurrentText("圆拱直墙型")
     assert panel.hs_grp.isHidden() is False
     assert panel.clearance_sizing_btn.parent() is panel.hs_grp
-    assert panel.clearance_sizing_btn.text() == "按加大流量净空比例反推断面尺寸"
-    assert isinstance(panel.clearance_sizing_btn, PrimaryPushButton)
+    assert panel.clearance_sizing_btn.text() == "按净空反推尺寸"
+    assert not isinstance(panel.clearance_sizing_btn, PrimaryPushButton)
+
+
+@pytest.mark.parametrize(("field", "text", "label"), [
+    ("vmin_edit", "nan", "不淤流速"),
+    ("vmax_edit", "inf", "不冲流速"),
+    ("slope_edit", "-inf", "水力坡降"),
+    ("inc_edit", "nan", "加大流量"),
+])
+def test_clearance_sizing_button_rejects_nonfinite_input(monkeypatch, field, text, label):
+    source = importlib.import_module("app_渠系计算前端.tunnel.panel")
+    warnings = []
+    monkeypatch.setattr(source.InfoBar, "warning", lambda **kwargs: warnings.append(kwargs["content"]))
+    monkeypatch.setattr(source, "HorseshoeClearanceSizingDialog", lambda *_: pytest.fail("非法参数打开了反推助手"))
+    panel = _new_tunnel_panel()
+    panel.section_combo.setCurrentText("圆拱直墙型")
+    panel.inc_cb.setChecked(True)
+    edit = getattr(panel, field)
+    edit.setText(text)
+    assert edit.property("numberValid") is False
+    panel.clearance_sizing_btn.click()
+    assert len(warnings) == 1 and label in warnings[0]
+    panel.close()
 
 
 def test_clearance_sizing_context_reads_current_case_inputs():
@@ -155,8 +177,8 @@ def test_clearance_sizing_context_uses_auto_when_increase_disabled():
     assert context["Q_increased_source"] == "auto_when_disabled"
 
 
-def test_clearance_sizing_apply_fills_arch_inputs_without_calculating():
-    """采用弹窗结果只回填 θ、B、H直，并把已有结果标记为过期。"""
+def test_clearance_sizing_apply_fills_arch_inputs_and_recalculates():
+    """采用反推尺寸后立即使用回填的 θ、B、H直重新计算。"""
     panel = _new_tunnel_panel()
     panel.section_combo.setCurrentText("圆拱直墙型")
     panel._all_results = [{"result": {"success": True}}]
@@ -174,4 +196,4 @@ def test_clearance_sizing_apply_fills_arch_inputs_without_calculating():
     assert panel.B_hs_edit.text() == "3.187"
     assert panel.H_straight_hs_edit.text() == "2.905"
     assert panel._results_dirty is True
-    assert called["calculate"] is False
+    assert called["calculate"] is True

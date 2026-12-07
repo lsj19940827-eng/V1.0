@@ -39,46 +39,31 @@ assert not any(k.startswith(('PySide6', 'qfluentwidgets', 'numpy')) for k in sys
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows runtime compatibility")
-@pytest.mark.parametrize("entry", ["independent_cli", "export_service"])
-@pytest.mark.parametrize("suffix", [".xlsx", ".dxf"])
-def test_cold_export_completes_without_wmi_and_saved_quantity_reopens(tmp_path, entry, suffix):
-    terrain = tmp_path/"terrain.json"
-    terrain.write_text(json.dumps({"units": "m", "vertices": [[-30,-30,10], [30,-30,10],
-        [30,30,10], [-30,30,10]], "faces": [[0,1,2], [0,2,3]]}), encoding="utf-8")
-    request = tmp_path/"request.json"
-    request.write_text(json.dumps({"mode": "site", "site_boundary": [[-2,-2], [2,-2], [2,2], [-2,2]],
-        "bottom_elevation": 8, "site_grades": [{"ratio": 0, "height": None, "berm_width": 0}]}), encoding="utf-8")
-    target = tmp_path/("quantity"+suffix)
+@pytest.mark.parametrize("suffix", [".json", ".dxf"])
+def test_cold_export_completes_without_wmi_and_saved_quantity_reopens(tmp_path, suffix):
+    target = tmp_path / ("quantity_TEST" + suffix)
     source = """
 import platform
 import sys
+import json
 from pathlib import Path
-calls = []
+sys.path.insert(0, 'tests')
+from test_network_section_exports import payload_fixture
+from 土石方计算.io.network_exporter import export_network_result
 def blocked(*args, **kwargs):
-    calls.append(args)
     raise AssertionError('Cold export tried to query WMI')
 platform._wmi_query = blocked
 platform._v1_platform_wmi_guard_installed = False
 platform._uname_cache = None
-entry, terrain, request, target = sys.argv[1:]
-if entry == 'independent_cli':
-    from 土石方计算.independent_app import main
-    assert main(['--terrain', terrain, '--request', request, '--output', target]) == 0
-else:
-    from 土石方计算.io.independent_exporter import export_result
-    export_result({'status': 'READY', 'converged': True, 'kind': 'site', 'excavation_volume': 32}, target)
+target = Path(sys.argv[1])
+data = payload_fixture()
+export_network_result(data, target)
 assert getattr(platform, '_v1_platform_wmi_guard_installed', False)
-assert calls == []
-if target.endswith('.xlsx'):
-    from openpyxl import load_workbook
-    book = load_workbook(target, data_only=True)
-    assert book['工程量与计算依据']['B2'].value == 32
-    book.close()
+if target.suffix == '.json':
+    assert json.loads(target.read_text(encoding='utf-8')) == json.loads(json.dumps(data))
 else:
     import ezdxf
-    drawing = ezdxf.readfile(target)
-    assert not drawing.audit().errors
-    assert any(e.dxf.text == 'Cut=32.000m3' for e in drawing.modelspace().query('TEXT'))
+    assert not ezdxf.readfile(target).audit().errors
 """
-    subprocess.run([sys.executable, "-X", "utf8", "-c", source, entry, str(terrain), str(request), str(target)],
+    subprocess.run([sys.executable, "-X", "utf8", "-c", source, str(target)],
                    cwd=ROOT, check=True, timeout=30)

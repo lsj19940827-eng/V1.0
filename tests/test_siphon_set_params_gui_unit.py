@@ -143,7 +143,7 @@ def test_operation_bar_has_no_legacy_parameter_import_export_buttons(monkeypatch
 
     assert "导出参数" not in button_texts
     assert "导入参数" not in button_texts
-    assert "执行计算" in button_texts
+    assert "计算" in button_texts
 
     panel.deleteLater()
 

@@ -9,7 +9,7 @@ from test_section_workbench_scope_annotations import actual_partial
 from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
 
 
-PREFIX = "局部TEST；张家山K13+002.790-K17+460.568未计；"
+PREFIX = "仅所选局部范围；张家山K13+002.790-K17+460.568未计；"
 
 
 def saved_records(value):
@@ -28,7 +28,7 @@ def assert_partial_view(panel, payload):
     for field in ("section", "construction", "profile_points", "station_start", "station_end"):
         assert asset[field] == original[field]
     assert panel.table.item(row, 0).text() == "张家山"
-    assert panel.table.item(row, 2).text() == "13002.790～17460.568"
+    assert panel.table.item(row, 2).text() == "K13+002.790 ～ K17+460.568"
     assert panel.table.item(row, 3).text() == "已禁用，未计量"
     assert panel.table.item(row, 3).toolTip() == "已禁用，未计量\nsource-0027"
 
@@ -97,7 +97,7 @@ def test_opening_new_empty_project_clears_previous_partial_scope(ui, actual_part
     panel.from_project_dict({"kind": "section_workbench", "schema_version": "1.0", "project_id": "new-project",
                              "workbench_inputs": {"networks": [], "pits": [], "excluded": []}})
     assert panel._result is None and panel.summary.text() == "尚无计算成果"
-    assert "局部TEST" not in panel.summary.text() and panel.table.rowCount() == 0
+    assert "仅所选局部范围" not in panel.summary.text() and panel.table.rowCount() == 0
 
 
 @pytest.mark.parametrize("historical", [False, True])
@@ -111,9 +111,9 @@ def test_ordinary_full_test_and_historical_scope_text_are_not_labelled_partial(u
         payload["inputs"].pop("calculation_contract", None)
     reviewed = ui[1]()
     reviewed.load_result(payload)
-    assert "局部TEST" not in reviewed.summary.text()
-    assert reviewed.summary.text().startswith("TEST；")
+    assert "仅所选局部范围" not in reviewed.summary.text()
+    assert reviewed.summary.text().startswith("试算草稿；")
     assert reviewed._result == payload
     reopened = ui[1]()
     reopened.from_project_dict(json.loads(json.dumps(reviewed.to_project_dict())))
-    assert "局部TEST" not in reopened.summary.text() and saved_records(reopened._result) == saved_records(payload)
+    assert "仅所选局部范围" not in reopened.summary.text() and saved_records(reopened._result) == saved_records(payload)

@@ -62,10 +62,11 @@ class BatchParametersDialog(QDialog):
         row = self.form.rowCount()
         check, edit = QCheckBox(title), QLineEdit()
         self.fields[key] = check, edit
-        edit.setEnabled(False)
         edit.setAccessibleName(title)
-        check.toggled.connect(edit.setEnabled)
-        edit.textEdited.connect(lambda: self._typed.add(key))
+        def edited():
+            self._typed.add(key)
+            check.setChecked(True)
+        edit.textEdited.connect(edited)
         edit.textChanged.connect(lambda: set_role(edit, ""))
         check.toggled.connect(lambda: set_role(edit, ""))
         self.form.addWidget(check, row, 0)

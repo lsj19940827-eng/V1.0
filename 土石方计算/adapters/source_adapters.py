@@ -199,6 +199,9 @@ def adapt_profile_nodes(nodes, *, source=None) -> dict:
         params = raw.get("section_params", {})
         section = {}
         for target, keys in PROFILE_SIZE_FIELDS.items():
+            if target == "inner_radius" and raw.get("structure_type") == "渡槽-U形":
+                # 水面线节点 R 是水力半径，R_circle 才是槽身净半径。
+                keys = ("R_circle", "内半径R")
             for key in keys:
                 if key in params and params[key] is not None:
                     section[target] = finite_number(params[key], key)
@@ -214,6 +217,10 @@ def adapt_profile_nodes(nodes, *, source=None) -> dict:
             else:
                 if section.get("inner_side_slope") is not None:
                     section["u_side_angle_degrees"] = degrees(atan(section["inner_side_slope"]))
+        elif shape == "渡槽-矩形":
+            for field in ("chamfer_angle", "chamfer_length"):
+                if params.get(field) is not None:
+                    section[field] = finite_number(params[field], field)
         elif "圆拱" in shape and params.get("theta_deg") is not None:
             section["arch_angle_degrees"] = finite_number(params["theta_deg"], "theta_deg")
         if shape == "明渠-复式梯形":

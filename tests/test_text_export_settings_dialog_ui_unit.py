@@ -13,7 +13,7 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QAbstractItemView, QWidget
+from PySide6.QtWidgets import QAbstractButton, QApplication, QPushButton, QAbstractItemView, QWidget
 
 
 def _get_qapp():
@@ -378,7 +378,7 @@ def test_row_actions_never_show_child_controls_as_top_level_windows(mode):
         _flush_events()
         if mode == "standard":
             actions = [
-                lambda: _find_button(dlg, "亭子口模板").click(),
+                lambda: _find_button(dlg, "可研阶段模板").click(),
                 lambda: _find_button(dlg, "恢复推荐").click(),
                 lambda: _find_row_widget(dlg, _enabled_ids(dlg)[0]).down_button.click(),
                 lambda: dlg._candidate_toggle_btn.click(),
@@ -408,7 +408,7 @@ def test_sorting_expanding_and_reapplying_template_reuse_existing_controls():
         lambda: row_widgets["building_name"].down_button.click(),
         lambda: dlg._candidate_toggle_btn.click(),
         lambda: dlg._candidate_toggle_btn.click(),
-        lambda: _find_button(dlg, "亭子口模板").click(),
+        lambda: _find_button(dlg, "可研阶段模板").click(),
         lambda: dlg._entries["scale_x"].setText("2500"),
     ]
     for action in actions:
@@ -916,7 +916,7 @@ def test_space_enables_row_inside_candidate_panel_when_five_candidates():
     dlg.deleteLater()
 
 
-def test_single_row_feedback_updates_lists_without_overlay(monkeypatch):
+def test_removed_row_can_be_restored_from_receipt(monkeypatch):
     _get_qapp()
     dlg = cad_tools.TextExportSettingsDialog()
     dlg.show()
@@ -925,17 +925,6 @@ def test_single_row_feedback_updates_lists_without_overlay(monkeypatch):
     dlg._toggle_candidate_section()
     _flush_events(4)
 
-    events = []
-
-    def _fake_success(title, content, **kwargs):
-        events.append(("success", title, content))
-
-    def _fake_info(title, content, **kwargs):
-        events.append(("info", title, content))
-
-    monkeypatch.setattr(cad_tools.InfoBar, "success", staticmethod(_fake_success))
-    monkeypatch.setattr(cad_tools.InfoBar, "info", staticmethod(_fake_info))
-
     widget = _find_row_widget(dlg, "bd_ip_before")
     QTest.mouseClick(widget.action_button, Qt.LeftButton)
     _flush_events(4)
@@ -943,10 +932,12 @@ def test_single_row_feedback_updates_lists_without_overlay(monkeypatch):
     QTest.mouseClick(widget.action_button, Qt.LeftButton)
     _flush_events(4)
 
-    assert events == []
     assert "bd_ip_before" in _candidate_list_ids(dlg)
     assert "bd_ip_before" not in _enabled_ids(dlg)
 
+    undo = next(btn for btn in dlg.findChildren(QAbstractButton) if btn.text() == "撤销")
+    QTest.mouseClick(undo, Qt.LeftButton)
+    assert "bd_ip_before" in _enabled_ids(dlg)
     dlg.deleteLater()
 
 

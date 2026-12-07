@@ -842,18 +842,19 @@ def _water_profile_lining(nodes, kind, section_type, saved):
     return {**gate_reference_lining(summary_kind, saved), **lining}
 
 
-def _gate_batch_key(node):
+def _hydraulic_batch_key(node):
     try:
         return (node.get("structure_type"), _flow_section(node),
-                _float(node.get("x"), "闸点 X"), _float(node.get("y"), "闸点 Y"))
+                _float(node.get("x"), "批量点 X"), _float(node.get("y"), "批量点 Y"))
     except (ValueError, OverflowError):
         return None
 
 
-def _gate_batch_inputs(project, panel):
+def _structure_batch_inputs(project, panel):
     from app_渠系计算前端.batch.schema import (
         COL_B, COL_BUILDING_NAME, COL_N, COL_Q, COL_SECTION_TYPE, COL_SEGMENT, COL_SLOPE,
-        COL_V_MAX, COL_V_MIN, COL_X, COL_Y, infer_gate_section_type, normalize_project_section_type,
+        COL_R, COL_TIE_ROD_HEIGHT, COL_V_MAX, COL_V_MIN, COL_X, COL_Y,
+        infer_gate_section_type, normalize_project_section_type,
     )
 
     fields = {"flow": COL_Q, "roughness": COL_N, "slope_inverse": COL_SLOPE,
@@ -863,24 +864,31 @@ def _gate_batch_inputs(project, panel):
         if len(row) <= COL_Y:
             continue
         source_type = normalize_project_section_type(infer_gate_section_type(row[COL_SECTION_TYPE], row[COL_BUILDING_NAME]))
-        if not _is_sluice_gate(source_type):
+        if not (_is_sluice_gate(source_type) or source_type == "渡槽-U形"):
             continue
-        key = _gate_batch_key({"structure_type": source_type, "flow_section": row[COL_SEGMENT],
+        key = _hydraulic_batch_key({"structure_type": source_type, "flow_section": row[COL_SEGMENT],
                                "x": row[COL_X], "y": row[COL_Y]})
         if key is not None:
             values = {field: row[col] for field, col in fields.items() if col < len(row)}
+            if source_type == "渡槽-U形":
+                values.update({field: row[col] for field, col in (("manual_R", COL_R), ("tie_rod_height", COL_TIE_ROD_HEIGHT))
+                               if col < len(row)})
             indexed.setdefault(key, []).append((f"xlsx-row-{index}", str(row[COL_BUILDING_NAME] or source_type).strip(), values))
     return indexed
+
+
+def _matching_hydraulic_batch_row(source, name, batch):
+    matches = [row for row in batch.get(_hydraulic_batch_key(source), ()) if row[1] == name.strip()]
+    exact = [row for row in matches if row[0] == source.get("profile_row_id")]
+    matches = exact or matches
+    return matches[0][2] if len(matches) == 1 else {}
 
 
 def _gate_hydraulic_inputs(gate, reference, nodes, batch, settings):
     from ..services.workbench_hydraulics import channel_calculator_defaults
 
     source = gate["original_fields"]
-    matches = [row for row in batch.get(_gate_batch_key(source), ()) if row[1] == gate["name"]]
-    exact = [row for row in matches if row[0] == source.get("profile_row_id")]
-    matches = exact or matches
-    parsed_batch = channel_calculator_defaults(matches[0][2]) if len(matches) == 1 else {}
+    parsed_batch = channel_calculator_defaults(_matching_hydraulic_batch_row(source, gate["name"], batch))
     current = {**source, **parsed_batch, **channel_calculator_defaults(source), "flow_section": gate.get("flow_section")}
     if gate["section"].get("inner_width") is not None:
         current["bottom_width"] = gate["section"]["inner_width"]
@@ -1523,6 +1531,7 @@ def import_workbench_project(project_snapshot, *, siphon_cover_depth=DEFAULT_SIP
         adjustment_records=result.setdefault("station_boundary_adjustments", []))
     channel_assets=[]
     gate_assets = []
+    hydraulic_batch = None
     for group_index,((rawtype,name),members) in enumerate(groups):
         values=[p for _,p in members]
         if all((p.get("profile_row_id") or id(p)) in claimed for p in values):
@@ -1590,6 +1599,15 @@ def import_workbench_project(project_snapshot, *, siphon_cover_depth=DEFAULT_SIP
         asset["source_type"]=rawtype
         if kind == "aqueduct":
             asset["quantity_scope_notes"] = ["槽身按水面线净空和用户厚度计量；拉杆、支承、墩台及基础按离散构件输入计量，未输入的构件仍属缺项"]
+        if kind == "aqueduct":
+            from ..services.aqueduct_body_hydraulics import aqueduct_source_inputs
+
+            if hydraulic_batch is None:
+                hydraulic_batch = _structure_batch_inputs(project, panel)
+            asset["aqueduct_source_inputs"] = aqueduct_source_inputs(
+                values, settings=panel.get("project_settings"),
+                batch_rows=[_matching_hydraulic_batch_row(node, asset["name"], hydraulic_batch) for node in values],
+            )
         if kind == "tunnel":
             asset["quantity_scope_notes"] = ["洞挖、衬砌和喷护按用户施工层厚计量；超挖环隙列入回填量，具体填充材质须按设计设置；排水孔、锚杆和灌浆按独立计量规则输入"]
         asset["original_fields"]={"records":deepcopy(values),"kind":"water_profile_panel"}
@@ -1646,7 +1664,8 @@ def import_workbench_project(project_snapshot, *, siphon_cover_depth=DEFAULT_SIP
         from ..services.sluice_gate import select_gate_reference
 
         if gate_assets:
-            gate_batch = _gate_batch_inputs(project, panel)
+            if hydraulic_batch is None:
+                hydraulic_batch = _structure_batch_inputs(project, panel)
             settings = panel.get("project_settings")
             source_nodes = []
             for node in nodes:
@@ -1662,7 +1681,7 @@ def import_workbench_project(project_snapshot, *, siphon_cover_depth=DEFAULT_SIP
             if reference:
                 gate["gate_reference_asset_id"] = reference["asset_id"]
             gate["water_profile_lining"] = gate_reference_lining("rect_channel", saved_lining)
-            _gate_hydraulic_inputs(gate, reference, source_nodes, gate_batch, settings)
+            _gate_hydraulic_inputs(gate, reference, source_nodes, hydraulic_batch, settings)
         result["networks"].insert(0,_network("water_profile",str(panel.get("project_settings",{}).get("project_name") or "当前渠道工程"),common,channel_assets + gate_assets,{"kind":"water_profile_panel"}))
     for network in result["networks"]:
         spans=sorted((a.get("station_start"),a.get("station_end")) for a in network["assets"] if a.get("station_start") is not None and a.get("station_end") is not None)

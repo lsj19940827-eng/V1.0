@@ -6,11 +6,11 @@ from pathlib import Path
 import threading
 import pytest
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog, QDialog
-from qfluentwidgets import MessageBox
+from PySide6.QtWidgets import QFileDialog
+from qfluentwidgets import InfoBar, PushButton
 
 from test_section_workbench_ui import ui, inputs, terrain_file, wait_for
 from test_terrain_import_feedback import survey_file
@@ -24,10 +24,12 @@ def local_profile_cache(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(cache))
 
 
-def _dialog(ui, terrain_file):
+def _dialog(ui, terrain_file, *, station_prefix=None):
     app, create, _, warnings = ui
     panel = create()
     panel._inputs = inputs()
+    if station_prefix is not None:
+        panel._inputs["networks"][0]["station_prefix"] = station_prefix
     panel._refresh_assets()
     panel.load_terrain_path(terrain_file)
     wait_for(app, lambda: not panel.runner.isRunning())
@@ -35,6 +37,56 @@ def _dialog(ui, terrain_file):
     dialog.show()
     app.processEvents()
     return app, panel, dialog, warnings
+
+
+def test_profile_prefix_is_kept_in_controls_table_chart_and_saved_result(ui, terrain_file, tmp_path, monkeypatch):
+    import ezdxf
+    from 土石方计算.io.centerline_profile_exporter import load_centerline_profile, save_centerline_profile_bundle
+
+    app, _, dialog, _ = _dialog(ui, terrain_file, station_prefix="支1K")
+    try:
+        wait_for(app, lambda: dialog.result is not None and not dialog.runner.isRunning())
+        assert dialog.start.text() == "支1K0+100.000" and dialog.end.text() == "支1K0+110.000"
+        chooser_calls = []
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: chooser_calls.append(1) or ("", ""))
+        edit = dialog.start.lineEdit()
+        edit.setFocus()
+        edit.selectAll()
+        QTest.keyClicks(edit, "105.0004")
+        QTest.keyClick(edit, Qt.Key_Return)
+        assert not chooser_calls
+        assert dialog.start.value() == pytest.approx(105.0004, abs=1e-10)
+        dialog.generate_button.click()
+        wait_for(app, lambda: not dialog.runner.isRunning())
+        result = dialog.result
+        assert result["station_prefix"] == "支1K"
+        first = result["points"][0]
+        assert first["station"] == pytest.approx(105.0004, abs=1e-10)
+        model = dialog.table.model()
+        assert model.data(model.index(0, 0)) == "支1K0+105.000"
+        assert float(model.data(model.index(0, 0), Qt.ToolTipRole)) == first["station"]
+        assert model.headerData(1, Qt.Horizontal) == "X（m）"
+        assert model.data(model.index(0, 1)) == f"{first['x']:.6f}"
+        assert model.data(model.index(0, 3)) == f"{first['ground_elevation']:.6f}"
+        assert "支1K0+105.000 ～ 支1K0+110.000" in dialog.status.text()
+        axes, = dialog.figure.axes
+        assert axes.xaxis.get_major_formatter()(105.) == "支1K0+105.000"
+        assert axes.get_ylabel() == "高程（m）"
+        saved = save_centerline_profile_bundle(result, tmp_path / "纵断面")
+        assert load_centerline_profile(saved["json_path"]) == result
+        drawing = ezdxf.readfile(saved["dxf_path"])
+        assert any("起止桩号 支1K0+105.000 ～ 支1K0+110.000" in entity.dxf.text
+                   for entity in drawing.modelspace().query("TEXT"))
+        legacy = deepcopy(result)
+        legacy.pop("station_prefix")
+        dialog._show_profile(legacy)
+        assert "支1K0+105.000" in dialog.status.text()
+        legacy.pop("source_identity")
+        dialog._show_profile(legacy)
+        assert dialog.table.model().data(dialog.table.model().index(0, 0)) == "K0+105.000"
+        assert "station_prefix" not in legacy
+    finally:
+        dialog.close()
 
 
 @pytest.mark.parametrize("folder_choice", ["open", "close"])
@@ -51,9 +103,7 @@ def test_profile_cut_save_and_open_without_quantity_calculation(ui, terrain_file
     monkeypatch.setattr(QDesktopServices, "openUrl", open_url)
     try:
         assert panel._result is None and not panel._valid
-        assert dialog.generate_button.isEnabled()
-        QTest.mouseClick(dialog.generate_button, Qt.LeftButton)
-        wait_for(app, lambda: not dialog.runner.isRunning())
+        wait_for(app, lambda: dialog.result is not None and not dialog.runner.isRunning())
         assert dialog.result is not None, dialog.status.text()
         assert dialog.table.model().rowCount() >= 11
         assert all(point["ground_elevation"] == 10. for point in dialog.result["points"])
@@ -61,7 +111,7 @@ def test_profile_cut_save_and_open_without_quantity_calculation(ui, terrain_file
         assert dialog.result["source_identity"]["project_id"] == panel.project_id
         assert dialog.save_button.isEnabled()
         summary = dialog.status.text()
-        assert "100.000～110.000" in summary and "地形缺测 0 处" in summary
+        assert "K0+100.000 ～ K0+110.000" in summary and "地形缺测 0 处" in summary
         assert "设计来源" not in summary
         original = deepcopy(dialog.result)
         monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a, **_k: str(tmp_path))
@@ -73,20 +123,17 @@ def test_profile_cut_save_and_open_without_quantity_calculation(ui, terrain_file
         assert {path.name for path in directory.iterdir()} == {
             "中心轴线纵断面.dxf", "高程表.xlsx", "纵断面成果.json",
         }
-        prompt = dialog.findChild(MessageBox)
-        assert prompt is not None and prompt.isVisible()
-        assert str(directory) in prompt.content
-        assert prompt.cancelButton.isDefault() and prompt.cancelButton.text() == "关闭"
-        assert prompt.yesButton.text() == "打开文件夹"
+        receipt, = [bar for bar in dialog.findChildren(InfoBar) if bar.title == "纵断面成果已保存"]
+        assert receipt.isVisible() and app.activeModalWidget() is None
+        assert str(directory) in receipt.content
         assert not opened_folders
-        finished = []
-        prompt.finished.connect(finished.append)
         if folder_choice == "open":
-            QTest.mouseClick(prompt.yesButton, Qt.LeftButton)
+            open_folder, = [b for b in receipt.findChildren(PushButton) if b.text() == "打开所在文件夹"]
+            QTest.mouseClick(open_folder, Qt.LeftButton)
         else:
-            QTest.keyClick(prompt.cancelButton, Qt.Key_Return)
-        wait_for(app, lambda: bool(finished))
-        assert finished == [QDialog.Accepted if folder_choice == "open" else QDialog.Rejected]
+            QTest.mouseClick(receipt.closeButton, Qt.LeftButton)
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert receipt not in dialog.findChildren(InfoBar)
         assert opened_folders == ([directory] if folder_choice == "open" else [])
         assert dialog.status.text() == summary
         monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (dialog.last_save_audit["json_path"], ""))
@@ -210,7 +257,7 @@ def test_cancel_and_close_preserve_parent_and_old_result(ui, terrain_file, monke
         dialog.close()
 
 
-def test_source_entry_waits_for_user_to_configure_cut(ui, terrain_file, monkeypatch):
+def test_source_entry_cuts_single_route_and_supports_custom_range(ui, terrain_file, monkeypatch):
     app, create, _, warnings = ui
     panel = create()
     panel._inputs = inputs()
@@ -218,35 +265,19 @@ def test_source_entry_waits_for_user_to_configure_cut(ui, terrain_file, monkeypa
     panel.load_terrain_path(terrain_file)
     wait_for(app, lambda: not panel.runner.isRunning())
     panel._navigate_workflow(0, prepare=False)
-    opened = []
-
-    def inspect_profile(dialog):
-        opened.append(dialog.windowTitle())
-        dialog.show()
-        try:
-            app.processEvents()
-            assert dialog.runner.generation == 0 and dialog.result is None
-            assert all(field.isVisible() and field.isEnabled() for field in (dialog.start, dialog.end, dialog.step))
-            assert dialog.start.value() == 100. and dialog.end.value() == 110.
-            dialog.start.setValue(102.)
-            dialog.end.setValue(109.)
-            dialog.step.setValue(2.5)
-            app.processEvents()
-            assert dialog.runner.generation == 0 and dialog.result is None
-            assert "开始剖切" in dialog.generate_button.text()
-            QTest.mouseClick(dialog.generate_button, Qt.LeftButton)
-            wait_for(app, lambda: not dialog.runner.isRunning())
-            assert dialog.result is not None, dialog.status.text()
-            assert dialog.result["sample_step"] == 2.5
-            assert [point["station"] for point in dialog.result["points"]] == [102., 104.5, 107., 109.]
-        finally:
-            dialog.runner.cancel()
-            assert dialog.runner.wait(5000)
-            dialog.close()
-
-    monkeypatch.setattr(CenterlineProfileDialog, "exec", inspect_profile)
     QTest.mouseClick(panel.centerline_source_button, Qt.LeftButton)
-    assert len(opened) == 1 and "平面中心轴线" in opened[0]
+    dialog = panel.findChild(CenterlineProfileDialog)
+    assert dialog.isVisible() and not dialog.isModal()
+    wait_for(app, lambda: dialog.result is not None)
+    assert dialog.start.value() == 100. and dialog.end.value() == 110.
+    dialog.start.setValue(102.)
+    dialog.end.setValue(109.)
+    dialog.step.setValue(2.5)
+    dialog.generate_button.click()
+    wait_for(app, lambda: not dialog.runner.isRunning())
+    assert dialog.result["sample_step"] == 2.5
+    assert [point["station"] for point in dialog.result["points"]] == [102., 104.5, 107., 109.]
+    dialog.close()
     assert panel._result is None and not warnings
 
 
@@ -299,12 +330,12 @@ def test_fresh_profile_imports_terrain_and_batch_workbook_in_the_same_window(
         buttons[first_source].click()
         assert dialog.isVisible() and all(button.isVisible() for button in buttons.values())
         buttons[first_source].click()
-        wait_for(app, lambda: buttons[first_source].isHidden())
+        wait_for(app, lambda: buttons[first_source].text().startswith("更换"))
         assert dialog.isVisible() and buttons[second_source].isVisible()
         assert not dialog.generate_button.isEnabled()
         buttons[second_source].click()
         wait_for(app, dialog.generate_button.isEnabled)
-        assert all(button.isHidden() for button in buttons.values())
+        assert all(button.isVisible() and button.text().startswith("更换") for button in buttons.values())
         assert dialog.route.currentText() == "默认管线"
         dialog.generate_button.click()
         wait_for(app, lambda: not dialog.runner.isRunning())
@@ -386,40 +417,30 @@ def test_profile_can_cut_after_reading_current_project_without_importing_again(
     assert bool(panel._pending_terrain_note) == terrain_failed
     assert terrain_file.name in panel.terrain_source_label.text()
     if terrain_failed:
-        assert "首次地形处理失败" in panel.terrain_display_status.text()
+        assert "首次地形处理失败" in panel.terrain_import_hint.text()
     panel._navigate_workflow(0)
     QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
     assert any(asset["kind"] == "pipe" for _, asset in panel._all_assets())
     if pending_draft:
         monkeypatch.setattr(panel, "_workspace_has_draft", lambda: True)
 
-    opened = []
-
-    def inspect_profile(dialog):
-        opened.append(dialog)
-        dialog.show()
-        try:
-            assert dialog.import_axis_button.isHidden() and dialog.import_terrain_button.isHidden()
-            app.processEvents()
-            assert dialog.runner.generation == 0 and dialog.result is None
-            dialog.generate_button.click()
-            wait_for(app, lambda: dialog.result is not None)
-            assert dialog.result["station_start"] == 100.
-            assert dialog.result["station_end"] == 110.
-            assert all(point["ground_elevation"] == 10. for point in dialog.result["points"])
-            assert dialog.result["source_identity"]["terrain"]["path"] == str(terrain_file)
-            issues = dialog.result["metadata"]["design_issues"]
-            assert issues
-            assert all(issue["asset_id"] not in dialog.status.text() for issue in issues)
-            assert "缺少真实设计纵断面" not in dialog.status.text()
-        finally:
-            dialog.runner.cancel()
-            assert dialog.runner.wait(5000)
-            dialog.close()
-
-    monkeypatch.setattr(CenterlineProfileDialog, "exec", inspect_profile)
     panel.open_centerline_profile()
-    assert len(opened) == 1
+    dialog = panel.findChild(CenterlineProfileDialog)
+    assert dialog.isVisible() and not dialog.isModal()
+    app.processEvents()
+    if not dialog.runner.isRunning() and dialog.result is None:
+        dialog.generate_button.click()
+    wait_for(app, lambda: dialog.result is not None)
+    assert dialog.result["station_start"] == 100.
+    assert dialog.result["station_end"] == 110.
+    assert all(point["ground_elevation"] == 10. for point in dialog.result["points"])
+    assert dialog.result["source_identity"]["terrain"]["path"] == str(terrain_file)
+    issues = dialog.result["metadata"]["design_issues"]
+    assert issues
+    assert all(issue["asset_id"] not in dialog.status.text() for issue in issues)
+    assert "缺少真实设计纵断面" not in dialog.status.text()
+    dialog.close()
     assert len(source_reads) == (2 if terrain_failed else 1)
     assert panel._tin is not None and not panel._terrain_import_failed and panel._result is None
     assert not warnings
@@ -460,7 +481,7 @@ def test_profile_reopens_saved_raw_dxf_without_exporting_clean_terrain(
     stages = []
     dialog.task_progress.connect(lambda _generation, stage, *_details: stages.append(stage))
     try:
-        assert dialog.generate_button.isEnabled() and dialog.import_terrain_button.isHidden()
+        assert dialog.generate_button.isEnabled() and dialog.import_terrain_button.text() == "更换地形图"
         dialog.generate_button.click()
         wait_for(app, lambda: not dialog.runner.isRunning())
         assert dialog.result is not None, dialog.status.text()
@@ -493,8 +514,9 @@ def test_profile_guides_only_missing_sources_and_cuts_from_batch_axis(ui, terrai
         wait_for(app, lambda: not panel.runner.isRunning())
     dialog = CenterlineProfileDialog(panel)
     try:
-        assert dialog.import_axis_button.isHidden() == has_axis
-        assert dialog.import_terrain_button.isHidden() == has_terrain
+        assert not dialog.import_axis_button.isHidden() and not dialog.import_terrain_button.isHidden()
+        assert dialog.import_axis_button.text() == ("更换轴线表" if has_axis else "导入轴线表")
+        assert dialog.import_terrain_button.text() == ("更换地形图" if has_terrain else "导入地形图")
         assert ("导入批量计算表格" in dialog.source_hint.text()) == (not has_axis)
         assert ("导入原地形图" in dialog.source_hint.text()) == (not has_terrain)
         assert dialog.generate_button.isEnabled() == (has_axis and has_terrain)

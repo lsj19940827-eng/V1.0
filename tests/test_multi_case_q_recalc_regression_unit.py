@@ -239,7 +239,6 @@ def test_main_window_multi_case_recalc_regression_uses_latest_q_values(monkeypat
 
     app_module = importlib.import_module(BASE_PACKAGE + ".app")
     startup_context_module = importlib.import_module(BASE_PACKAGE + ".startup_context")
-    monkeypatch.setattr(app_module.MainWindow, "_notify_optional_runtime_degradations", lambda self: None)
     monkeypatch.setattr(
         app_module.MainWindow,
         "_init_runtime_services",
@@ -263,8 +262,6 @@ def test_main_window_multi_case_recalc_regression_uses_latest_q_values(monkeypat
     monkeypatch.setattr(app_module, "_create_water_profile_panel", lambda **kwargs: DummyPanel())
 
     startup_context = startup_context_module.StartupContext(
-        webengine_mode="standard",
-        webengine_probe_result=None,
         update_checks_enabled=False,
         is_frozen_runtime=False,
     )

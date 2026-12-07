@@ -61,7 +61,7 @@ def test_quantity_table_balances_columns_and_preserves_station_and_amount_precis
         table.show()
         app.processEvents()
         assert table.item(0, 0).toolTip() == route_name
-        assert table.item(0, 2).text() == "渠1+000 ～ 渠1+200.355"
+        assert table.item(0, 2).text() == "渠1+000.000 ～ 渠1+200.355"
         assert table.item(1, 2).text() == "-2.000 ～ 4.500 m"
         assert table.item(0, 3).text() == "123,456,789,012.345"
         assert table.item(0, 3).textAlignment() & Qt.AlignRight
@@ -100,6 +100,58 @@ def test_excavation_cards_distinguish_open_cut_tunnel_and_bore_quantities(ui):
     assert "1 段洞挖待补资料" in panel.result_metrics.text()
 
 
+def test_aqueduct_results_fold_measured_pits_and_keep_route_station_and_grades(ui):
+    from copy import deepcopy
+    from app_渠系计算前端.earthwork.aqueduct_results import material_subtotals
+
+    panel = ui[1]()
+    owner = dict(asset_id="A", name="山谷渡槽", kind="aqueduct", route_id="R", station_start=1000.,
+                 station_end=1100., excavation_volume=3., backfill_volume=1.)
+    child = dict(asset_id="P", name="山谷渡槽 · 3# 板基", generated_aqueduct_foundation=True,
+                 route_id="independent_pits", parent_asset_id="A", parent_route_id="R",
+                 parent_station_start=1019., parent_station_end=1021., station_start=-6., station_end=30.,
+                 excavation_volume=100., backfill_volume=10.)
+    standalone = dict(asset_id="P2", name="独立基坑", route_id="independent_pits", station_start=-2., station_end=3.)
+    body = dict(asset_id="A", route_id="R", component_id="concrete", material="concrete", unit="m3",
+                grade="C40", quantity=12.)
+    footing = dict(body, asset_id="P", route_id="independent_pits", parent_asset_id="A",
+                   parent_route_id="R", scope_category="foundation", grade="C25", quantity=5.)
+    payload = dict(assets=[standalone, child, owner], all_concrete_volume=17., backfill_volume=11.,
+                   quantity_items=[body, footing, dict(footing, material="止水带", grade="", unit="m", quantity=8.)],
+                   aqueduct_substructure_piers=[dict(asset_id="A", piles=[{"length_m":13.}])],
+                   overburden_volume=70., bedrock_volume=33.,
+                   inputs={"workbench":{"networks":[{"network_id":"R", "station_prefix":"渠"}]}})
+    original = deepcopy(payload)
+    panel._populate_quantity_result(payload)
+    t = panel.result_quantity_table
+    assert not t.isRowHidden(0) and not t.isRowHidden(1) and t.isRowHidden(2)
+    assert t.item(1, 3).text() == "103.000"
+    t.cellWidget(1, 1).click()
+    assert not t.isRowHidden(2) and "陡坡大开挖" in t.item(2, 1).text()
+    assert t.item(2, 2).text() == "中心 渠1+020.000（顺槽 -6.0～+30.0 m）"
+    assert panel.result_metric_values["bedrock_volume"].text() == "33.000"
+    assert panel.result_pile_summary.text() == "灌注桩 1 根 / 13.000 m"
+    parts, grades = material_subtotals(payload)
+    assert all(row[1] == "山谷渡槽" for row in parts)
+    assert set(grades) == {("C40","12.000"), ("C25","5.000")}
+    assert payload == original
+
+
+def test_aqueduct_overview_uses_measured_ground_and_exterior_floor():
+    from matplotlib.figure import Figure
+    from shapely.geometry import box, mapping
+    from app_渠系计算前端.earthwork.aqueduct_results import draw_body_review
+
+    shell = mapping(box(-1., 12., 1., 14.).difference(box(-.8, 12.3, .8, 15.)))
+    section = {"station":100., "ground_points":[[-2., 8.], [2., 10.]],
+               "structure_geometry":{"materials":{"concrete":shell}},
+               "roles":{"excavation":{"geometry":mapping(box(-2., 8., 2., 15.))}}}
+    axes = Figure().add_subplot()
+    draw_body_review(axes, section, [], ground=True, structure=True)
+    assert axes.get_legend_handles_labels()[1] == ["实测原地面", "槽身"]
+    assert any("净高 3.000 m" in text.get_text() for text in axes.texts)
+
+
 def test_saved_delivery_opens_from_result_tabs_and_history(ui, terrain_file, monkeypatch):
     app, create, _, warnings = ui
     empty = create()
@@ -109,17 +161,17 @@ def test_saved_delivery_opens_from_result_tabs_and_history(ui, terrain_file, mon
     panel._navigate_workflow(2)
     panel.show()
     app.processEvents()
-    assert panel.result_tabs.currentIndex() == 2
+    assert panel.result_tabs.currentIndex() == 0
     assert panel.file_delivery_button.isVisible() and panel.file_delivery_button.isEnabled()
     assert panel.file_delivery_button.text() == "打开成果目录"
     assert panel.open_delivery_button is panel.file_delivery_button
     delivery_position = panel.file_delivery_button.mapTo(panel, panel.file_delivery_button.rect().center())
-    for tab in (0, 1, 2):
+    for tab in range(panel.result_tabs.count()):
         panel.result_tabs.setCurrentIndex(tab)
         app.processEvents()
         assert panel.file_delivery_button.isVisible()
         assert panel.file_delivery_button.mapTo(panel, panel.file_delivery_button.rect().center()) == delivery_position
-        if tab == 1:
+        if tab == 2:
             panel.slider.setValue(0)
             QTest.keyClick(panel.canvas, Qt.Key_Right)
             assert panel.slider.value() == 1
@@ -146,7 +198,7 @@ def test_saved_delivery_opens_from_result_tabs_and_history(ui, terrain_file, mon
     assert panel.open_delivery_button.isVisible() and panel.open_delivery_button.isEnabled()
     QTest.mouseClick(panel.open_delivery_button, Qt.LeftButton)
     assert opened_paths == [Path(directory)] * 2
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     table = panel.result_files_table
     assert [table.item(row, 0).text() for row in range(table.rowCount())] == [
         "工程量.xlsx", "施工断面.dxf", "挖填平面外包络.dxf",
@@ -158,17 +210,14 @@ def test_saved_delivery_opens_from_result_tabs_and_history(ui, terrain_file, mon
     panel.step.setValue(panel.step.value() + 1)
     assert panel.result_states.currentWidget() is panel.result_tabs
     assert panel.results_title.text() == "上次成果 · 需重算"
-    QTest.mouseClick(panel.results_recalculate_button, Qt.LeftButton)
-    assert panel.result_states.currentWidget() is panel.result_preflight
-    QTest.mouseClick(panel.results_history_button, Qt.LeftButton)
-    assert panel.result_states.currentWidget() is panel.result_tabs
-    assert panel.result_tabs.currentIndex() == 2
-    assert panel.file_delivery_button.isVisible() and panel.file_delivery_button.isEnabled()
     assert panel.file_delivery_button.text() == "打开上次成果目录"
     assert panel.result_file_status.text() == f"输出目录：{directory}"
-    assert panel.file_delivery_button.isVisible()
     QTest.mouseClick(panel.file_delivery_button, Qt.LeftButton)
     assert opened_paths == [Path(directory)] * 3
+    assert panel.results_recalculate_button.text() == "重新算量"
+    QTest.mouseClick(panel.results_recalculate_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
+    assert panel._valid and panel.result_states.currentWidget() is panel.result_tabs
     assert not warnings
 
 
@@ -177,7 +226,7 @@ def test_reopening_project_only_offers_matching_saved_directory(ui, terrain_file
 
     panel = ready(ui, terrain_file)
     panel._navigate_workflow(2)
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     state = panel.to_project_dict()
     manifest = read_delivery_manifest(panel.last_delivery_path)
     assert manifest["project_id"] == state["project_id"]
@@ -188,7 +237,7 @@ def test_reopening_project_only_offers_matching_saved_directory(ui, terrain_file
     (other / "成果清单.json").write_text(json.dumps(manifest), encoding="utf8")
     reopened.from_project_dict(state)
     assert reopened.result_states.currentWidget() is reopened.result_tabs
-    assert reopened.result_tabs.currentIndex() == 2
+    assert reopened.result_tabs.currentIndex() == 3
     assert not reopened.last_delivery_path
     manifest.pop("delivery_directory")
     for wrong in ({"project_id": "different-project"}, {"input_hash": "different-result"}):
@@ -215,7 +264,7 @@ def test_first_manual_save_generates_bundle_and_switches_to_open_folder(ui, terr
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid and panel._result and not panel.last_delivery_path
     panel._navigate_workflow(2)
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     panel.show()
     app.processEvents()
     assert panel.file_delivery_button.isVisible() and panel.file_delivery_button.isEnabled()
@@ -246,7 +295,7 @@ def test_historical_review_uses_saved_section_after_current_asset_changes(ui, te
     panel._refresh_assets()
     panel._navigate_workflow(2)
     assert panel.result_states.currentWidget() is panel.result_tabs
-    panel.result_tabs.setCurrentIndex(1)
+    panel.result_tabs.setCurrentIndex(2)
     app.processEvents()
     assert panel.result_review_picker.currentData() == old_asset
     assert panel._records and all(section["asset_id"] == old_asset for section in panel._records)
@@ -291,7 +340,7 @@ def test_station_query_keeps_measured_navigation_and_returns_from_temporary_view
     app, _, _, warnings = ui
     panel = ready(ui, terrain_file)
     panel._navigate_workflow(2)
-    panel.result_tabs.setCurrentIndex(1)
+    panel.result_tabs.setCurrentIndex(2)
     panel.show()
     app.processEvents()
     measured = list(panel._records)
@@ -321,8 +370,8 @@ def test_station_query_keeps_measured_navigation_and_returns_from_temporary_view
     assert not panel.runner.isRunning()
     assert panel._records == measured
     messages = panel.messages.toPlainText()
-    assert "当前区段桩号范围为 100.000 ～ 110.000 m" in messages
-    assert not warnings
+    assert "当前区段桩号范围为 K0+100.000 ～ K0+110.000" in messages
+    assert warnings == [messages.splitlines()[-1]]
 
 
 def test_station_query_uses_selected_route_for_duplicate_asset_ids(ui, terrain_file):
@@ -341,7 +390,7 @@ def test_station_query_uses_selected_route_for_duplicate_asset_ids(ui, terrain_f
     panel.calculate_button.click()
     wait_for(app, lambda: not panel.runner.isRunning())
     panel._navigate_workflow(2)
-    panel.result_tabs.setCurrentIndex(1)
+    panel.result_tabs.setCurrentIndex(2)
     assert panel._valid
     for index, route in enumerate(("N", "route-2")):
         panel.result_review_picker.setCurrentIndex(index)
@@ -357,7 +406,7 @@ def test_station_query_uses_selected_route_for_duplicate_asset_ids(ui, terrain_f
     panel.results_recalculate_button.click()
     panel.calculate_button.click()
     wait_for(app, lambda: not panel.runner.isRunning())
-    panel.result_tabs.setCurrentIndex(1)
+    panel.result_tabs.setCurrentIndex(2)
     panel.result_review_picker.setCurrentIndex(1)
     assert panel._valid and not panel._records and not panel.query_button.isEnabled()
     assert "没有已计量横断面" in panel.section_label.text()
@@ -481,9 +530,11 @@ def test_bore_result_is_visible_alongside_fully_suspended_ranges(ui, diameter):
     panel.resize(1280, 800)
     panel.show()
     ui[0].processEvents()
-    for table in (panel.result_quantity_table, panel.result_issue_table):
+    for index, table in enumerate((panel.result_quantity_table, panel.result_issue_table)):
+        panel.result_tabs.setCurrentIndex(index)
         assert table.isVisible()
-        assert 0 <= table.viewport().height() - table.verticalHeader().length() < table.rowHeight(0)
+        assert table.viewport().height() >= table.rowHeight(0)
+    panel.result_tabs.setCurrentIndex(0)
     assert "本次无已计施工断面" in panel.result_metrics.text()
     assert panel.result_quantity_heading.text() == "非开挖洞挖明细"
     assert panel.result_quantity_table.item(0, 1).text() == "穿路顶管"

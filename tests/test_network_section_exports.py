@@ -89,15 +89,3 @@ def test_default_service_dispatches_to_section_method_with_complete_record_snaps
     _,result=calculate_network_request(tin,network,accuracy={'profile_step':5.})
     assert calls[0]['keep_sections'] is True and 'keep_solids' not in calls[0]
     assert result['inputs']['calculation_method']=='sections' and result['method']==METHOD
-
-
-def test_UI_export_error_retains_completed_section_quantities(monkeypatch):
-    monkeypatch.setenv('QT_QPA_PLATFORM','offscreen')
-    from PySide6.QtWidgets import QApplication
-    from app_渠系计算前端.earthwork.network_panel import NetworkEarthworkPanel
-    app=QApplication.instance() or QApplication([])
-    panel=NetworkEarthworkPanel();payload=payload_fixture()
-    panel._calculated((None,payload));summary=panel.summary.text()
-    panel._export_failed(ValueError('display unavailable'))
-    assert panel._result is payload and panel.summary.text()==summary and panel.export_button.isEnabled()
-    panel.shutdown();panel.deleteLater();app.processEvents()

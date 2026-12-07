@@ -3,13 +3,14 @@ import threading
 
 import numpy as np
 import pytest
+from test_support.pipe_profile_form import PipeProfileSourcesDialog
 from PySide6.QtCore import QPoint, QPointF, QTimer, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from app_渠系计算前端.earthwork.pipe_preview_chart import PipePreviewChart
-from app_渠系计算前端.earthwork.pipe_profile_sources import PipeProfileSourcesDialog, PipeProfileSourcesWidget
+from app_渠系计算前端.earthwork.pipe_profile_sources import PipeProfileSourcesWidget
 from test_section_workbench_ui import inputs, ui, wait_for
 from 土石方计算.models.terrain import TINModel
 from 土石方计算.services.design_profiles import normalize_design_profile
@@ -25,7 +26,8 @@ def test_selected_dxf_curve_preview_uses_the_reviewed_station_and_pipe_centerlin
     dialog.show()
     try:
         _, start = dialog.controls[0]
-        assert dialog.table.cellWidget(0, 5) is None and dialog.table.item(0, 5).text() == "管道中心线"
+        assert [dialog.table.horizontalHeaderItem(i).text() for i in range(dialog.table.columnCount())] == [
+            "文件 / 图层", "图面 X 范围（m）", "采用对象", "对应起桩（m）"]
         start.setValue(100.)
         button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "查看选中多段线")
         QTest.mouseClick(button, Qt.LeftButton)
@@ -35,6 +37,7 @@ def test_selected_dxf_curve_preview_uses_the_reviewed_station_and_pipe_centerlin
         assert (stations[0], stations[-1], heights[0], heights[-1]) == pytest.approx((100., 110., 8., 9.))
         assert ground is None and label == "设计管轴"
         preview = dialog.findChild(QDialog, "pipeDesignPreview")
+        assert preview.isVisible() and not preview.isModal()
         return_to_sources(preview)
     finally:
         dialog.close()
@@ -157,7 +160,7 @@ def test_whole_pipeline_preview_reads_ground_and_design_across_bores(ui, monkeyp
         np.testing.assert_allclose(ground[1], 10.)
         assert (ground[0][0], ground[0][-1]) == (0., 50.) and len(chart._ground) == 1
         if embedded:
-            assert chart._design_styles == [("cover", "覆土管轴"), ("", "设计管轴"), ("", "设计管轴"),
+            assert chart._design_styles == [("cover", "覆土管轴"), ("pipe", "管轴"), ("pipe", "管轴"),
                                              ("trenchless", "非开挖管轴"), ("trenchless", "非开挖管轴")]
             source.set_context(data, selected=profile_key(first_owner, first_pipe), terrain=terrain, exact=True)
             assert source.axis_length.text() == "管轴全长 50.000 m"
@@ -181,7 +184,7 @@ def test_inline_profile_frames_the_entire_pipeline_when_the_design_misses_its_en
         assert preview.chart._bounds[:2] == (100., 110.)
         line, = preview.chart._design
         assert (line[0].x(), line[-1].x()) == (102., 108.)
-        assert "K0+100 ～ K0+110" in preview.status.text()
+        assert "K0+100.000 ～ K0+110.000" in preview.status.text()
     finally:
         source.close()
 
@@ -464,3 +467,70 @@ def test_preview_samples_match_complete_original_tin_at_edges_and_holes():
     token.cancel()
     with pytest.raises(TaskCancelled):
         sample_ground_points(tin, points, token)
+
+
+@pytest.mark.parametrize(("datum", "offset"), [("pipe_axis", -.6), ("inner_invert", -.1),
+                                              ("common_outer_bottom", 0.)])
+def test_screening_uses_absolute_pipe_bottom_once(datum, offset):
+    from app_渠系计算前端.task_runner import CancellationToken
+    from app_渠系计算前端.earthwork.pipe_design_preview import ProfilePreviewSeries, _sample_design, _screen_ranges
+
+    asset = inputs(pipe=True)["networks"][0]["assets"][0]
+    profile = normalize_design_profile([(100., 500.), (110., 501.)], reference=datum)
+    series = ProfilePreviewSeries(profile, "pipe", asset)
+    _, _, _, screening = _sample_design(lambda: [series], CancellationToken(1))
+    (kind, xs, zs), = screening
+    expected = 500. + .1 * (xs - 100.) + offset * np.hypot(1., .1)
+    np.testing.assert_allclose(zs, expected)
+    assert _screen_ranges((xs, expected + 1.), (100., 110.), screening) == []
+    spans = _screen_ranges((xs, expected + (105. - xs)), (100., 110.), screening)
+    assert len(spans) == 1 and spans[0][0] == kind
+    assert spans[0][1:] == pytest.approx((105., 110.))
+
+
+def test_screening_follows_the_concentric_outer_bottom_on_a_vertical_curve():
+    from app_渠系计算前端.task_runner import CancellationToken
+    from app_渠系计算前端.earthwork.pipe_design_preview import ProfilePreviewSeries, _sample_design
+
+    asset = inputs(pipe=True)["networks"][0]["assets"][0]
+    profile = {"reference": "pipe_axis", "elements": [
+        dict(kind="arc", station_start=100., station_end=110., center_station=105.,
+             center_elevation=500., radius=20., branch=1)]}
+    series = ProfilePreviewSeries(profile, "cover", asset)
+    _, _, _, screening = _sample_design(lambda: [series], CancellationToken(1))
+    (_, xs, zs), = screening
+    np.testing.assert_allclose(zs, 500. + np.sqrt((20. - .6)**2 - (xs - 105.)**2))
+
+
+def test_double_click_cancels_first_release_navigation(ui):
+    chart = PipePreviewChart()
+    chart.resize(800, 350)
+    chart.set_data([(np.array([0., 100.]), np.array([500., 505.]))])
+    chart.show()
+    ui[0].processEvents()
+    selected = []
+    chart.station_clicked.connect(selected.append)
+    point = chart._layout()[0].center().toPoint()
+    try:
+        QTest.mouseClick(chart, Qt.LeftButton, pos=point)
+        QTest.mouseDClick(chart, Qt.LeftButton, pos=point)
+        QTest.mouseRelease(chart, Qt.LeftButton, pos=point)
+        QTest.qWait(QApplication.doubleClickInterval() + 50)
+        assert selected == []
+        QTest.mouseClick(chart, Qt.LeftButton, pos=point)
+        wait_for(ui[0], lambda: len(selected) == 1)
+    finally:
+        chart.close()
+
+
+def test_preview_anomaly_bands_interpolate_crossings_and_keep_terrain_gaps():
+    import numpy as np
+    from app_渠系计算前端.earthwork.pipe_design_preview import _screen_ranges
+    x = np.array([0., 5., np.nan, 7., 10.])
+    z = np.array([2., 0., np.nan, 0., 3.])
+    axis = np.array([0., 10.])
+    records = _screen_ranges((x, z), (0., 10.), [
+        ("疑似悬空", axis, np.array([1., 1.])), ("疑似露顶", axis, np.array([2., 2.]))])
+    assert sorted((start, end) for label, start, end in records if label == "地形缺测") == [(5., 7.)]
+    assert sorted((start, end) for label, start, end in records if label == "疑似悬空") == [(2.5, 5.), (7., 8.)]
+    assert sorted((start, end) for label, start, end in records if label == "疑似露顶") == [(0., 5.), (7., 9.)]

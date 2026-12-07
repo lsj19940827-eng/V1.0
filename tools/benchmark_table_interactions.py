@@ -77,7 +77,6 @@ def child(args):
         from app_渠系计算前端.app import MainWindow
         from app_渠系计算前端.startup_context import StartupContext
         window = MainWindow(StartupContext(
-            webengine_mode='standard', webengine_probe_result=None,
             update_checks_enabled=False, is_frozen_runtime=False,
         ))
         window.project_manager.stop_auto_save()

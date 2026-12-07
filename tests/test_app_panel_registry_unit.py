@@ -99,14 +99,12 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch, tmp_path):
         earthwork_factory_calls.append((project_provider, session_provider, project_file_opener))
         panel = _DummyPanel("earthwork")
         panel._all_assets = lambda: []
-        panel.show_project_and_terrain = lambda: earthwork_source_visits.append(True)
+        panel.check_upstream_design = lambda water, return_to_water: earthwork_source_visits.append(water)
         return panel
 
     monkeypatch.setattr(app_module, "_create_earthwork_panel", _create_dummy_earthwork_panel)
 
     startup_context = startup_context_module.StartupContext(
-        webengine_mode="standard",
-        webengine_probe_result=None,
         update_checks_enabled=False,
         is_frozen_runtime=False,
     )
@@ -124,7 +122,7 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch, tmp_path):
         "有压管道设计",
         "推求水面线",
         "泄水渠与陡坡",
-        "挖填工程量",
+        "工程量计算",
     ]
     expected_keys = [
         "open_channel", "aqueduct", "tunnel", "culvert", "siphon",
@@ -173,7 +171,7 @@ def test_main_window_builds_stack_from_panel_registry(monkeypatch, tmp_path):
     window._switch_to(8)
     assert window.stack.currentWidget() is window.earthwork_panel
     assert len(earthwork_factory_calls) == 1
-    assert earthwork_source_visits == [True]
+    assert earthwork_source_visits == [window.water_profile_panel]
     assert window.btn_project.toolTip() == "项目文件：新建/打开/保存整个工程"
 
     opened = []

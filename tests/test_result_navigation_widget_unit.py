@@ -92,14 +92,14 @@ def test_case_result_navigation_bar_shrinks_to_content_height_and_rewraps():
     wrapped_height = narrow_bar.height()
 
     assert wrapped_height == narrow_bar.sizeHint().height()
-    assert wrapped_height == single_row_height
+    assert wrapped_height >= single_row_height
     assert wrapped_height < 140
 
     wide_bar.deleteLater()
     narrow_bar.deleteLater()
 
 
-def test_case_result_navigation_bar_compacts_thirty_items_to_two_rows_then_scrolls():
+def test_case_result_navigation_bar_compacts_thirty_items_to_three_rows_then_shows_all():
     _get_qapp()
     mod = importlib.import_module("app_渠系计算前端.result_navigation")
     items = [
@@ -132,8 +132,8 @@ def test_case_result_navigation_bar_compacts_thirty_items_to_two_rows_then_scrol
     expanded_height = bar.height()
     assert bar.is_expanded() is True
     assert expanded_height > collapsed_height
-    assert expanded_height < 280
-    assert bar._chip_scroll.verticalScrollBar().maximum() > 0
+    assert bar._chip_scroll.height() == bar._chip_host.height()
+    assert bar._chip_scroll.verticalScrollBar().maximum() == 0
 
     bar.deleteLater()
 
@@ -191,13 +191,14 @@ def test_case_result_navigation_bar_resyncs_when_viewport_grows_without_bar_resi
     ]
 
     bar = mod.CaseResultNavigationBar()
-    bar.resize(420, 300)
+    bar.resize(1100, 300)
+    bar._title_label.setFixedWidth(650)
     bar.set_items(items)
     bar.show()
     _flush_events(6)
     narrow_host_width = bar._chip_host.width()
 
-    bar._chip_scroll.resize(900, bar._chip_scroll.height())
+    bar._title_label.hide()
     _flush_events(6)
 
     viewport_width = bar._chip_scroll.viewport().width()

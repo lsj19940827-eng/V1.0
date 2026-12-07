@@ -64,7 +64,7 @@ def test_retired_siphon_snapshot_can_replay_only_its_existing_binding(monkeypatc
     for unavailable in (past, bridge):
         options = dict(route_id="route", asset_id="pipe", station_start=100., station_end=200., scheme=unavailable)
         assert not preview_scheme_application(restored, **options)["valid"]
-        with pytest.raises(ValueError, match="撤下|亭子口"):
+        with pytest.raises(ValueError, match="撤下|A～E 型标准断面"):
             apply_section_scheme(restored, **options)
 
 
@@ -136,6 +136,11 @@ def test_invalid_station_gives_actionable_error(text):
 def test_prefix_and_negative_chainage_and_rounding():
     assert parse_station("左干1+020.125", "左干") == 1020.125
     assert parse_station("K-0+050") == -50.
+    assert parse_station("支1K0+105.125", "支1K") == 105.125
+    assert parse_station("支1K0+105.125") == 105.125
+    assert parse_station("支10-0+005", "支10") == -5.
+    with pytest.raises(ValueError, match="前缀"):
+        parse_station("支2K0+100", "支1K")
     assert format_station(999.9999) == "K1+000"
     assert format_station(-50.25) == "K-0+050.25"
     with pytest.raises(ValueError, match="前缀"):

@@ -14,6 +14,7 @@ import math
 import re
 import copy
 import html as html_mod
+from io import BytesIO
 
 _pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_pkg_root, "calc_渠系计算算法内核"))
@@ -25,6 +26,8 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem,
 )
 from PySide6.QtCore import Qt, Signal, QEvent
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_upper_text, velocity_range_text
+from app_渠系计算前端.hydraulic_panel_actions import HydraulicActionBar, mark_numeric_fields, successful_results
 from app_渠系计算前端.webview_compat import create_web_view, scroll_view_to_anchor
 
 from qfluentwidgets import (
@@ -131,6 +134,7 @@ from app_渠系计算前端.plot_title_utils import (
 from app_渠系计算前端.section_plotting import draw_section
 from app_渠系计算前端.section_plot_layout import (
     TUNNEL_SECTION_GRID_OPTIONS,
+    choose_section_grid_layout,
     clear_section_plot_state,
     configure_section_grid_canvas,
     connect_section_tab_refresh,
@@ -219,7 +223,7 @@ class TunnelPanel(QWidget):
             'custom_label': '',
             'section_type': '圆形',
             'Q': '10.0', 'n': '0.014', 'slope_inv': '2000',
-            'v_min': '0.1', 'v_max': '100.0',
+            'v_min': '0.1', 'v_max': '',
             'inc_checked': True, 'inc_pct': '', 'inc_mode': INCREASE_MODE_PERCENT, 'inc_q_text': '',
             'detail_checked': True,
             # 圆形参数
@@ -249,12 +253,14 @@ class TunnelPanel(QWidget):
         inp_w = QWidget()
         self._build_input(inp_w)
         scroll.setWidget(inp_w)
-        splitter.addWidget(scroll)
+        sidebar = self.action_bar.attach(scroll)
+        splitter.addWidget(sidebar)
 
         out_w = QWidget()
         self._build_output(out_w)
         splitter.addWidget(out_w)
-        apply_design_input_sidebar_policy(scroll, splitter)
+        apply_design_input_sidebar_policy(scroll)
+        apply_design_input_sidebar_policy(sidebar, splitter)
 
     # ----------------------------------------------------------------
     def _build_input(self, parent):
@@ -353,10 +359,10 @@ class TunnelPanel(QWidget):
 
         fl.addWidget(self._slbl("【流速参数】"))
         self.vmin_edit = self._field(fl, "不淤流速 (m/s):", "0.1")
-        self.vmax_edit = self._field(fl, "不冲流速 (m/s):", "100.0")
-        fl.addWidget(self._hint("(一般情况下保持默认数值即可)"))
+        self.vmax_edit = self._field(fl, "不冲流速 (m/s):", "")
+        self.vmax_edit.setPlaceholderText("留空不限，按衬砌材料填写")
 
-        self.inc_cb = CheckBox("考虑加大流量比例系数")
+        self.inc_cb = CheckBox("考虑加大流量")
         self.inc_cb.setChecked(True)
         self.inc_cb.stateChanged.connect(self._on_inc_toggle)
         fl.addWidget(self.inc_cb)
@@ -387,7 +393,7 @@ class TunnelPanel(QWidget):
         fl.addWidget(self.inc_hint)
 
         fl.addWidget(self._sep())
-        fl.addWidget(self._slbl("【可选参数】"))
+        fl.addWidget(self._slbl("【断面几何参数】"))
 
         # 圆形参数
         self.circ_grp = QWidget()
@@ -417,7 +423,7 @@ class TunnelPanel(QWidget):
         hs_lay.addWidget(self._hint("(指定底宽留空则自动计算)"))
         self.H_straight_hs_lbl, self.H_straight_hs_edit = self._field2(hs_lay, "直墙高度 H直 (m):", "")
         hs_lay.addWidget(self._hint("(留空则由程序自动计算；填写时需同时填写底宽 B)"))
-        self.clearance_sizing_btn = PrimaryPushButton("按加大流量净空比例反推断面尺寸")
+        self.clearance_sizing_btn = PushButton("按净空反推尺寸")
         self.clearance_sizing_btn.setCursor(Qt.PointingHandCursor)
         self.clearance_sizing_btn.setMinimumHeight(36)
         self.clearance_sizing_btn.setToolTip("根据加大流量、目标净空比例和高宽比反推断面尺寸")
@@ -440,18 +446,21 @@ class TunnelPanel(QWidget):
         self.detail_cb.setChecked(True)
         fl.addWidget(self.detail_cb)
 
-        br = QHBoxLayout()
         self._calc_btn = PrimaryPushButton("计算")
         self._calc_btn.setCursor(Qt.PointingHandCursor)
         self._calc_btn.clicked.connect(self._calculate)
-        clb = PushButton("清空"); clb.setCursor(Qt.PointingHandCursor); clb.clicked.connect(self._clear)
-        br.addWidget(self._calc_btn); br.addWidget(clb); fl.addLayout(br)
+        clb = PushButton("清空结果"); clb.setCursor(Qt.PointingHandCursor); clb.clicked.connect(self._clear)
 
-        er = QHBoxLayout()
+
         ec = PushButton("导出DXF"); ec.clicked.connect(self._export_dxf)
         ew = PushButton("导出Word"); ew.clicked.connect(self._export_word)
-        er.addWidget(ec); er.addWidget(ew)
-        fl.addLayout(er)
+        self.action_bar = HydraulicActionBar(self._calc_btn, clb, (ec, ew))
+        mark_numeric_fields(
+            self.Q_edit, self.n_edit, self.slope_edit, self.vmin_edit, self.vmax_edit,
+            self.inc_edit, self.inc_q_edit,
+            self.D_edit, self.flat_bottom_D_edit, self.flat_bottom_B_edit,
+            self.theta_edit, self.B_hs_edit, self.H_straight_hs_edit, self.r_edit,
+        )
 
         lay.addWidget(grp)
         lay.addStretch()
@@ -632,7 +641,7 @@ class TunnelPanel(QWidget):
         self.n_edit.setText(c.get('n', '0.014'))
         self.slope_edit.setText(c.get('slope_inv', '2000'))
         self.vmin_edit.setText(c.get('v_min', '0.1'))
-        self.vmax_edit.setText(c.get('v_max', '100.0'))
+        self.vmax_edit.setText(c.get('v_max', ''))
         self.inc_cb.setChecked(c.get('inc_checked', True))
         self.inc_edit.setText(c.get('inc_pct', ''))
         self.inc_q_edit.setText(c.get('inc_q_text', ''))
@@ -824,7 +833,11 @@ class TunnelPanel(QWidget):
             self._cases[idx]['custom_label'] = new_label
             self._rebuild_case_tags()
 
+    def _refresh_result_actions(self):
+        self.action_bar.update_state(bool(self._all_results), not self._results_dirty and successful_results(self._all_results))
+
     def _update_calc_btn_text(self):
+        self._refresh_result_actions()
         n = len(self._cases)
         if n <= 1:
             self._calc_btn.setText("计算")
@@ -888,6 +901,7 @@ class TunnelPanel(QWidget):
             return
         if self._has_rendered_results or self._all_results:
             self._results_dirty = True
+            self._refresh_result_actions()
             if not hasattr(self, "_stale_result_case_indexes"):
                 self._stale_result_case_indexes = set()
             if all_cases:
@@ -909,6 +923,7 @@ class TunnelPanel(QWidget):
         self._stale_result_case_indexes = set()
         self._all_results_stale = False
         self._has_rendered_results = bool(self._all_results)
+        self._refresh_result_actions()
 
     def _show_result_jump_hint(self, stale=False, reason=None):
         title, content = case_result_jump_hint(stale=stale, reason=reason)
@@ -1090,6 +1105,8 @@ class TunnelPanel(QWidget):
             value = float(text)
         except ValueError as exc:
             raise ValueError(f"{label}输入无效") from exc
+        if not math.isfinite(value):
+            raise ValueError(f"{label}输入无效")
         if must_positive and value <= 0:
             raise ValueError(f"{label}必须大于0")
         return value
@@ -1100,7 +1117,9 @@ class TunnelPanel(QWidget):
         n = self._read_current_float(self.n_edit, "糙率 n")
         slope_inv = self._read_current_float(self.slope_edit, "水力坡降倒数")
         v_min = self._read_current_float(self.vmin_edit, "不淤流速", must_positive=False)
-        v_max = self._read_current_float(self.vmax_edit, "不冲流速", must_positive=False)
+        if v_min < 0:
+            raise ValueError("不淤流速不能为负数")
+        v_max = self._read_current_float(self.vmax_edit, "不冲流速", default=UNLIMITED_VELOCITY)
         if v_min >= v_max:
             raise ValueError("不淤流速必须小于不冲流速")
         theta_deg = self._read_current_float(
@@ -1133,9 +1152,11 @@ class TunnelPanel(QWidget):
             auto_percent = get_auto_increase_percent(Q)
             q_increased = calculate_q_increased(Q, auto_percent)
             q_increased_source = "auto_when_disabled"
+        if q_increased is None or not math.isfinite(q_increased):
+            raise ValueError("加大流量输入无效")
         return {
             "Q_design": Q,
-            "Q_increased": q_increased if q_increased is not None else 0.0,
+            "Q_increased": q_increased,
             "Q_increased_source": q_increased_source,
             "n": n,
             "slope_inv": slope_inv,
@@ -1177,18 +1198,7 @@ class TunnelPanel(QWidget):
         self.H_straight_hs_edit.setText(f"{float(result.get('H_straight', 0.0)):.3f}")
         if 0 <= self._current_case_idx < len(self._cases):
             self._save_current_case()
-        self._mark_results_dirty()
-        try:
-            self.data_changed.emit()
-        except Exception:
-            pass
-        InfoBar.success(
-            title="已采用",
-            content="已回填 θ、B 和 H直。请点击“计算”刷新结果。",
-            parent=self._info_parent(),
-            position=InfoBarPosition.TOP,
-            duration=3000,
-        )
+        self._calculate()
 
     # ================================================================
     # 计算
@@ -1217,11 +1227,13 @@ class TunnelPanel(QWidget):
                 value = float(text)
             except ValueError as exc:
                 raise ValueError(f"工况{case_num}: {label}输入无效") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"工况{case_num}: {label}输入无效")
             if must_positive and value <= 0:
                 raise ValueError(f"工况{case_num}: {label}必须大于0")
             return value
 
-        def _optional_float(key, label, must_nonnegative=False):
+        def _optional_float(key, label, must_nonnegative=False, must_positive=False):
             text = (case_dict.get(key, "") or "").strip()
             if not text:
                 return None
@@ -1229,6 +1241,10 @@ class TunnelPanel(QWidget):
                 value = float(text)
             except ValueError as exc:
                 raise ValueError(f"工况{case_num}: {label}输入无效") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"工况{case_num}: {label}输入无效")
+            if must_positive and value <= 0:
+                raise ValueError(f"工况{case_num}: {label}必须大于0")
             if must_nonnegative and value < 0:
                 raise ValueError(f"工况{case_num}: {label}不能为负数")
             return value
@@ -1238,7 +1254,7 @@ class TunnelPanel(QWidget):
         n = _required_float('n', '糙率 n')
         slope_inv = _required_float('slope_inv', '水力坡降倒数')
         v_min = _required_float('v_min', '不淤流速', must_positive=False)
-        v_max = _required_float('v_max', '不冲流速', must_positive=False)
+        v_max = _required_float('v_max', '不冲流速', must_positive=False) if str(case_dict.get("v_max", "") or "").strip() else UNLIMITED_VELOCITY
         if v_min >= v_max:
             raise ValueError("不淤流速必须小于不冲流速")
 
@@ -1278,8 +1294,7 @@ class TunnelPanel(QWidget):
                 manual_increase_percent=manual_increase
             )
         elif stype == "圆形":
-            d_text = case_dict.get('D', '')
-            manual_D = float(d_text) if d_text.strip() else None
+            manual_D = _optional_float('D', '指定直径 D', must_positive=True)
             input_params['manual_D'] = manual_D
             result = quick_calculate_circular(
                 Q=Q, n=n, slope_inv=slope_inv,
@@ -1306,8 +1321,7 @@ class TunnelPanel(QWidget):
             )
         else:
             sec_type_int = 1 if "Ⅰ" in stype else 2
-            r_text = case_dict.get('r', '')
-            manual_r = float(r_text) if r_text.strip() else None
+            manual_r = _optional_float('r', '指定半径 r', must_positive=True)
             input_params['sec_type_int'] = sec_type_int
             input_params['manual_r'] = manual_r
             result = quick_calculate_horseshoe_std(
@@ -1349,6 +1363,7 @@ class TunnelPanel(QWidget):
             )
         if self._all_results:
             self._display_all_results()
+            self.notebook.setCurrentIndex(0)
             self._update_section_plot_all()
             self._refresh_comparison_table()
             self.data_changed.emit()
@@ -1632,7 +1647,7 @@ class TunnelPanel(QWidget):
             o.append(f"  断面类型: {stype}")
             o.append(f"  设计流量 Q = {Q:.3f} m³/s")
             o.append(f"  糙率 n = {n}, 水力坡降 = 1/{int(slope_inv)}")
-            o.append(f"  流速范围: {v_min} ~ {v_max} m/s")
+            o.append(f"  流速范围: {velocity_range_text(v_min, v_max)}")
             o.append("")
             o.append("【二、断面尺寸】")
             if stype == "平底圆形":
@@ -1682,7 +1697,7 @@ class TunnelPanel(QWidget):
             vel_ok = v_min <= V_d <= v_max
             fb_pct_ok = fb_pct_inc >= 15
             fb_hgt_ok = fb_hgt_inc >= 0.4
-            o.append(f"  流速验证: {v_min} ≤ {V_d:.3f} ≤ {v_max} → {'通过 ✓' if vel_ok else '未通过 ✗'}")
+            o.append(f"  流速验证: {velocity_range_text(v_min, v_max, subject=f'{V_d:.3f}')} → {'通过 ✓' if vel_ok else '未通过 ✗'}")
             o.append(f"  净空面积验证: {fb_pct_inc:.1f}% ≥ 15% → {'通过 ✓' if fb_pct_ok else '需注意 ✗'}")
             o.append(f"  净空高度验证: {fb_hgt_inc:.3f}m ≥ 0.4m → {'通过 ✓' if fb_hgt_ok else '需注意 ✗'}")
 
@@ -1747,7 +1762,7 @@ class TunnelPanel(QWidget):
             o.append(f"     = {v_min} m/s")
             o.append("")
             o.append(f"  6. 不冲流速:")
-            o.append(f"     = {v_max} m/s")
+            o.append(f"     = {velocity_upper_text(v_max)}")
             o.append("")
 
             o.append("【断面尺寸】")
@@ -1813,7 +1828,7 @@ class TunnelPanel(QWidget):
             o.append(f"     = {v_min} m/s")
             o.append("")
             o.append(f"  6. 不冲流速:")
-            o.append(f"     = {v_max} m/s")
+            o.append(f"     = {velocity_upper_text(v_max)}")
             o.append("")
 
             # 断面尺寸
@@ -2163,7 +2178,7 @@ class TunnelPanel(QWidget):
                 fb_hgt_ok = fb_hgt_d >= 0.4
 
             o.append(f"  1. 流速验证:")
-            o.append(f"      范围要求: {v_min} ≤ V ≤ {v_max} m/s")
+            o.append(f"      范围要求: {velocity_range_text(v_min, v_max)}")
             o.append(f"      设计流速: V = {V_d:.3f} m/s")
             o.append(f"      结果: {'通过 ✓' if vel_ok else '未通过 ✗'}")
             o.append("")
@@ -2428,6 +2443,7 @@ class TunnelPanel(QWidget):
     # 清空 / 导出
     # ================================================================
     def _clear(self):
+        InfoBar.success("已清空", "计算结果已清空。", parent=self._info_parent(), duration=1800)
         self._save_current_case()
         self._show_initial_help()
         self.section_fig.clear(); self.section_canvas.draw()
@@ -2454,13 +2470,6 @@ class TunnelPanel(QWidget):
                 filepath = self._export_single_dxf_entry(current_entry)
                 if not filepath:
                     return
-                InfoBar.success(
-                    "导出成功",
-                    f"DXF已保存到: {filepath}",
-                    parent=self._info_parent(),
-                    duration=4000,
-                    position=InfoBarPosition.TOP,
-                )
                 ask_open_file(filepath, self._info_parent())
             except ImportError as e:
                 InfoBar.error("缺少依赖", str(e), parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
@@ -2501,14 +2510,11 @@ class TunnelPanel(QWidget):
                 filepath = self._export_combined_dxf_entries(valid_entries, dialog_result.scale_denom)
             if not filepath:
                 return
-            InfoBar.success(
-                "导出成功",
-                f"{format_export_result_message(len(valid_entries), invalid_entries)}\n文件：{filepath}",
-                parent=self._info_parent(),
-                duration=5000,
-                position=InfoBarPosition.TOP,
+            ask_open_file(
+                filepath,
+                self._info_parent(),
+                details=format_export_result_message(len(valid_entries), invalid_entries),
             )
-            ask_open_file(filepath, self._info_parent())
         except ImportError as e:
             InfoBar.error("缺少依赖", str(e), parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
         except PermissionError:
@@ -2623,7 +2629,6 @@ class TunnelPanel(QWidget):
         try:
             content = self._export_plain_text if self._export_plain_text else ''
             with open(filepath, 'w', encoding='utf-8') as f: f.write(content)
-            InfoBar.success("导出成功", f"报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名文件（如记事本等），然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -2631,8 +2636,11 @@ class TunnelPanel(QWidget):
             InfoBar.error("导出失败", str(e), parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
 
     def _export_word(self):
+        if self._results_dirty or not successful_results(self._all_results):
+            InfoBar.warning("请先计算", "计算完成后即可导出当前参数的计算书。", parent=self._info_parent())
+            return
         if not WORD_EXPORT_AVAILABLE:
-            InfoBar.warning("缺少依赖", "需要: pip install python-docx latex2mathml lxml", parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP); return
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Word 导出组件，请重新安装完整版。", parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP); return
         if not self._all_results or not any(r.get('result', {}).get('success') for r in self._all_results):
             InfoBar.warning("提示", "请先计算。", parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP); return
         stype = self.input_params.get('section_type', '圆形')
@@ -2650,11 +2658,11 @@ class TunnelPanel(QWidget):
         self._word_export_purpose = dlg.get_calc_purpose()
         self._word_export_refs = dlg.get_references()
         self._word_export_scope = dlg.get_export_scope()
-        filepath, _ = QFileDialog.getSaveFileName(self, "保存Word报告", "", "Word文档 (*.docx);;所有文件 (*.*)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "保存计算书", "隧洞水力计算书.docx", "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath: return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "请关闭同名Word文档后重试。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -2670,11 +2678,18 @@ class TunnelPanel(QWidget):
 
         # 确定导出的工况
         if scope == 'current':
-            export_results = [r for r in self._all_results if r.get('result', {}).get('success')]
-            if self._current_case_idx < len(export_results):
-                export_results = [export_results[self._current_case_idx]]
+            indexed_results = [
+                (case_idx, item)
+                for case_idx, item in enumerate(self._all_results)
+                if case_idx == self._current_case_idx and item.get('result', {}).get('success')
+            ]
         else:
-            export_results = [r for r in self._all_results if r.get('result', {}).get('success')]
+            indexed_results = [
+                (case_idx, item)
+                for case_idx, item in enumerate(self._all_results)
+                if item.get('result', {}).get('success')
+            ]
+        export_results = [item for _, item in indexed_results]
 
         if not export_results:
             return
@@ -2723,16 +2738,35 @@ class TunnelPanel(QWidget):
                 doc_add_result_table(doc, summary_items)
             doc_render_calc_text_eng(doc, txt, skip_title_keyword='隧洞水力计算结果')
 
-        # 7. 断面图
-        try:
-            import tempfile
-            tmp = os.path.join(tempfile.gettempdir(), '_tunnel_section.png')
-            self.section_fig.savefig(tmp, dpi=150, bbox_inches='tight')
+        # 7. 断面图与正文使用同一组工况，不依赖当前画布和滚动位置。
+        if indexed_results and hasattr(self, '_draw_circular'):
+            grid = choose_section_grid_layout(len(indexed_results), layout_options=TUNNEL_SECTION_GRID_OPTIONS)
+            figure = Figure(figsize=(6 * grid.columns, 4.5 * grid.rows), layout='constrained')
+            for position, (case_idx, item) in enumerate(indexed_results, start=1):
+                axis = figure.add_subplot(grid.rows, grid.columns, position)
+                res = item['result']
+                inp = item['input']
+                case = item.get('case') or {}
+                s = inp.get('section_type', '圆形')
+                title = self._section_plot_title(case_idx, s, case.get('custom_label'))
+                Q = inp['Q']
+                h_d = res['h_design']
+                V_d = res['V_design']
+                if s == "平底圆形":
+                    self._draw_flat_bottom_circle(axis, res['D'], res['B'], h_d, V_d, Q, title)
+                elif s == "圆形":
+                    self._draw_circular(axis, res['D'], h_d, V_d, Q, title)
+                elif s == "圆拱直墙型":
+                    self._draw_horseshoe(axis, res['B'], res['H_total'], math.radians(res['theta_deg']), h_d, V_d, Q, title)
+                else:
+                    self._draw_horseshoe_std(axis, inp.get('sec_type_int', 1), res['r'], h_d, V_d, Q, title)
+                if TunnelPanel._should_plot_increase(inp, res):
+                    self._draw_increased_waterline(axis, s, inp, res)
             doc_add_eng_h(doc, '7、断面图')
-            doc_add_figure(doc, tmp, width_cm=14)
-            os.remove(tmp)
-        except Exception:
-            pass
+            with BytesIO() as image:
+                figure.savefig(image, format='png', dpi=150, bbox_inches='tight')
+                image.seek(0)
+                doc_add_figure(doc, image, width_cm=14)
         doc.save(filepath)
 
     # ================================================================
@@ -2812,3 +2846,5 @@ class TunnelPanel(QWidget):
                 self.notebook.setCurrentIndex(idx)
         if self._all_results and hasattr(self, 'notebook'):
             schedule_section_plot_restore_refresh(self)
+        if hasattr(self, "action_bar"):
+            self._refresh_result_actions()

@@ -49,7 +49,7 @@ def test_quantity_inputs_stay_visible_while_unused_complex_controls_are_collapse
         assert not dialog.parameter_groups["分级与分层（选填）"].isExpanded()
         assert not dialog.stage_buttons["excavation_stages_left"].isVisibleTo(construction_page)
         assert dialog.scope.currentData()=="asset"
-        dialog.parameter_groups["分级与分层（选填）"].toggle.click()
+        dialog.parameter_groups["分级与分层（选填）"].toggle()
         assert dialog.stage_buttons["excavation_stages_left"].isVisibleTo(construction_page)
     finally:dispose(dialog,app)
 
@@ -61,7 +61,7 @@ def test_existing_optional_design_is_opened_and_survives_collapse_save_reopen(ui
     try:
         group=dialog.parameter_groups["分级与分层（选填）"]
         assert group.isExpanded()
-        group.toggle.click()
+        group.toggle()
         dialog.fields["construction.working_space_left"].setText("0.8")
         dialog.accept()
         assert dialog.result()==QDialog.Accepted,warnings

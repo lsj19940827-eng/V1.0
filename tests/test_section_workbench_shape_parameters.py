@@ -15,7 +15,8 @@ from app_渠系计算前端.earthwork.workbench_parameters import AssetParameter
 def dialog_ui(monkeypatch):
     app = QApplication.instance() or QApplication([])
     warnings = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    from qfluentwidgets import InfoBar
+    monkeypatch.setattr(InfoBar, "warning", lambda title, content, **kwargs: warnings.append(content))
     yield app, warnings
     app.processEvents()
 
@@ -167,7 +168,7 @@ def test_quantity_rule_form_builds_repeat_length_without_json_entry(dialog_ui):
         dialog = AssetParameterDialog(source)
         try:
             assert dialog.quantity_rules_table.item(0, 0).text() == "橡胶止水"
-            assert dialog.quantity_rules_table.item(0, 3).text() == "9.0"
+            assert dialog.quantity_rules_table.item(0, 3).text() == "9"
             dialog.accept()
             assert dialog.result() == QDialog.Accepted, warnings
             assert dialog.asset["section"]["quantity_rules"] == [editor.rule]
@@ -175,6 +176,20 @@ def test_quantity_rule_form_builds_repeat_length_without_json_entry(dialog_ui):
             dialog.close()
     finally:
         editor.close()
+
+
+def test_supplementary_unit_labels_preserve_rule_data(dialog_ui):
+    source = asset("aqueduct_u")
+    source["section"]["quantity_rules"] = [
+        dict(id=unit, name=name, material="材料", unit=unit, quantity=1.)
+        for unit, name in (("count", "支座"), ("m2", "土工布"), ("m3", "混凝土"))
+    ]
+    dialog = AssetParameterDialog(source)
+    try:
+        assert [dialog.quantity_rules_table.item(i, 2).text() for i in range(3)] == ["件", "m²", "m³"]
+        assert dialog.quantity_rules() == source["section"]["quantity_rules"]
+    finally:
+        dialog.close()
 
 
 def test_empty_supplementary_scopes_never_create_example_quantities(dialog_ui):

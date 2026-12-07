@@ -184,6 +184,9 @@ class CaseSidebar(QWidget):
 
     def _delete_case(self, item):
         """删除工况"""
+        from app_渠系计算前端.styles import fluent_question
+        if not fluent_question(self, "删除工况", f"删除“{item.case.name}”及其保存的工况文件？", "删除工况", "取消"):
+            return
         self.manager.delete_case(item.case)
         self.list_widget.takeItem(self.list_widget.row(item))
         if item.case == self.current_case:

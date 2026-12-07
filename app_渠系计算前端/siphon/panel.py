@@ -407,7 +407,17 @@ class SiphonPanel(QWidget):
         self.calculation_result_increased = None
         self._inc_pct_used = 0.0
 
+        self._result_inputs = None
         self._init_ui()
+        for edit in self.params_notebook.findChildren(LineEdit):
+            edit.textChanged.connect(self._update_export_state)
+        for combo in self.params_notebook.findChildren(ComboBox):
+            combo.currentIndexChanged.connect(self._update_export_state)
+        for control in (self.inc_cb, self.inc_mode_percent_rb, self.cb_D_override):
+            control.toggled.connect(self._update_export_state)
+        self.edit_name.textChanged.connect(self._update_export_state)
+        self.spin_num_pipes.valueChanged.connect(self._update_export_state)
+        self.data_changed.connect(self._update_export_state)
         self._initialize_default_common_segments(refresh=False)
         self._refresh_seg_table()
         self._update_canvas()
@@ -462,11 +472,14 @@ class SiphonPanel(QWidget):
         toolbar_button_height = 32
 
         self.btn_view_profile = PushButton("纵断面")
+        self.btn_view_profile.setCheckable(True)
+        self.btn_view_profile.setChecked(True)
         self.btn_view_profile.setFixedSize(70, toolbar_button_height)
         self.btn_view_profile.clicked.connect(lambda: self._switch_view("profile"))
         tb.addWidget(self.btn_view_profile)
 
         self.btn_view_plan = PushButton("平面图")
+        self.btn_view_plan.setCheckable(True)
         self.btn_view_plan.setFixedSize(70, toolbar_button_height)
         self.btn_view_plan.clicked.connect(lambda: self._switch_view("plan"))
         tb.addWidget(self.btn_view_plan)
@@ -526,6 +539,8 @@ class SiphonPanel(QWidget):
         parent_lay.addWidget(canvas_frame)
 
     def _switch_view(self, mode):
+        self.btn_view_profile.setChecked(mode == "profile")
+        self.btn_view_plan.setChecked(mode == "plan")
         if self.canvas:
             self.canvas.set_view_mode(mode)
             self._update_zoom_label()
@@ -605,7 +620,7 @@ class SiphonPanel(QWidget):
         self.params_notebook.addTab(t2, "结构段信息")
 
         # Tab3: 计算结果
-        t4 = QWidget()
+        self._result_tab = t4 = QWidget()
         self._build_result_tab(t4)
         self.params_notebook.addTab(t4, "计算结果")
 
@@ -703,7 +718,7 @@ class SiphonPanel(QWidget):
         flow_right_top_lay.setContentsMargins(0, 0, 0, 0)
         flow_right_top_lay.setSpacing(6)
 
-        self.inc_cb = CheckBox("考虑加大流量比例系数")
+        self.inc_cb = CheckBox("考虑加大流量")
         self.inc_cb.setChecked(True)
         self.inc_cb.stateChanged.connect(self._on_inc_toggle)
         self.inc_cb.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -833,7 +848,7 @@ class SiphonPanel(QWidget):
         _mid_left_lay.setSpacing(1)
 
         _mid_left_lay.addWidget(_lbl_with_star("拟定流速 v (m/s):", "#E53935"))
-        self.edit_v = LineEdit(); self.edit_v.setText("2.0"); self.edit_v.setFixedWidth(70)
+        self.edit_v = LineEdit(); self.edit_v.setPlaceholderText("1.5～2.5"); self.edit_v.setFixedWidth(90)
         self.edit_v.setStyleSheet("LineEdit { border: 2px dashed #E65100; background: #FFF8E1; }")
         self.edit_v.textChanged.connect(self._on_Qv_changed)
         self.edit_v.textChanged.connect(self._on_v_edited_by_user)
@@ -1349,7 +1364,17 @@ class SiphonPanel(QWidget):
 
         bar.addStretch()
 
-        btn_calc = PrimaryPushButton("执行计算")
+        self.clear_result_button = PushButton("清空结果")
+        self.clear_result_button.setEnabled(False)
+        self.clear_result_button.clicked.connect(self._clear_results)
+        bar.addWidget(self.clear_result_button)
+
+        self.export_result_button = PushButton("导出Word")
+        self.export_result_button.setEnabled(False)
+        self.export_result_button.clicked.connect(self._export_word)
+        bar.addWidget(self.export_result_button)
+
+        btn_calc = PrimaryPushButton("计算")
         btn_calc.setFixedWidth(100)
         btn_calc.clicked.connect(self._execute_calculation)
         bar.addWidget(btn_calc)
@@ -1361,15 +1386,6 @@ class SiphonPanel(QWidget):
         lay = QVBoxLayout(parent)
         lay.setContentsMargins(2, 2, 2, 2)
         lay.setSpacing(2)
-
-        # 工具栏：导出 + 清空
-        tb = QHBoxLayout(); tb.setSpacing(4)
-        tb.addStretch()
-        btn_word = PushButton("导出Word"); btn_word.clicked.connect(self._export_word)
-        btn_clr = PushButton("清空"); btn_clr.clicked.connect(self._clear_results)
-        for w in [btn_word, btn_clr]:
-            tb.addWidget(w)
-        lay.addLayout(tb)
 
         # 结果子标签页（占满剩余空间）
         self.result_notebook = QTabWidget()
@@ -1393,7 +1409,7 @@ class SiphonPanel(QWidget):
         t2l.addWidget(self.detail_text)
         self.result_notebook.addTab(t2, "详细计算过程")
 
-        # Sub-Tab3: 计算公式（QWebEngineView + KaTeX 渲染）
+        # Sub-Tab3: 计算公式（离线公式）
         self.formula_view = create_web_view()
         self.formula_view.setHtml(self._build_formula_html())
         self.result_notebook.addTab(self.formula_view, "计算公式")
@@ -1402,14 +1418,11 @@ class SiphonPanel(QWidget):
 
     @staticmethod
     def _build_formula_html():
-        """生成计算公式页面HTML（方案A：WinUI3亚克力毛玻璃 + KaTeX渲染）"""
+        """生成计算公式页面HTML（离线公式）"""
         return r'''<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{
@@ -1462,19 +1475,19 @@ body{
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>谢才公式（Chézy）</div>
-    $$C = \frac{1}{n} R^{\,1/6}$$
+    <p>C = R<sup>1/6</sup> / n</p>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>沿程水头损失</div>
-    $$h_f = \frac{L \, v^2}{C^2 \, R}$$
+    <p>h<sub>f</sub> = L v² / (C² R)</p>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>局部水头损失</div>
-    $$h_j = \sum \xi_i \, \frac{v^2}{2g}$$
+    <p>h<sub>j</sub> = Σ ξ<sub>i</sub> v² / (2g)</p>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>总水头损失</div>
-    $$\Delta Z = \Delta Z_1 + \Delta Z_2 - \Delta Z_3$$
+    <p>ΔZ = ΔZ₁ + ΔZ₂ − ΔZ₃</p>
     <div class="note">ΔZ₁ = 进口渐变段水面落差（由 ξ₁ 参与）；ΔZ₂ = 管道段总损失（沿程 + 管道局部，含进出水口构件）；ΔZ₃ = 出口渐变段净回升水头（由 ξ₂ 参与，取减号）</div>
   </div>
 </div>
@@ -1486,22 +1499,22 @@ body{
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>平面局部损失</div>
-    $$\sum \xi_{\text{plan}} = \sum_i \xi_{\text{plan},i}$$
+    <p>Σ ξ<sub>平面</sub> = Σ<sub>i</sub> ξ<sub>平面,i</sub></p>
     <div class="note">平面弯管/折管按平面特征点的转角和半径独立查表</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>纵断面局部损失</div>
-    $$\sum \xi_{\text{profile}} = \sum_j \xi_{\text{profile},j}$$
+    <p>Σ ξ<sub>纵断面</sub> = Σ<sub>j</sub> ξ<sub>纵断面,j</sub></p>
     <div class="note">纵断面竖向弯管/折管按纵断面节点独立查表</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>沿程长度来源</div>
-    $$L = \begin{cases} L_{\text{profile}}, & \text{有纵断面实长} \\ L_{\text{plan}}, & \text{无纵断面时取平面总长} \end{cases}$$
+    <p>L = 纵断面实长；缺少纵断面时采用平面总长</p>
     <div class="note">沿程损失只计算一次，不随平面和纵断面重复叠加</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>管身局部系数</div>
-    $$\sum \xi_{\text{local}} = \sum \xi_{\text{plan}} + \sum \xi_{\text{profile}} + \sum \xi_{\text{common}}$$
+    <p>Σ ξ<sub>局部</sub> = Σ ξ<sub>平面</sub> + Σ ξ<sub>纵断面</sub> + Σ ξ<sub>通用</sub></p>
     <div class="note">平面与纵断面不合并成三维复合弯道</div>
   </div>
 </div>
@@ -1513,44 +1526,37 @@ body{
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>弯管局部阻力系数（表 L.1.4-3 / L.1.4-4）</div>
-    $$\xi = \xi_{90} \times \gamma$$
-    <div class="note">$\xi_{90}$：查表 L.1.4-3，按 $R/D_0$ 线性插值；$\gamma$：查表 L.1.4-4，按弯管圆心角 $\theta$ 线性插值</div>
+    <p>ξ = ξ₉₀ × γ</p>
+    <div class="note">ξ₉₀：查表 L.1.4-3，按 R/D₀ 线性插值；γ：查表 L.1.4-4，按弯管圆心角 θ 线性插值</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>折管局部阻力系数</div>
-    $$\zeta = 0.9457\sin^2\!\left(\frac{\theta}{2}\right) + 2.047\sin^4\!\left(\frac{\theta}{2}\right)$$
-    <div class="note">$\theta$ 为折管折角（度）</div>
+    <p>ζ = 0.9457 sin²(θ/2) + 2.047 sin⁴(θ/2)</p>
+    <div class="note">θ 为折管折角（度）</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>拦污栅局部阻力系数 — 无独立支墩（公式 L.1.4-2）</div>
-    $$\xi_s = \beta_1 \left(\frac{s_1}{b_1}\right)^{4/3} \sin\alpha$$
-    <div class="note">$\beta_1$：栅条形状系数（表 L.1.4-1）；$s_1$：栅条厚度；$b_1$：栅条间距；$\alpha$：栅面倾角</div>
+    <p>ξ<sub>s</sub> = β₁ (s₁/b₁)<sup>4/3</sup> sin α</p>
+    <div class="note">β₁：栅条形状系数（表 L.1.4-1）；s₁：栅条厚度；b₁：栅条间距；α：栅面倾角</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>拦污栅局部阻力系数 — 有独立支墩（公式 L.1.4-3）</div>
-    $$\xi_s = \left[\beta_1 \left(\frac{s_1}{b_1}\right)^{4/3} + \beta_2 \left(\frac{s_2}{b_2}\right)^{4/3}\right] \sin\alpha$$
-    <div class="note">$\beta_2$：支墩形状系数；$s_2$：支墩厚度；$b_2$：支墩净距</div>
+    <p>ξ<sub>s</sub> = [β₁ (s₁/b₁)<sup>4/3</sup> + β₂ (s₂/b₂)<sup>4/3</sup>] sin α</p>
+    <div class="note">β₂：支墩形状系数；s₂：支墩厚度；b₂：支墩净距</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>出水口构件局部阻力系数</div>
-    $$\xi_c = \left(1 - \frac{\omega_g}{\omega_q}\right)^2$$
-    <div class="note">$\omega_g$：管道断面积 $= Q/v$；$\omega_q$：下游明渠断面积；该系数计入 $\Delta Z_2$，不替代出口渐变段系数 $\xi_2$</div>
+    <p>ξ<sub>c</sub> = (1 − ω<sub>g</sub>/ω<sub>q</sub>)²</p>
+    <div class="note">ω<sub>g</sub>：管道断面积 = Q/v；ω<sub>q</sub>：下游明渠断面积；该系数计入 ΔZ₂，不替代出口渐变段系数 ξ₂</div>
   </div>
   <div class="card">
     <div class="card-label"><span class="dot"></span>管道渐变段局部阻力系数</div>
-    $$\xi_{jb} = \begin{cases} 0.05 & \text{收缩（方变圆 / 圆管收缩）} \\ 0.10 & \text{扩散（圆变方 / 圆管扩大，扩散角} \leq 10^{\circ} \text{）} \end{cases}$$
+    <p>ξ<sub>jb</sub> = 0.05（收缩）；0.10（扩散且扩散角 ≤ 10°）</p>
     <div class="note">GB 50288-2018 附录 L 第 4 条</div>
   </div>
 </div>
 
-<script>
-document.addEventListener("DOMContentLoaded", function(){
-  renderMathInElement(document.body, {
-    delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],
-    throwOnError:false
-  });
-});
-</script>
+
 </body>
 </html>'''
 
@@ -1783,7 +1789,9 @@ document.addEventListener("DOMContentLoaded", function(){
         self._refresh_pipe_design_feedback()
 
     def get_result(self):
-        return self.calculation_result
+        if self._result_inputs is not None and self.calculation_result is not None and self._result_inputs == self._calculation_input_state():
+            return self.calculation_result
+        return None
 
     def get_plan_bend_radius(self) -> float:
         """获取平面转弯半径，用于写回水面线表格。
@@ -1970,10 +1978,11 @@ document.addEventListener("DOMContentLoaded", function(){
 
     def get_total_head_loss(self):
         """获取总水头损失（便捷方法）"""
-        if self.calculation_result:
-            if float(getattr(self.calculation_result, "increase_percent", 0.0) or 0.0) > 0:
-                return self.calculation_result.total_head_loss_inc
-            return self.calculation_result.total_head_loss
+        result = self.get_result()
+        if result is not None:
+            if float(getattr(result, "increase_percent", 0.0) or 0.0) > 0:
+                return result.total_head_loss_inc
+            return result.total_head_loss
         return None
 
     # ---- set_params 辅助方法 ----
@@ -2897,8 +2906,8 @@ document.addEventListener("DOMContentLoaded", function(){
         except Exception as e:
             fluent_error(self, "导入失败", f"文件格式错误或损坏：{e}")
 
-    def to_dict(self):
-        """序列化为字典（项目保存用）"""
+    def _collect_inputs_dict(self):
+        """读取当前工况的参数及几何。"""
         d = {
             'Q': self._fval(self.edit_Q),
             'v_guess': self._fval(self.edit_v),
@@ -2944,12 +2953,24 @@ document.addEventListener("DOMContentLoaded", function(){
                 d['longitudinal_nodes'] = [nd.to_dict() for nd in self.longitudinal_nodes]
 
             d['plan_source'] = self._plan_source
-        # 保存计算结果
-        if self.calculation_result:
-            d['total_head_loss'] = self.calculation_result.total_head_loss
-            d['diameter'] = self.calculation_result.diameter
-            d['velocity'] = self.calculation_result.velocity
         return d
+
+    def _calculation_input_state(self, inputs=None):
+        state = dict(self._collect_inputs_dict() if inputs is None else inputs)
+        # The threshold only controls the warning displayed after calculation.
+        state.pop("threshold", None)
+        state["section_dimensions"] = (self._section_B, self._section_h, self._section_m)
+        state["downstream"] = copy.deepcopy(self._downstream_params)
+        state["diameter_override_active"] = self.cb_D_override.isChecked()
+        state["turn_radius"] = self.edit_turn_R.text().strip()
+        return state
+
+    def to_dict(self):
+        data = self._collect_inputs_dict()
+        result = self.calculation_result
+        if result is not None and self._result_inputs == self._calculation_input_state(data):
+            data.update(total_head_loss=result.total_head_loss, diameter=result.diameter, velocity=result.velocity)
+        return data
 
     def from_dict(self, d):
         """从字典恢复状态（项目加载用）"""
@@ -2975,7 +2996,9 @@ document.addEventListener("DOMContentLoaded", function(){
         if 'Q' in d: self.edit_Q.setText(str(d['Q']))
         if 'v_guess' in d:
             self._syncing = True
-            self.edit_v.setText(str(d['v_guess']))
+            velocity = self._parse_optional_float(d['v_guess'])
+            self.edit_v.setText(str(d['v_guess']) if velocity and velocity > 0 else "")
+            self._v_user_confirmed = bool(velocity and velocity > 0)
             self._syncing = False
         v_before_override = self._parse_optional_float(d.get('v_before_override'))
         if v_before_override is not None:
@@ -3671,9 +3694,10 @@ document.addEventListener("DOMContentLoaded", function(){
 
     def _has_effective_velocity_input(self) -> bool:
         """判断当前面板是否已有可用于计算的流速来源。"""
-        if self._v_user_confirmed:
+        if self._get_override_d_context() is not None:
             return True
-        return self._get_override_d_context() is not None
+        velocity = self._parse_optional_float(self.edit_v.text())
+        return velocity is not None and math.isfinite(velocity) and velocity > 0
 
     # ================================================================
     # 管道根数确认交互
@@ -4387,6 +4411,7 @@ document.addEventListener("DOMContentLoaded", function(){
             else:
                 self.edit_v2.clear()
                 self.lbl_v2_hint.setText("(点击设置断面参数)")
+            self._update_export_state()
 
     def _validate_inlet_velocity(self):
         """验证进口流速（仅对非自动策略有意义）"""
@@ -4512,6 +4537,7 @@ document.addEventListener("DOMContentLoaded", function(){
 
     def _refresh_seg_table(self):
         """刷新结构段表格"""
+        self._update_export_state()
         self.seg_table.setRowCount(0)
         # 颜色
         c_common = QColor(255, 248, 225)   # 浅黄色背景 - 通用构件
@@ -5878,6 +5904,8 @@ document.addEventListener("DOMContentLoaded", function(){
         )
 
     def _execute_calculation(self):
+        self._result_inputs = None
+        self._update_export_state()
         if not SIPHON_AVAILABLE:
             InfoBar.error("不可用", "计算引擎未加载", parent=self._info_parent(),
                          duration=5000, position=InfoBarPosition.TOP)
@@ -6009,6 +6037,7 @@ document.addEventListener("DOMContentLoaded", function(){
             )
             result = self._attach_increase_summary_meta(result)
             self.calculation_result = result
+            self.clear_result_button.setEnabled(True)
             self.calculation_result_increased = None  # 单次计算，结果在 result 本身
             self._inc_pct_used = inc_pct_for_engine or 0.0
             self._refresh_seg_table()
@@ -6063,7 +6092,7 @@ document.addEventListener("DOMContentLoaded", function(){
                     self._detail_text_cache = ""
                     self.result_notebook.setCurrentIndex(0)
 
-                self.params_notebook.setCurrentIndex(3)
+                self.params_notebook.setCurrentWidget(self._result_tab)
 
                 InfoBar.success("计算完成",
                     f"D={result.diameter:.3f}m  v={result.velocity:.3f}m/s  ΔZ={result.total_head_loss:.4f}m",
@@ -6072,6 +6101,7 @@ document.addEventListener("DOMContentLoaded", function(){
             # 更新公式展示
             self._update_formula_display(result)
 
+            self._result_inputs = self._calculation_input_state()
             # 标记数据已修改，触发自动保存
             self._mark_dirty()
 
@@ -6099,7 +6129,7 @@ document.addEventListener("DOMContentLoaded", function(){
                          duration=5000, position=InfoBarPosition.TOP)
             self.detail_text.setPlainText(f"计算过程发生错误:\n{traceback.format_exc()}")
             self.result_notebook.setCurrentIndex(1)
-            self.params_notebook.setCurrentIndex(3)
+            self.params_notebook.setCurrentWidget(self._result_tab)
 
     def _fill_back_velocities(self, result):
         """计算完成后回填实际使用的流速值（保留来源标注）"""
@@ -6160,7 +6190,7 @@ document.addEventListener("DOMContentLoaded", function(){
         self.lbl_v3_hint.setStyleSheet(f"color:{S};font-size:12px;")
 
     def _update_formula_display(self, result):
-        """计算完成后更新公式展示区（已迁移至 QWebEngineView + KaTeX 静态渲染，无需动态更新）"""
+        """计算完成后更新公式展示区（已迁移至 离线 HTML 静态渲染，无需动态更新）"""
         pass
 
     # ================================================================
@@ -6259,7 +6289,12 @@ document.addEventListener("DOMContentLoaded", function(){
     def _clear_results(self):
         self.summary_text.clear()
         self.detail_text.clear()
+        self.export_result_button.setEnabled(False)
+        self.clear_result_button.setEnabled(False)
+        InfoBar.success("已清空", "计算结果已清空。", parent=self._info_parent(), duration=1800)
         self.calculation_result = None
+        self.calculation_result_increased = None
+        self._result_inputs = None
         self._detail_text_cache = ""
         self.data_changed.emit()
 
@@ -6270,11 +6305,11 @@ document.addEventListener("DOMContentLoaded", function(){
         """导出Word计算书（工程产品运行卡格式）"""
         if not WORD_EXPORT_AVAILABLE:
             InfoBar.warning("缺少依赖",
-                "Word导出需要安装 python-docx、latex2mathml、lxml。\n请执行: pip install python-docx latex2mathml lxml",
+                "当前安装包缺少 Word 导出组件，请重新安装完整版。",
                 parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
             return
-        if not self.calculation_result:
-            InfoBar.warning("提示", "请先执行计算后再导出。", parent=self._info_parent(),
+        if self.get_result() is None:
+            InfoBar.warning("请先计算", "请按当前参数计算后导出。", parent=self._info_parent(),
                            duration=3000, position=InfoBarPosition.TOP)
             return
         # 若当前结果缺少详细步骤，以verbose模式重新计算一次
@@ -6314,14 +6349,13 @@ document.addEventListener("DOMContentLoaded", function(){
         self._word_export_purpose = dlg.get_calc_purpose()
         self._word_export_refs = dlg.get_references()
         default_fn = f"{name}水力计算书.docx"
-        filepath, _ = QFileDialog.getSaveFileName(self, "保存Word报告",
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "保存计算书",
             default_fn, "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath:
             return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}",
-                           parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名Word文档，然后重新操作。",
@@ -6429,18 +6463,17 @@ document.addEventListener("DOMContentLoaded", function(){
         doc.save(filepath)
 
     def _export_excel(self):
-        if not self.calculation_result:
-            InfoBar.warning("提示", "无结果可导出", parent=self._info_parent(),
-                           duration=2000, position=InfoBarPosition.TOP)
+        if self.get_result() is None:
             return
         try:
             import openpyxl
             from openpyxl.styles import Font, Alignment
         except ImportError:
-            InfoBar.warning("缺少依赖", "需要: pip install openpyxl", parent=self._info_parent(),
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Excel 导出组件，请重新安装完整版。", parent=self._info_parent(),
                            duration=4000, position=InfoBarPosition.TOP)
             return
-        filepath, _ = QFileDialog.getSaveFileName(self, "导出Excel",
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "导出Excel",
             "倒虹吸水力计算结果.xlsx", "Excel文件 (*.xlsx)")
         if not filepath: return
         try:
@@ -6484,8 +6517,7 @@ document.addEventListener("DOMContentLoaded", function(){
                 if key and not key.startswith(" "):
                     ws.cell(row=i, column=1).font = Font(bold=True)
             wb.save(filepath)
-            InfoBar.success("导出成功", f"已保存: {filepath}", parent=self._info_parent(),
-                           duration=4000, position=InfoBarPosition.TOP)
+            ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名文件（如Excel等），然后重新操作。",
                          parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -6494,6 +6526,8 @@ document.addEventListener("DOMContentLoaded", function(){
                          duration=5000, position=InfoBarPosition.TOP)
 
     def _export_txt(self):
+        if self.get_result() is None:
+            return
         txt = self.summary_text.toPlainText()
         detail = self.detail_text.toPlainText()
         if not txt and not detail:
@@ -6502,7 +6536,8 @@ document.addEventListener("DOMContentLoaded", function(){
             return
         name = self.edit_name.text().strip() or "倒虹吸"
         default_fn = f"{name}水力计算报告.txt"
-        filepath, _ = QFileDialog.getSaveFileName(self, "导出TXT",
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "导出TXT",
             default_fn, "文本文件 (*.txt)")
         if not filepath: return
         try:
@@ -6511,8 +6546,6 @@ document.addEventListener("DOMContentLoaded", function(){
                 content += "\n\n" + detail
             with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(content)
-            InfoBar.success("导出成功", f"已保存: {filepath}", parent=self._info_parent(),
-                           duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名文件（如记事本等），然后重新操作。",
@@ -6651,8 +6684,15 @@ document.addEventListener("DOMContentLoaded", function(){
         self._refresh_seg_table()
         self._update_canvas()
 
+    def _update_export_state(self, *_):
+        if hasattr(self, "export_result_button"):
+            current = self.get_result() is not None
+            self.export_result_button.setEnabled(current)
+            self.export_result_button.setToolTip("" if current else "按当前参数计算后可导出")
+
     def _mark_dirty(self):
         """标记数据已修改"""
+        self._update_export_state()
         if self._show_case_management and self.case_manager:
             self._data_dirty = True
             if self._autosave_timer:

@@ -240,12 +240,12 @@ def _touching_sections(inputs, candidate):
 
 def estimate_circular_connection_gaps(inputs):
     """Fill known same-line gaps using the adjacent culvert's soil envelope."""
-    from .transition_connections import adopt_edited_round_estimates, apply_transition_candidates, connection_needs_settings
+    from .transition_connections import adopt_edited_estimates, apply_transition_candidates, connection_needs_settings, sync_omitted_connections
 
-    adopt_edited_round_estimates(inputs)
+    adopt_edited_estimates(inputs)
     candidate_ids = [row["candidate_id"] for row in inputs.get("transition_candidates", ())
                      if row.get("source_kind") == "missing_ip_gap" and row.get("extent_confirmed")
-                     and connection_needs_settings(row)]
+                     and connection_needs_settings({**row, "omit_from_quantity": False})]
     for identifier in candidate_ids:
         candidate = next(row for row in inputs["transition_candidates"] if row["candidate_id"] == identifier)
         neighbors = _touching_sections(inputs, candidate)
@@ -278,7 +278,12 @@ def estimate_circular_connection_gaps(inputs):
             if "填写连接两端净内底高程" not in reasons:
                 reasons.append("填写连接两端净内底高程")
             continue
-        updated, report = apply_transition_candidates(inputs, [identifier], confirmed=True)
+        omitted = candidate.pop("omit_from_quantity", False)
+        try:
+            updated, report = apply_transition_candidates(inputs, [identifier], confirmed=True)
+        finally:
+            if omitted:
+                candidate["omit_from_quantity"] = True
         if not report["valid"]:
             candidate["reasons"] = list(dict.fromkeys([*reasons, *(row["message"] for row in report["failures"])]))
             continue
@@ -286,6 +291,8 @@ def estimate_circular_connection_gaps(inputs):
             continue
         inputs = updated
         candidate = next(row for row in inputs["transition_candidates"] if row["candidate_id"] == identifier)
+        if omitted:
+            candidate["omit_from_quantity"] = True
         network = next(network for network in inputs["networks"] if network["network_id"] == identifier)
         asset, = network["assets"]
         diameter = section["outer_diameter"]
@@ -309,7 +316,7 @@ def estimate_circular_connection_gaps(inputs):
         network["source"]["kind"] = "estimated_water_profile_connection"
         inputs.setdefault("connector_estimates", []).append(record)
         candidate.update(status="estimated", auto_applied=False, estimated_asset_ids=[identifier])
-    return inputs
+    return sync_omitted_connections(inputs)
 
 
 def collect_missing_ip_candidates(inputs, nodes, alignment, native_candidates, *, settings=None):
@@ -356,6 +363,8 @@ def collect_missing_ip_candidates(inputs, nodes, alignment, native_candidates, *
         candidates.append({"candidate_id": identifier, "name": f"{left_name}至{right_name}连接段",
             "station_start": start, "station_end": end, "length_m": end-start,
             "source_node_ids": identity[:2], "source_types": [n.get("structure_type") for n in (left, right)],
+            "source_sections": [deepcopy(n.get("section_params") or n.get("section") or {}) for n in (left, right)],
+            "source_names": [n.get("name") for n in (left, right)],
             "source_kind": "missing_ip_gap", "source_partition": part,
             **({"flow_section": flow} if flow else {}),
             **({"design_flow": design_flow} if design_flow is not None else {}),
@@ -446,4 +455,5 @@ def add_estimated_connections(inputs, nodes, alignment):
                             adopted_construction=deepcopy(asset["construction"]),
                             adopted_profile={"reference": "inner_invert", "points": deepcopy(asset["profile_points"]),
                                              "basis": "按现有水面线渠底高程插值"})
-    return inputs
+    from .transition_connections import sync_omitted_connections
+    return sync_omitted_connections(inputs)

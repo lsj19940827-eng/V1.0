@@ -306,6 +306,23 @@ def test_release_pushes_branch_and_tag_only_to_origin(monkeypatch):
     assert pushes == [["git", "push", "origin", "master"], ["git", "push", "origin", "v1.4.7"]]
 
 
+def test_release_staged_only_adds_version_and_manifest(monkeypatch):
+    added = []
+
+    def run(command, **_kwargs):
+        if command[:2] == ["git", "add"]:
+            added.append(command[2:])
+        return SimpleNamespace(returncode=int(command[:2] == ["git", "rev-parse"]))
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+    monkeypatch.setattr(release, "_has_staged_changes", lambda: True)
+    monkeypatch.setattr(release, "step_get_current_version", lambda: "1.5.3")
+
+    release.step_git_commit_and_tag("v1.5.3", "master", "release: v1.5.3", staged_only=True)
+
+    assert added == [["--", "version.py", ".release-manifests/manifest-V1.5.3.json"]]
+
+
 def mocked_release(tmp_path, monkeypatch):
     assets = candidate(tmp_path)
     gate = make_gate(tmp_path, assets)

@@ -106,3 +106,21 @@ def test_steep_dn_envelope_labels_distinguish_round_pipe_from_vertical_cut(app):
         view.close()
         view.deleteLater()
         app.processEvents()
+
+
+def test_mechanical_backfill_thickness_uses_each_pipe_crown_and_only_fill_intervals(app):
+    section = section_with_one_earthwork_role(None)
+    section["structure_geometry"]["pipes"] = [{"offset": -.7, "outer_top_offset": -.4}, {"offset": .6}]
+    section["roles"]["mechanical_backfill"] = {"geometry": mapping(GeometryCollection([
+        box(-.5, 1.2, -.25, 1.5), box(-.5, 1.6, -.25, 1.8),
+    ]))}
+    view = SectionSchemeView()
+    try:
+        view.set_section(section)
+        labels = [item.text() for item in view.scene().items() if hasattr(item, "text")]
+        assert "机械夯填厚度（第1根正上方） 0.500 m" in labels
+        assert "机械夯填厚度（第2根正上方） 0.000 m" in labels
+    finally:
+        view.close()
+        view.deleteLater()
+        app.processEvents()

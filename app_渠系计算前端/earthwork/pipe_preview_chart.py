@@ -3,11 +3,16 @@ from __future__ import annotations
 
 from math import ceil, floor, isfinite, log10
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform
-from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QToolTip, QWidget
+
+from 土石方计算.services.section_scheme_bindings import format_station
 
 from .profile_chart_navigation import MOUSE_NAVIGATION_HINT, scaled_zoom, wheel_steps, zoom_limits
+
+
+BAND_COLORS = {"地形缺测": "#E4BA68", "管底高于地面（疑似悬空）": "#D9856D", "洞顶出露（疑似露顶）": "#AE82AF"}
 
 
 def _polylines(series):
@@ -40,6 +45,9 @@ def _ticks(low, high, count):
 
 
 class PipePreviewChart(QWidget):
+    station_clicked = Signal(float)
+    connection_clicked = Signal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("pipePreviewChart")
@@ -54,15 +62,58 @@ class PipePreviewChart(QWidget):
         self._ground = []
         self._bounds = None
         self._reference = "设计管轴"
+        self.station_prefix = "K"
         self._source_profiles = None
+        self._bands = []
         self._zoom = 1.
         self._view_center = None
         self._drag_position = None
         self._boundaries = ()
+        self._connections = ()
+        self._click_timer = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
+        self._click_timer.timeout.connect(self._navigate_click)
+        self.draft_notice = QLabel(self)
+        self.draft_notice.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.draft_notice.setWordWrap(True)
+        self.draft_notice.setStyleSheet("background:rgba(255,245,217,235);color:#694800;padding:4px 8px;border-radius:3px;")
+        self.draft_notice.hide()
+
+    def set_draft_notice(self, message):
+        self.draft_notice.setText(message)
+        self.draft_notice.setVisible(bool(message))
+        if message:
+            self._position_notice()
+
+    def _position_notice(self):
+        width = max(1, self.width() - 32)
+        self.draft_notice.setFixedWidth(min(width, self.draft_notice.sizeHint().width() + 16))
+        self.draft_notice.adjustSize()
+        self.draft_notice.move(12, max(0, self.height() - self.draft_notice.height() - self.fontMetrics().height() * 2 - 8))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self.draft_notice.isHidden():
+            self._position_notice()
 
     def set_boundaries(self, boundaries):
         self._boundaries = tuple(sorted(boundaries))
         self.update()
+
+    def set_connections(self, intervals):
+        self._connections = tuple(intervals)
+        self.update()
+
+    def _connection_rects(self, plot, left, right):
+        scale = plot.width() / (right - left)
+        for start, end, identifier, color, label in self._connections:
+            if start <= right and end >= left:
+                centre = plot.left() + ((start + end) / 2 - left) * scale
+                width = max(3., (end - start) * scale)
+                yield QRectF(centre - width/2, plot.top(), width, plot.height()), identifier, color, label
+
+    def _connection_at(self, point, layout):
+        if layout and layout[0].contains(point):
+            return next((entry for entry in self._connection_rects(*layout[:3]) if entry[0].contains(point)), None)
 
     def _visible_boundaries(self, plot, left, right):
         return [(plot.left() + (station-left)*plot.width()/(right-left), label)
@@ -98,6 +149,8 @@ class PipePreviewChart(QWidget):
         layout = self._layout()
         if layout is None or not layout[0].contains(position):
             return ""
+        if connection := self._connection_at(QPointF(position), layout):
+            return connection[3]
         marks = self._visible_boundaries(*layout[:3])
         return "\n".join(label for x, label in marks if abs(x-position.x()) <= 9.)
 
@@ -114,6 +167,7 @@ class PipePreviewChart(QWidget):
         if profiles is not self._source_profiles:
             self.reset_view()
         self._source_profiles = profiles
+        self._bands = []
         self._reference = reference_label
         self._design = []
         self._design_styles = []
@@ -132,6 +186,10 @@ class PipePreviewChart(QWidget):
             self._bounds = min(left, station_bounds[0]), max(right, station_bounds[1]), low, high
         self.update()
 
+    def set_bands(self, intervals):
+        self._bands = intervals
+        self.update()
+
     def set_vertical_exaggeration(self, value):
         if value is not None:
             value = float(value)
@@ -139,6 +197,23 @@ class PipePreviewChart(QWidget):
                 raise ValueError("纵向倍率须为正数")
         self.vertical_exaggeration = value
         self.update()
+
+    def _legend_positions(self, right, metrics):
+        labels = list(dict.fromkeys(label for _, label in self._design_styles))
+        if self._ground:
+            labels.append("原地面")
+        edge, row = right, 0
+        positions = {}
+        minimum = 14 + metrics.horizontalAdvance("高程（m）")
+        for label in reversed(labels):
+            width = metrics.horizontalAdvance(label)
+            if edge - width - 30 < minimum:
+                row += 1
+                edge = right
+                minimum = 4
+            positions[label] = edge, 3 + row * (metrics.height() + 3)
+            edge -= width + 39
+        return positions, row + 1
 
     def _layout(self):
         if self._bounds is None:
@@ -148,8 +223,9 @@ class PipePreviewChart(QWidget):
         label_height = metrics.height()
         left_margin = max(48, metrics.horizontalAdvance(f"{zmin:.3f}") + 10,
                           metrics.horizontalAdvance(f"{zmax:.3f}") + 10)
-        end_margin = max(16, metrics.horizontalAdvance(f"{xmax:.1f}") / 2 + 5)
-        plot = QRectF(self.rect()).adjusted(left_margin, label_height + 12, -end_margin, -2 * label_height - 12)
+        end_margin = max(16, metrics.horizontalAdvance(format_station(xmax, self.station_prefix, fixed_precision=True)) / 2 + 5)
+        _, rows = self._legend_positions(self.width() - end_margin, metrics)
+        plot = QRectF(self.rect()).adjusted(left_margin, rows * (label_height + 3) + 9, -end_margin, -2 * label_height - 12)
         if plot.width() < 1 or plot.height() < 1:
             return None
         padding = (xmax-xmin) * .02 if xmax > xmin else .5
@@ -179,7 +255,12 @@ class PipePreviewChart(QWidget):
         layout = self._layout()
         return layout[-1] if layout else None
 
+    def _navigate_click(self):
+        signal, value = self._pending_click
+        signal.emit(value)
+
     def reset_view(self):
+        self._click_timer.stop()
         self._zoom = 1.
         self._view_center = None
         self._drag_position = None
@@ -205,9 +286,14 @@ class PipePreviewChart(QWidget):
             self.update()
         event.accept()
 
+    def hideEvent(self, event):
+        self._click_timer.stop()
+        super().hideEvent(event)
+
     def mousePressEvent(self, event):
         layout = self._layout()
         if event.button() == Qt.LeftButton and layout is not None and layout[0].contains(event.position()):
+            self._press_position = event.position()
             self._drag_position = event.position()
             self.setCursor(Qt.ClosedHandCursor)
             event.accept()
@@ -217,7 +303,7 @@ class PipePreviewChart(QWidget):
     def mouseMoveEvent(self, event):
         layout = self._layout()
         if self._drag_position is None or layout is None:
-            if self._boundaries and QToolTip.isVisible():
+            if (self._boundaries or self._connections) and QToolTip.isVisible():
                 hint = self._boundary_hint(event.position())
                 if hint:
                     QToolTip.showText(event.globalPosition().toPoint(), hint, self)
@@ -237,6 +323,16 @@ class PipePreviewChart(QWidget):
         if self._drag_position is not None and event.button() == Qt.LeftButton:
             self._drag_position = None
             self.unsetCursor()
+            layout = self._layout()
+            if layout and (event.position() - self._press_position).manhattanLength() <= 3:
+                plot, left, right, *_ = layout
+                if plot.contains(event.position()):
+                    if connection := self._connection_at(event.position(), layout):
+                        self._pending_click = self.connection_clicked, connection[1]
+                    else:
+                        station = left + (event.position().x() - plot.left()) * (right-left) / plot.width()
+                        self._pending_click = self.station_clicked, station
+                    self._click_timer.start(QApplication.doubleClickInterval())
             event.accept()
         else:
             super().mouseReleaseEvent(event)
@@ -269,23 +365,24 @@ class PipePreviewChart(QWidget):
             ("tunnel", "#7161a0"), ("culvert", "#49778b"))})
         ground_pen = QPen(QColor("#926a43"), 1.8, Qt.DashLine)
         painter.setPen(text)
-        painter.drawText(QRectF(8, 3, plot.width(), height+2), Qt.AlignLeft | Qt.AlignVCenter, "高程 (m)")
-        edge = plot.right()
+        painter.drawText(QRectF(8, 3, plot.width(), height+2), Qt.AlignLeft | Qt.AlignVCenter, "高程（m）")
+        positions, _ = self._legend_positions(plot.right(), metrics)
         legend = [(label, design_pens[role]) for role, label in dict.fromkeys(self._design_styles)]
         if self._ground:
             legend.append(("原地面", ground_pen))
         for label, pen in reversed(legend):
+            edge, y = positions[label]
             width = metrics.horizontalAdvance(label)
             painter.setPen(text)
-            painter.drawText(QRectF(edge-width, 3, width+1, height+2), Qt.AlignVCenter, label)
+            painter.drawText(QRectF(edge-width, y, width+1, height+2), Qt.AlignVCenter, label)
             edge -= width + 5
             painter.setPen(pen)
-            painter.drawLine(QPointF(edge-20, 4+height/2), QPointF(edge, 4+height/2))
-            edge -= 34
+            painter.drawLine(QPointF(edge-20, y+1+height/2), QPointF(edge, y+1+height/2))
 
-        tick_width = max(58, metrics.horizontalAdvance(f"{left:.2f}") + 12,
-                         metrics.horizontalAdvance(f"{right:.2f}") + 12)
-        for value, label in _ticks(left, right, max(2, floor(plot.width() / tick_width))):
+        tick_width = max(metrics.horizontalAdvance(format_station(station, self.station_prefix, fixed_precision=True))
+                         for station in (left, right)) + 12
+        for value, _ in _ticks(left, right, max(2, floor(plot.width() / tick_width))):
+            label = format_station(value, self.station_prefix, fixed_precision=True)
             x = plot.left() + (value-left) * sx
             painter.setPen(grid)
             painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
@@ -303,6 +400,14 @@ class PipePreviewChart(QWidget):
         painter.drawRect(plot)
         painter.save()
         painter.setClipRect(plot)
+        for rect, _, tint, _ in self._connection_rects(plot, left, right):
+            color = QColor(tint)
+            color.setAlpha(85)
+            painter.fillRect(rect, color)
+        for kind, start, end in self._bands:
+            color = QColor(BAND_COLORS[kind])
+            color.setAlpha(70)
+            painter.fillRect(QRectF(plot.left() + (start-left)*sx, plot.top(), (end-start)*sx, plot.height()), color)
         marks = self._visible_boundaries(plot, left, right)
         for x, _ in marks:
             painter.setPen(QPen(QColor("#99aabd"), 1., Qt.DotLine))
@@ -323,5 +428,5 @@ class PipePreviewChart(QWidget):
         painter.restore()
         footer = QRectF(6, self.height()-height-5, self.width()-14, height+2)
         painter.setPen(text)
-        painter.drawText(footer, Qt.AlignCenter, "桩号 (m)")
+        painter.drawText(footer, Qt.AlignCenter, "桩号（m）")
         painter.drawText(footer, Qt.AlignRight | Qt.AlignVCenter, f"实际纵向倍率 {ratio:.3g}×")

@@ -291,7 +291,7 @@ def collect_assets(dist_dir: str, app_version: str) -> dict:
     return assets
 
 
-def step_git_commit_and_tag(tag_name: str, branch: str, commit_message: str):
+def step_git_commit_and_tag(tag_name: str, branch: str, commit_message: str, staged_only: bool = False):
     print(f"\n{'=' * 60}")
     print(f"  [步骤 3/6] Git commit + tag {tag_name}")
     print(f"{'=' * 60}\n")
@@ -300,7 +300,12 @@ def step_git_commit_and_tag(tag_name: str, branch: str, commit_message: str):
         print(f"  $ {' '.join(cmd)}")
         subprocess.run(cmd, cwd=PROJECT_ROOT, check=True)
 
-    _run(["git", "add", "-A"])
+    if staged_only:
+        # The build generates these two release files after the other changes are staged.
+        version = step_get_current_version()
+        _run(["git", "add", "--", "version.py", f".release-manifests/manifest-V{version}.json"])
+    else:
+        _run(["git", "add", "-A"])
     if _has_staged_changes():
         _run(["git", "commit", "-m", commit_message])
     else:
@@ -429,7 +434,7 @@ def activate_version_data(version_data, token, *, acceptance, previous_version_d
 
 
 def release(level: str, changelog: str = "", no_bump: bool = False, tag_suffix: str = "", *,
-            candidate_dir: str = ""):
+            candidate_dir: str = "", staged_only: bool = False):
     token = _get_token()
 
     print("验证 GitHub Token...", end=" ", flush=True)
@@ -490,7 +495,7 @@ def release(level: str, changelog: str = "", no_bump: bool = False, tag_suffix: 
         new_ver, assets, root=PROJECT_ROOT, python=_project_python(), previous_version=previous_version)
     assets = acceptance.assets
     acceptance.assert_unchanged()
-    step_git_commit_and_tag(tag_name, branch, commit_message)
+    step_git_commit_and_tag(tag_name, branch, commit_message, staged_only)
     acceptance.assert_unchanged()
     release_obj = step_create_release(tag_name, release_name, token, changelog)
     acceptance.assert_unchanged()
@@ -544,11 +549,13 @@ def main(argv=None):
     parser.add_argument("--version", help="只验收模式的目标版本，默认当前源码版本")
     parser.add_argument("--use-existing-candidate", action="store_true",
                         help="按当前版本重用候选包，完整重跑所有发版验收")
+    parser.add_argument("--staged-only", action="store_true",
+                        help="只提交已暂存的改动及本次版本文件和生成的程序清单")
     args = parser.parse_args(argv)
     try:
         if args.verify_only:
-            if args.use_existing_candidate:
-                parser.error("只验收模式直接用 --assets-dir 指定候选产物")
+            if args.use_existing_candidate or args.staged_only:
+                parser.error("只验收模式只读取 --assets-dir 中的候选产物，无需指定提交选项")
             target = args.version or step_get_current_version()
             assets = collect_assets(os.path.abspath(args.assets_dir), target)
             result = release_acceptance.prepare_local(target, assets, root=PROJECT_ROOT, python=_project_python())
@@ -561,6 +568,8 @@ def main(argv=None):
             if args.use_existing_candidate and not args.no_bump:
                 parser.error("--use-existing-candidate 必须与 --no-bump 一起使用")
             options = {"candidate_dir": os.path.abspath(args.assets_dir)} if args.use_existing_candidate else {}
+            if args.staged_only:
+                options["staged_only"] = True
             release(args.level, args.message, no_bump=args.no_bump, tag_suffix=args.tag_suffix, **options)
         return 0
     except (release_acceptance.AcceptanceError, subprocess.TimeoutExpired) as exc:

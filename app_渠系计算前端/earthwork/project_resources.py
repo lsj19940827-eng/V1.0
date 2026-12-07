@@ -201,12 +201,14 @@ def _prepare_payload_resources(payload, project_path, cancel_check):
                 retained_issues.append(prior_issues[key])
                 continue
         if not source.is_absolute() or not _filesystem_path(source).is_file():
-            raise ValueError(f"挖填{role}资源缺失，工程未保存：{source}")
+            if role == "terrain_cache":
+                raise ValueError("工程关联的地形缓存文件缺失，请重新导入地形图后保存工程。")
+            raise ValueError(f"工程关联的文件缺失，请重新导入 {source.name} 后保存工程。")
         source = _resolved_path(source)
         digest = _hash_file(source)
         expected = node.get(hash_field)
         if expected and digest != expected:
-            raise ValueError(f"挖填{role}资源哈希不符，工程未保存：{source}")
+            raise ValueError(f"工程关联文件 {source.name} 已变化，请重新导入后保存工程。")
         extension = _resource_extension(role,source)
         target = resource_dir / (digest + extension)
         _atomic_copy(source, target, digest)

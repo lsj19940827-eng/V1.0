@@ -260,6 +260,10 @@ class SectionResult:
         }
         if compound_params:
             params['section_params'].update(compound_params)
+        if self.section_type == "渡槽-U形" and isinstance(self.raw_result, dict):
+            for key in ("tie_rod_height", "increase_percent"):
+                if self.raw_result.get(key) is not None:
+                    params['section_params'][key] = self.raw_result[key]
         spillway_payload = {}
         if isinstance(self.raw_result, dict):
             spillway_payload = self.raw_result.get('spillway_steep_chute', {}) or {}

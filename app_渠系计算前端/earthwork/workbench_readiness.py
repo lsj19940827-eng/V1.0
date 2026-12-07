@@ -30,6 +30,12 @@ class ReadinessRow:
         return "pending" if self.pending_spans else "excluded"
 
     @property
+    def construction_pending(self) -> bool:
+        return bool(self.schedule_reasons or self.row.status == "pending" or
+                    any(part.status == "pending" for part in self.row.parts) or
+                    set(self.pending_spans) - set(self.terrain_spans))
+
+    @property
     def awaiting_terrain(self) -> bool:
         return bool(self.terrain_spans)
 
@@ -77,6 +83,28 @@ class WorkbenchReadiness:
     @property
     def excluded_count(self) -> int:
         return sum(entry.status == "excluded" for entry in self.rows)
+
+
+def object_readiness_badge(entries, *, design_stale=False, configuration=""):
+    """Show the same measurement state for a single object or a grouped pipe."""
+    entries = tuple(entries)
+    if not entries:
+        return "", "chip"
+    if all(e.status == "excluded" for e in entries):
+        return "本次不计", "chip"
+    if design_stale:
+        return "待更新设计", "warning"
+    if any(e.ready_spans for e in entries):
+        if any(e.pending_spans or e.excluded_spans for e in entries):
+            return "部分可算", "warning"
+        if configuration and configuration != "可算":
+            return configuration, "warning"
+        return "可算", "success"
+    if any(e.awaiting_terrain for e in entries):
+        return "待补地形", "warning"
+    if any(task.action == "aqueduct_frames" for entry in entries for task in entry.row.issues):
+        return "排架待刷新", "warning"
+    return "待补参数", "warning"
 
 
 def _readiness_row(row: PreparationRow, *, terrain_ready: bool, hold_bores_for_terrain: bool,

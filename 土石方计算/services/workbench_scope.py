@@ -2,6 +2,8 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
+from .quantity_terms import construction_field_label, quantity_message
+
 from .contracts import ConstructionInputError, finite_number
 
 
@@ -228,8 +230,9 @@ def _selected_profile_gap(asset):
 
 def missing_construction_fields(asset, *, check_tunnel_section):
     from .layered_excavation import validate_layer_asset
+    from .construction_rules import effective_construction
 
-    construction = asset.get("construction") or {}
+    construction = effective_construction(asset)
     layer = validate_layer_asset(asset)
     tunnel = asset.get("kind") == "tunnel" or asset.get("section_type") in {
         "arch_tunnel", "circular_tunnel", "flat_bottom_tunnel", "horseshoe_tunnel"}
@@ -316,7 +319,8 @@ def calculation_asset_data_issue(network, asset, *, require_profile):
     if bounds and all(value is not None for value in bounds):
         first, last = map(float, bounds)
         if start < first - 1e-7 or end > last + 1e-7:
-            return "missing_alignment", f"施工区段超出实际平面轴线 K{first:.3f}～K{last:.3f}，待补轴线或核对桩号"
+            from .section_scheme_bindings import format_station
+            return "missing_alignment", f"施工区段超出实际平面轴线 {format_station(first, fixed_precision=True)}～{format_station(last, fixed_precision=True)}，待补轴线或核对桩号"
     siphon = asset.get("siphon_axis_choice") or {}
     if siphon.get("status") in {"pending", "mismatch"}:
         return "missing_profile", siphon.get("message") or "倒虹吸纵断面待补"
@@ -334,7 +338,8 @@ def calculation_asset_data_issue(network, asset, *, require_profile):
             first = last = None
         first, last = _record_station(first), _record_station(last)
         if first is not None and last is not None and (start < first - 1e-7 or end > last + 1e-7):
-            return "missing_profile", f"实际纵断面现有 K{first:.3f}～K{last:.3f}，待补施工范围内的设计高程"
+            from .section_scheme_bindings import format_station
+            return "missing_profile", f"实际纵断面现有 {format_station(first, fixed_precision=True)}～{format_station(last, fixed_precision=True)}，待补施工范围内的设计高程"
     return None
 
 
@@ -356,7 +361,7 @@ def preflight_calculation_assets(inputs, *, require_profile):
             issue = calculation_asset_data_issue(network, asset, require_profile=require_profile)
             scheme = (asset.get("section_scheme_binding") or {}).get("scheme_snapshot")
             if not issue and scheme and (missing := missing_scheme_parameters(asset, scheme)):
-                issue = "missing_construction", "本区段采用方案仍需补齐参数：" + "、".join(missing)
+                issue = "missing_construction", "需先补全参数：" + "、".join(dict.fromkeys(map(construction_field_label, missing)))
             if not issue and (route, asset["asset_id"]) in stale:
                 issue = "whole_object_schedule", stale[route, asset["asset_id"]]
             if not issue and (route, asset["asset_id"]) in holds:
@@ -402,7 +407,7 @@ def defer_calculation_assets(inputs, diagnostics):
                   "name": asset.get("name") or asset["asset_id"], "section_type": asset.get("section_type"),
                   "source_type": asset.get("source_type"), "station_start": start,
                   "station_end": end, "station": _record_station(row.get("station")),
-                  "code": row["code"], "reason": row.get("message") or "施工资料待核",
+                  "code": row["code"], "reason": quantity_message(row.get("message") or "施工资料待核"),
                   "scope_status": "automatic_deferred"}
         if row.get("source_asset_id"):
             record["source_asset_id"] = row["source_asset_id"]

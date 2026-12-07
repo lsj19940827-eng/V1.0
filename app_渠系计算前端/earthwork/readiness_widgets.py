@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 STATUS_ROLE = Qt.UserRole + 8
 STATUS_BADGE_ROLE = Qt.UserRole + 10
+SCOPE_REMINDER_ROLE = Qt.UserRole + 12
 STATUS_COLORS = {
     "ready": ("#E8F5F1", "#11644F"),
     "pending": ("#FFF5E6", "#9A5412"),
@@ -38,7 +39,7 @@ class StatusPillDelegate(QStyledItemDelegate):
         width = min(rect.width(), metrics.horizontalAdvance(label) + 14)
         height = min(rect.height(), metrics.height() + 4)
         pill = QRect(rect.x(), rect.center().y() - height // 2, width, height)
-        background, foreground = STATUS_COLORS[status]
+        background, foreground = STATUS_COLORS["pending" if index.data(SCOPE_REMINDER_ROLE) else status]
         painter.save()
         painter.setRenderHint(painter.RenderHint.Antialiasing)
         painter.setPen(Qt.NoPen)
@@ -84,19 +85,20 @@ class ScopeSummary(QWidget):
 
     def set_readiness(self, readiness):
         ready = "资料齐备" if readiness.has_draft else "本次可算"
-        for key, title, count in (("ready", ready, readiness.ready_count),
-                                  ("pending", "待补", readiness.pending_count),
-                                  ("excluded", "本次不计", sum(bool(entry.excluded_spans) for entry in readiness.rows))):
+        for key, title, count in (("ready", ready, sum(entry.ready_parts for entry in readiness.rows)),
+                                  ("pending", "待补", sum(entry.pending_parts for entry in readiness.rows)),
+                                  ("excluded", "本次不计", sum(entry.excluded_parts for entry in readiness.rows))):
             button = self.buttons[key]
-            button.setText(f"{title} {count}")
-            button.setToolTip(f"筛选{title}的区段，再次点击显示全部")
+            button.setText(f"{title} {count} 段")
+            button.setToolTip(f"按计量区段统计，同一建筑物可分为多段。点击筛选{title}的区段，再次点击显示全部")
+            if self.confirmation and key == "pending" and readiness.pending_support:
+                button.setText(f"待补 {count} 段、{len(readiness.pending_support)} 项支护")
+                button.setToolTip("筛选待补区段与未归属的坡面支护，再次点击显示全部")
         self.setAccessibleName(self.text())
 
     def text(self):
-        if self.confirmation:
-            return "　　".join(button.text() + unit for button, unit in
-                               zip(self.buttons.values(), (" 个对象", " 个", " 个")))
-        return "   ·   ".join(button.text() for button in self.buttons.values())
+        separator = "　　" if self.confirmation else "   ·   "
+        return separator.join(button.text() for button in self.buttons.values())
 
 
 class PreparationActions(QTreeWidget):

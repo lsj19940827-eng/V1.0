@@ -266,7 +266,8 @@ def test_trenchless_object_pages_edit_bore_parameters(ui, archive_only, monkeypa
     form = card.form
     assert [(form.itemAt(index, QFormLayout.LabelRole) or form.itemAt(index, QFormLayout.SpanningRole)).widget().text()
             for index in range(form.rowCount()) if form.isRowVisible(index)] == [
-        "管体尺寸（mm）", "公称直径（mm）", "尺寸来源", "沟槽与构造（m）", "每侧预留（m）", "开挖直径（m）", "计量长度", "计量结果",
+        "管体尺寸（mm）", "公称直径 DN（mm）", "尺寸来源", "圆孔开挖参数", "单侧预留（m）",
+        "开挖洞径 = 公称直径 DN + 2 × 单侧预留（均按 m 换算）", "开挖直径（m）", "计量长度", "计量结果",
     ]
     assert not card.nominal_diameter.isReadOnly()
     assert card.nominal_diameter.text() == "800"
@@ -301,7 +302,7 @@ def test_trenchless_object_pages_edit_bore_parameters(ui, archive_only, monkeypa
     assert card.length.text() == "10.000 m · 设计纵断面空间长度" and card.volume.text() == "待计量"
     open_object("钻孔")
     assert card.nominal_diameter.text() == "800"
-    assert card.diameter_edit.text() == "1.5" and not card.save_button.isEnabled()
+    assert card.diameter_edit.text() == "1.5" and card.save_button.isEnabled()
     assert float(card.clearance_edit.text()) == pytest.approx(.35)
     QTest.mouseClick(card.save_button, Qt.LeftButton)
     assert card.first_unapplied_edit() is None
@@ -407,7 +408,7 @@ def test_mixed_workbench_saves_bore_and_recalculates_open_cut_when_terrain_is_re
     QTest.mouseClick(panel.results_page_button, Qt.LeftButton)
     assert panel.calculate_button.isEnabled()
     assert panel.calculate_button.text() == "先算非开挖洞挖"
-    assert "本次可算 1 个对象" in panel.preflight_count.text()
+    assert "本次可算 1 段" in panel.preflight_count.text()
     assert not panel.results_source_button.isHidden()
     assert panel.results_source_button.text() == ("恢复地形" if saved_terrain_missing else "导入地形图")
     assert {panel.result_preflight_table.item(row, 3).text()
@@ -458,7 +459,7 @@ def test_no_terrain_or_measurable_bore_lists_both_missing_inputs(ui):
     panel._refresh_assets()
     QTest.mouseClick(panel.results_page_button, Qt.LeftButton)
     assert not panel.calculate_button.isEnabled()
-    assert "本次可算 0 个对象" in panel.preflight_count.text()
+    assert "本次可算 0 段" in panel.preflight_count.text()
     assert panel.results_source_button.text() == "导入地形图"
     assert "缺少批量计算表公称直径" in panel.results_task_table.topLevelItem(0).text(0)
     QTest.mouseClick(panel.calculate_button, Qt.LeftButton)
@@ -496,8 +497,8 @@ def test_saved_json_and_excel_keep_trenchless_extent_and_reason(tmp_path):
     reopened=json.loads(json_path.read_text(encoding="utf8"))
     assert reopened["excluded_assets"]==payload["excluded_assets"]
     workbook=load_workbook(xlsx_path,data_only=True)
-    assert workbook.sheetnames == ["结构形式汇总", "分建筑物工程量", "结构分类汇总", "线工程量配合"]
-    stripping = list(workbook["线工程量配合"].values)[1:-1]
+    assert workbook.sheetnames == ["结构形式汇总", "分建筑物工程量", "结构分类汇总", "表土剥离区段"]
+    stripping = list(workbook["表土剥离区段"].values)[1:-1]
     assert [(row[2], row[3]) for row in stripping] == [(0., 10.), (20., 30.), (40., 50.)]
     rows=list(workbook["分建筑物工程量"].values)[1:]
     for bore in payload["trenchless_excavation_rows"]:
@@ -508,16 +509,16 @@ def test_saved_json_and_excel_keep_trenchless_extent_and_reason(tmp_path):
     assert group[1:4] == (3, 30., pytest.approx(payload["excavation_volume"]))
     assert total[0] == "全线合计" and total[1:] == group[1:]
     assert all(value is None for value in separator) and title[0] == "非开挖洞挖明细"
-    assert headers == ("线路", "建筑物", "施工方式", "起桩m", "终桩m", "计量长度m", "洞挖量m³",
-                       "公称直径mm", "洞径m", "洞面积m²", "长度依据")
+    assert headers == ("线路", "建筑物", "施工方式", "起桩（m）", "终桩（m）", "计量长度（m）", "洞挖量（m³）",
+                       "公称直径（mm）", "洞径（m）", "洞面积（m²）", "长度依据")
     saved_bores = {row[1]: dict(zip(headers, row)) for row in records}
     for bore in payload["trenchless_excavation_rows"]:
         saved = saved_bores[bore["name"]]
-        assert saved["公称直径mm"] == pytest.approx(1000 * bore["pipe_diameter_m"])
+        assert saved["公称直径（mm）"] == pytest.approx(1000 * bore["pipe_diameter_m"])
         assert saved["线路"] == "测试支管" and saved["施工方式"] == bore["construction_method"]
-        assert saved["起桩m"] == bore["station_start"] and saved["终桩m"] == bore["station_end"]
-        assert saved["长度依据"] == "平面桩号差" and saved["计量长度m"] == bore["length_m"]
-        assert saved["洞挖量m³"] == pytest.approx(bore["trenchless_excavation_volume"])
+        assert saved["起桩（m）"] == bore["station_start"] and saved["终桩（m）"] == bore["station_end"]
+        assert saved["长度依据"] == "平面桩号差" and saved["计量长度（m）"] == bore["length_m"]
+        assert saved["洞挖量（m³）"] == pytest.approx(bore["trenchless_excavation_volume"])
     workbook.close()
     csv_path=tmp_path/"quantities.csv";dxf_path=tmp_path/"quantities.dxf"
     export_section_result(payload,csv_path)

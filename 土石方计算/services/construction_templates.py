@@ -243,7 +243,7 @@ def _excavation_side(offset, floor, top, side, construction):
         raise ConstructionInputError("分级开挖坡必须为非空级段列表")
     points=[[offset,floor]]
     for index,stage in enumerate(stages):
-        height=_number(stage,"height",positive=True)
+        height = None if index == len(stages)-1 and stage.get("height") is None else _number(stage,"height",positive=True)
         slope=_number(stage,"slope",nonnegative=True)
         berm=_number(stage,"berm_width",nonnegative=True)
         end_z=top if index==len(stages)-1 else points[-1][1]+height

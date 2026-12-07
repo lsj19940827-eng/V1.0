@@ -54,8 +54,8 @@ def test_drawing_blanks_cover_two_existing_tunnels_without_any_tunnel_entity(ui,
         assert dialog.drawing_layout.gap_rows == [(0, 1), (1, 2)]
         note = dialog.drawing_gaps.text()
         assert "图面留空 2 处" in note
-        assert "1号无压隧洞" in note and "K0+102 ～ K0+104" in note
-        assert "2号无压隧洞" in note and "K0+106 ～ K0+108" in note
+        assert "1号无压隧洞" in note and "K0+102.000 ～ K0+104.000" in note
+        assert "2号无压隧洞" in note and "K0+106.000 ～ K0+108.000" in note
         assert "纵断面待补" not in note
         assert dialog.apply.isEnabled(), dialog.status.text()
         dialog.apply.click()
@@ -83,7 +83,7 @@ def test_unclassified_drawing_blanks_stay_empty_inside_one_pipe(ui, tmp_path):
         assert dialog.drawing_layout.gap_rows == [(0, 1), (1, 2)]
         note = dialog.drawing_gaps.text()
         assert "图面留空 2 处" in note and "纵断面待补" in note
-        assert "K0+102 ～ K0+104" in note and "K0+106 ～ K0+108" in note
+        assert "K0+102.000 ～ K0+104.000" in note and "K0+106.000 ～ K0+108.000" in note
         assert "隧洞" not in note
         assert dialog.mapped[("N", "A")].gaps == [(102., 104.), (106., 108.)]
         middle = dialog.controls[1][0]
@@ -128,16 +128,16 @@ def test_shared_drawing_origin_keeps_partial_coverage_at_true_stations(ui, tmp_p
         assert len(middle.gaps) == len(expected_gaps)
         for span, expected in zip(middle.gaps, expected_gaps):
             assert span == pytest.approx(expected)
-        assert "K0+102 ～ K0+104　1号无压隧洞" in dialog.drawing_gaps.text()
-        assert "K0+104 ～ K0+104.6　纵断面待补" in dialog.drawing_gaps.text()
+        assert "K0+102.000 ～ K0+104.000　1号无压隧洞" in dialog.drawing_gaps.text()
+        assert "K0+104.000 ～ K0+104.600　纵断面待补" in dialog.drawing_gaps.text()
         assert dialog.mapped[("N", "P3")].gaps[0] == pytest.approx((109.6, 110.))
     finally:
         dialog.close()
 
 
 @pytest.mark.parametrize("downstream, expected", [
-    (102., "两侧管段在 K0+102 相接"),
-    (104., "K0+102 ～ K0+104　工程对象待核对"),
+    (102., "两侧管段在 K0+102.000 相接"),
+    (104., "K0+102.000 ～ K0+104.000　工程对象待核对"),
 ])
 def test_blank_on_sheet_uses_actual_boundaries_of_distinct_assets(ui, tmp_path, downstream, expected):
     data = two_tunnel_route()

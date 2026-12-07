@@ -338,6 +338,7 @@ def test_cancel_map_restoration_preserves_valid_saved_result_and_export_permissi
     assert panel.cancel_button.isEnabled();QTest.mouseClick(panel.cancel_button,Qt.LeftButton)
     gate.set();wait_for(app,lambda:not panel.map_terrain_runner.isRunning())
     assert panel._tin is None and panel._valid and panel.file_delivery_button.isEnabled()
+    assert panel.feedback.state_label.text() == "已取消恢复工程地形"
     assert panel._result==data["last_result"] and "已取消" in panel.messages.toPlainText() and not warnings
 
 
@@ -369,7 +370,7 @@ def test_failed_saved_terrain_restore_retries_same_checked_source_without_stalin
     monkeypatch.setattr(panel, "_ensure_tin", restore)
     panel.from_project_dict(saved)
     wait_for(app, lambda: not panel.map_terrain_runner.isRunning())
-    assert "暂时无法读取地形" in panel.terrain_display_status.text()
+    assert "暂时无法读取地形" in panel.terrain_import_hint.text()
     assert panel.file_delivery_button.isEnabled()
     assert panel._workbench_readiness().action == "retry_terrain"
     assert not panel._workbench_readiness().can_calculate

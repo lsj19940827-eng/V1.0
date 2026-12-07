@@ -108,7 +108,6 @@ def window(monkeypatch, tmp_path):
     monkeypatch.setattr(module.MainWindow, "_init_runtime_services", services)
     monkeypatch.setattr(module.MainWindow, "_build_panel_registry", registry)
     instance = module.MainWindow(context.StartupContext(
-        webengine_mode="standard", webengine_probe_result=None,
         update_checks_enabled=False, is_frozen_runtime=False,
     ))
     # The production constructor creates the menu actions, connects their
@@ -128,7 +127,7 @@ def window(monkeypatch, tmp_path):
 def test_collapsing_navigation_keeps_actions_and_remembers_preference(window):
     button, = window._nav_buttons
     utilities = [widget for widget, _ in window._nav_utility_buttons]
-    titles = ["项目管理", "项目设置", "检查更新"]
+    titles = ["保存", "项目管理 ▾", "计算书信息", "检查更新"]
     assert [widget.text() for widget in utilities] == titles
     assert window._nav_panel.width() == 180
     window.nav_toggle.click()
@@ -139,7 +138,7 @@ def test_collapsing_navigation_keeps_actions_and_remembers_preference(window):
     assert all(not widget.text() and not widget.icon().isNull() for widget in utilities)
     assert window.btn_project.menu() is window.project_menu
     window.nav_toggle.click()
-    assert window._nav_panel.width() == 180 and button.toolButtonStyle() == Qt.ToolButtonTextOnly
+    assert window._nav_panel.width() == 180 and button.toolButtonStyle() == Qt.ToolButtonTextBesideIcon
     assert not window._nav_settings.value("ui/navigationCollapsed", type=bool)
     assert [widget.text() for widget in utilities] == titles
 

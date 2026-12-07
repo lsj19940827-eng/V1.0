@@ -50,7 +50,7 @@ def test_group_combines_route_members_connections_and_saved_bore_without_crossin
     assert set(groups) == {"N", "P"}
     assert groups["P"].members[0][1]["kind"] == "pressure_pipe"
     group = groups["N"]
-    assert group.name == "总干渠" and group.span == "K0+100 ～ K0+111"
+    assert group.name == "总干渠" and group.span == "K0+100.000 ～ K0+111.000"
     assert [asset["asset_id"] for _, asset in group.members] == ["A", "connection", "B"]
     profiles = list(group.read_profiles())
     assert sorted((p["station_start"], p["station_end"]) for p in profiles) == [
@@ -125,7 +125,7 @@ def test_channel_page_plots_separate_design_runs_in_full_route_frame(ui):
         page.show()
         wait_for(app, lambda: len(page.chart._design) == 4)
         assert page.chart._bounds[:2] == (100., 111.)
-        assert "K0+100 ～ K0+111" in page.status.text()
+        assert "K0+100.000 ～ K0+111.000" in page.status.text()
         assert "总干渠" in page.title.text()
         assert sorted((line[0].x(), line[-1].x()) for line in page.chart._design) == [
             (101., 104.), (104., 105.), (105., 107.), (108., 110.),
@@ -159,7 +159,7 @@ def test_bore_only_source_gets_one_route_profile_and_preserves_missing_elevation
     scope, = panel._preparation_channel_profile_items
     entry = panel._preparation_channel_profile_items[scope]
     assert entry.text(0) == "设计纵断面"
-    assert entry.text(2) == "K0+100 ～ K0+110"
+    assert entry.text(2) == "K0+100.000 ～ K0+110.000"
     assert not panel._preparation_pipe_profile_items
     panel._preparation_object_clicked(entry, 0)
     page = panel.route_profile_page

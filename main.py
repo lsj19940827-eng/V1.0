@@ -19,19 +19,9 @@ def main():
     if _root not in sys.path:
         sys.path.insert(0, _root)
 
-    from app_渠系计算前端.bootstrap import run as bootstrap_run
-
     try:
-        exit_code = bootstrap_run()
-        if "--webengine-probe-child" in sys.argv:
-            # 探测进程是一次性的，避免 Qt WebEngine 清理阶段拖住父进程启动。
-            for stream in (sys.stdout, sys.stderr):
-                try:
-                    stream.flush()
-                except Exception:
-                    pass
-            os._exit(int(exit_code))
-        sys.exit(exit_code)
+        from app_渠系计算前端.bootstrap import run as bootstrap_run
+        sys.exit(bootstrap_run())
     except Exception as e:
         import traceback
         try:

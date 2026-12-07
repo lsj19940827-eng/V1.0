@@ -10,7 +10,8 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QStackedWidget, QVBoxLayout, QWidget
 
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
+from tests.workspace_history_host import undo_project, workspace_with_history
 from test_section_scheme_board import _inputs, _scheme, _section
 
 
@@ -24,7 +25,9 @@ def workspace(app, tmp_path, monkeypatch):
     from 土石方计算.services import section_scheme_catalog
     import app_渠系计算前端.earthwork.engineering_drawings_dialog as module
     schemes = [_scheme(), _scheme("road", "道路穿越", .3)]
-    monkeypatch.setattr(section_scheme_catalog, "load_section_schemes", lambda path: deepcopy(schemes))
+    load_catalog = section_scheme_catalog.load_section_schemes
+    monkeypatch.setattr(section_scheme_catalog, "load_section_schemes",
+                        lambda path=None: deepcopy(schemes) if path == tmp_path / "section_schemes.json" else load_catalog(path))
     monkeypatch.setattr(module, "list_drawings", lambda path: [])
     host = QWidget()
     layout = QVBoxLayout(host)
@@ -35,7 +38,7 @@ def workspace(app, tmp_path, monkeypatch):
     second = deepcopy(original["networks"][0]["assets"][0])
     second.update(asset_id="pipe-2", name="第二管道")
     original["networks"][0]["assets"].append(second)
-    board = EngineeringDrawingsDialog(inputs=original, embedded=True,
+    board = workspace_with_history(inputs=original,
         library_path=tmp_path / "catalog.json", preview_callback=lambda data, asset, station, **kw: _section(station))
     stack.addWidget(board)
     stack.addWidget(QWidget())
@@ -64,7 +67,8 @@ def test_embedded_layout_fits_and_core_controls_stay_visible(workspace, app):
     board.parameters_toggle.setChecked(False)
     board._toggle_ranges(False)
     assert board.parameter_panel.isVisible() and board.range_panel.isVisible()
-    assert board.done_button.isVisible() and board.discard_draft_button.isVisible()
+    assert board.done_button.isVisible() and board.discard_draft_button.isHidden()
+    assert not board.discard_draft_button.isEnabled()
 
 
 def test_compact_workspace_keeps_range_and_adoption_actions_inside_view(workspace, app):
@@ -73,13 +77,16 @@ def test_compact_workspace_keeps_range_and_adoption_actions_inside_view(workspac
     app.processEvents()
     assert board.width() == 1100 and board.height() == 600
     assert board.minimumSizeHint().height() <= 600
+    path = "construction.bedding_thickness"
+    board._parameter_edits[path].setText("0.45")
+    board._parameter_changed(path)
     for control in (board.range_panel, board.start_edit, board.end_edit, board.apply_button,
                     board.done_button, board.discard_draft_button):
         assert control.isVisible()
         visible_rect = QRect(control.mapTo(board, QPoint(0, 0)), control.size())
         assert board.rect().contains(visible_rect), (control.objectName(), visible_rect, board.rect())
     before = board.apply_button.mapTo(board, QPoint(0, 0))
-    board.workspace_body_scroll.verticalScrollBar().setValue(board.workspace_body_scroll.verticalScrollBar().maximum())
+    board.parameter_scroll.verticalScrollBar().setValue(board.parameter_scroll.verticalScrollBar().maximum())
     app.processEvents()
     assert board.apply_button.mapTo(board, QPoint(0, 0)) == before
     assert board.parameter_panel.isVisible() and board.range_panel.isVisible()
@@ -156,8 +163,8 @@ def test_apply_undo_emit_detached_complete_snapshots_only(workspace):
     assert emitted[-1] == board.updated_inputs and not board.has_pending_draft()
     emitted[0]["networks"][0]["name"] = "observer change"
     assert board.updated_inputs["networks"][0]["name"] != "observer change"
-    board._undo()
-    assert len(emitted) == 2 and emitted[-1] == before
+    undo_project(board)
+    assert len(emitted) == 1 and serialize_inputs(board.updated_inputs) == serialize_inputs(before)
 
 
 def test_asset_selection_does_not_destroy_draft(workspace):
@@ -290,7 +297,7 @@ def test_workspace_state_json_roundtrip_preserves_raw_draft_without_adoption(wor
     state = json.loads(json.dumps(board.export_workspace_state(), ensure_ascii=False))
     assert state["pending_draft"] is True
     actual = deepcopy(board.updated_inputs)
-    restored = EngineeringDrawingsDialog(inputs=actual, embedded=True, library_path=board.library_path)
+    restored = workspace_with_history(inputs=actual, library_path=board.library_path)
     emitted = []
     restored.inputs_applied.connect(emitted.append)
     try:
@@ -300,7 +307,7 @@ def test_workspace_state_json_roundtrip_preserves_raw_draft_without_adoption(wor
         assert restored._parameter_edits["construction.bedding_thickness"].text() == "厚度待核"
         assert restored._parameter_edits["section.inner_diameter"].text() == "  1.65  "
         assert restored.start_edit.text() == "  K0+225  " and restored.end_edit.text() == "终点待核"
-        assert restored.has_pending_draft() and not restored.has_changes and not restored._history
+        assert restored.has_pending_draft() and not restored.has_changes and not restored.project_host.edit_history.undo
         assert not emitted and restored.updated_inputs == actual
         wrong = deepcopy(state)
         wrong["group_id"] = "different-project-object"

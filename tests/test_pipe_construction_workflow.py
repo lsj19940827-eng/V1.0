@@ -1,4 +1,5 @@
 """Actual task-page navigation, preserved edits and terrain-based pipe lengths."""
+from test_support.pipe_profile_form import PipeProfileSourcesDialog
 from copy import deepcopy
 
 import pytest
@@ -6,7 +7,6 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QPushButton
 
-from app_渠系计算前端.earthwork.pipe_profile_sources import PipeProfileSourcesDialog
 from app_渠系计算前端.earthwork.workbench_parameters import AssetParameterDialog
 from app_渠系计算前端.styles import GLOBAL_STYLE
 from test_section_workbench_simplified_ui import section_workspace
@@ -230,7 +230,7 @@ def test_pipe_standard_sections_open_without_requesting_terrain_or_a_station_cut
     assert not warnings
 
 
-def test_general_and_special_tabs_apply_or_discard_local_edits_before_switch(ui, monkeypatch):
+def test_general_and_special_tabs_preserve_local_edits_until_explicit_apply(ui, monkeypatch):
     from 土石方计算.services.default_section_schemes import ensure_default_section_schemes
 
     app, create, _, warnings = ui
@@ -246,8 +246,9 @@ def test_general_and_special_tabs_apply_or_discard_local_edits_before_switch(ui,
     general.edits[path].setText("x")
     specific_error = general.error.text()
     assert specific_error and not general.save_button.isEnabled()
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
     panel.pipe_tabs.setCurrentIndex(2)
+    assert panel.section_views.currentWidget() is panel.pipe_page
     assert general.isVisible() and general.error.isVisible() and general.error.text() == specific_error
     assert general.edits[path].text() == "x"
     general.edits[path].setText(".61")
@@ -269,12 +270,11 @@ def test_general_and_special_tabs_apply_or_discard_local_edits_before_switch(ui,
     special.edits["start"].setText("102")
     special.edits["end"].setText("105")
 
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
     panel.pipe_tabs.setCurrentIndex(1)
     assert panel.section_views.currentWidget() is panel.pipe_special_page
     assert special.edits["start"].text() == "102"
     assert float(special._inline_editor.fields[path].text()) == .78
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    assert special.save()
     panel.pipe_tabs.setCurrentIndex(1)
     assert [asset["construction"]["working_space_left"] for _, asset in panel._all_assets()] == [.61, .78, .61]
     assert general.isVisible()
@@ -295,12 +295,12 @@ def test_standard_pipe_drawing_fills_the_view_and_opens_a_zoomable_window(ui):
         comparison.show()
         comparison.set_source(schemes["tzk_pipe_b"])
         assert comparison.model.isVisible() and not comparison.source.isVisible()
-        comparison.tabs.setCurrentIndex(1)
+        comparison.tabs.setCurrentIndex(2)
         app.processEvents()
         source = comparison.source
         assert source.isVisible() and not comparison.model.isVisible()
         assert source.width() == comparison.width()
-        assert source.accessibleName() == "亭子口二期标准横断面图"
+        assert source.accessibleName() == "标准横断面图对照"
         assert source.source_path.endswith("tzk_pipe_b.svg")
         assert source._fit_bounds().width() < source.scene().itemsBoundingRect().width()
 
@@ -347,7 +347,7 @@ def test_standard_pipe_drawing_fills_the_view_and_opens_a_zoomable_window(ui):
         app.processEvents()
 
 
-def test_general_pipe_model_enlargement_edits_and_saves_in_the_same_window(ui):
+def test_general_pipe_model_enlargement_edits_and_saves_in_the_same_window(ui, monkeypatch):
     from app_渠系计算前端.earthwork.parameter_section_view import ParameterSectionView
 
     app, create, _, warnings = ui
@@ -375,6 +375,9 @@ def test_general_pipe_model_enlargement_edits_and_saves_in_the_same_window(ui):
     assert field.hasFocus()
     field.setText("0.97")
     assert tuple(model.geometry_model.floor) != floor
+    from qfluentwidgets import MessageBox
+    monkeypatch.setattr(MessageBox, "exec", lambda box: QDialog.Accepted)
+    assert not dialog.isModal()
     dialog.reject()
     app.processEvents()
     assert board.edits[path].text() == "0.91"
@@ -416,7 +419,7 @@ def test_design_profile_entry_targets_second_pipe_when_building_names_repeat(ui,
     assert len(panel._preparation_pipe_profile_items) == 2
     open_pipe_profile(app, panel, ("N", "B"))
     assert panel.pipe_profile_editor.selected_key == ("N", "B")
-    assert panel.pipe_profile_editor._object_display.label.text() == "K0+120 ～ K0+130"
+    assert panel.pipe_profile_editor._object_display.label.text() == "K0+120.000 ～ K0+130.000"
     panel._refresh_assets()
     assert panel.pipe_profile_editor.selected_key == ("N", "B")
     assert panel.preparation_tree.currentItem() is panel._preparation_pipe_profile_items[("N", "B")]
@@ -458,26 +461,28 @@ def test_source_action_prompts_for_special_segment_draft_and_restores_after_reop
     editor.modes["ratio"].click()
     editor.edits["ratio"].setText("15")
     assert panel.pipe_tabs.tabText(0) == "纵断面来源"
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
+    decisions = []
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: decisions.append(True) or "stay")
     panel.pipe_tabs.setCurrentIndex(0)
     assert panel.section_views.currentWidget() is panel.pipe_special_page
-    assert editor.pages.currentIndex() == 1 and editor.edits["ratio"].text() == "15"
-    panel.workbench_calculate.click()
-    assert not panel.runner.isRunning() and panel.section_views.currentWidget() is panel.pipe_special_page
+    assert panel._workspace_has_draft() and decisions == [True]
+    panel.start_calculation()
+    assert not panel.runner.isRunning() and decisions == [True, True]
     reopened = create()
     reopened.from_project_dict(panel.to_project_dict())
     assert reopened.section_views.currentWidget() is reopened.pipe_special_page
-    assert reopened.pipe_segments.edits["ratio"].text() == "15" and not warnings
+    restored = open_pipe_specials(app, reopened)
+    assert restored.edits["ratio"].text() == "15" and not warnings
     legacy = panel.to_project_dict()
     legacy["ui_state"]["workbench_view"] = "section"
     legacy_reopened = create()
     legacy_reopened.from_project_dict(legacy)
     assert legacy_reopened.section_views.currentWidget() is legacy_reopened.pipe_special_page
     assert legacy_reopened.pipe_segments.edits["ratio"].text() == "15"
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "discard")
+    open_pipe_specials(app, panel)
+    editor.cancel_button.click()
     panel.pipe_tabs.setCurrentIndex(0)
-    assert panel.section_views.currentWidget() is panel.pipe_profile_page
-    assert not panel._workspace_has_draft()
+    assert not panel._workspace_has_draft() and decisions == [True, True]
 
 
 def test_unapplied_special_parameter_raw_text_restores_and_can_be_discarded_via_source(ui, monkeypatch):
@@ -499,13 +504,13 @@ def test_unapplied_special_parameter_raw_text_restores_and_can_be_discarded_via_
     assert restored._inline_editor.has_changes()
     assert reopened._inputs["networks"][0]["assets"][0]["construction"]["working_space_left"] == .2
     seen = []
-    def discard():
-        seen.append(True)
-        return "discard"
-    monkeypatch.setattr(reopened, "_draft_leave_decision", discard)
+    monkeypatch.setattr(reopened, "_draft_leave_decision", lambda: seen.append(True) or "review")
     reopened.pipe_tabs.setCurrentIndex(0)
-    assert seen and not reopened._workspace_has_draft()
-    assert reopened.section_views.currentWidget() is reopened.pipe_profile_page and not warnings
+    assert reopened._workspace_has_draft()
+    assert seen == [True] and reopened.section_views.currentWidget() is reopened.pipe_special_page
+    assert restored._inline_editor.fields[path].text() == "-"
+    restored.cancel_button.click()
+    assert not reopened._workspace_has_draft() and not warnings
 
 
 @pytest.mark.parametrize("reopen", (False, True))
@@ -542,6 +547,7 @@ def test_adopting_cover_in_route_profile_prepares_real_length_and_preview_cancel
     profile.depth.setValue(2)
     monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
     panel.pipe_tabs.setCurrentIndex(1)
+    assert panel.section_views.currentWidget() is panel.pipe_profile_page
     assert profile.source.currentData() == "cover" and profile.depth.value() == 2
     profile.preview_cover.click()
     wait_for(app,lambda:not panel.runner.isRunning())
@@ -577,7 +583,7 @@ def test_adopting_cover_in_route_profile_prepares_real_length_and_preview_cancel
     current = panel._all_assets()[0][1]
     assert pending_part == in_flight and current is not pending_part
     assert current["pipe_profile_choice"]=="cover_depth"
-    assert "整条管轴 10 m" in panel.pipe_segments.general.text()
+    assert "10 m" in panel.pipe_segments.general.text() and panel.pipe_scope.currentIndex() == 1
     panel.pipe_tabs.setCurrentIndex(0)
     assert profile.axis_length.text() == "管轴全长 10.000 m"
     assert current.get("design_profile"),panel.messages.toPlainText()
@@ -604,7 +610,7 @@ def test_applying_adopted_cover_depth_generates_a_missing_current_axis(ui, terra
     open_pipe_profile(app, panel)
     editor = panel.pipe_profile_editor
     editor.apply.click()
-    assert editor.status.text() == "覆土管轴待生成" and editor._preview.isHidden()
+    assert "导入地形图" in editor.status.text() and editor.import_terrain.isVisible() and editor._preview.isHidden()
     assert not panel.runner.isRunning()
     panel.load_terrain_path(terrain_file)
     wait_for(app, lambda: not panel.runner.isRunning())
@@ -678,15 +684,14 @@ def test_switching_objects_reuses_pipe_preparation_and_keeps_drafts(ui, monkeypa
     board = open_pipe_specials(app, panel)
     board.open_add()
     board.edits["start"].setText("102")
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
+    decisions = []
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: decisions.append(True) or "stay")
     panel._open_section_preparation_item("channel", "A")
-    assert panel.section_views.currentWidget() is panel.pipe_special_page
-    assert board.edits["start"].text() == "102"
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "discard")
-    panel._open_section_preparation_item("channel", "A")
-    assert panel.section_views.currentWidget() is panel.section_scroll
+    assert panel.section_views.currentWidget() is panel.section_scroll and panel._workspace_has_draft()
     select_object(app, panel)
     open_pipe_specials(app, panel)
+    assert board.edits["start"].text() == "102" and not decisions
+    board.cancel_button.click()
     assert board.first_unapplied_edit() is None and len(prepared) == 1
     assert panel._show_pipe_specials("other_pipe", "A")
     assert len(prepared) == 1
@@ -713,6 +718,7 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
         for asset in network["assets"]:
             asset["construction"]["burial_mode"] = "actual_axis"
             asset["design_profile"] = design_axis(asset)
+            asset["profile_source_file"] = {"path": "profile.dxf", "layer": "axis", "station_offset_m": 12.5}
     for crossing in project["excluded"]:
         crossing["trenchless_route_profile"] = design_axis(crossing)
     panel._inputs = project
@@ -741,13 +747,15 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
         assert panel.pipe_general.isVisible() and panel.pipe_general._members == (member,)
         assert not panel.pipe_segments.isVisible() and not panel.pipe_profile_editor.isVisible()
         assert panel.preparation_tree.currentItem() is panel._preparation_items[member]
+        for hint in (panel.preparation_tree.currentItem().toolTip(0), panel.pipe_span.toolTip()):
+            assert "起桩偏移 12.5 m" in hint and "图层 axis" in hint
 
     panel._preparation_pipe_special_items[scopes].setExpanded(False)
     panel._refresh_assets()
     assert not panel._preparation_pipe_special_items[scopes].isExpanded()
 
     board = open_pipe_specials(app, panel, scopes)
-    assert "K0+000 ～ K0+050" in panel.pipe_special_span.text()
+    assert "K0+000.000 ～ K0+050.000" in panel.pipe_special_span.text()
     assert board._member_identities == members
     assert board.table.rowCount() == 0
     assert not panel.pipe_general.isVisible() and not panel.pipe_profile_editor.isVisible()
@@ -755,7 +763,7 @@ def test_one_profile_and_special_entry_cover_pipe_runs_separated_by_trenchless_s
     open_pipe_profile(app, panel, members[1])
     profile = panel.pipe_profile_editor
     assert profile.selected_key == profile_scope
-    assert profile._object_display.label.text() == "K0+000 ～ K0+050"
+    assert profile._object_display.label.text() == "K0+000.000 ～ K0+050.000"
     wait_for(app, lambda: bool(profile._preview.chart._design))
     assert sorted((stations[0], stations[-1]) for stations, _ in profile._preview._profiles) == [
         (0., 10.), (10., 20.), (20., 30.), (30., 40.), (40., 50.),
@@ -788,19 +796,83 @@ def test_switching_between_overlapping_scopes_applies_or_discards_the_selected_s
     general = panel.pipe_general
     path = "construction.working_space_left"
     general.edits[path].setText(".73")
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    decisions = []
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: decisions.append(True) or "apply")
     open_pipe_object(app, panel)
+    assert general.export_drafts() and not decisions
+    assert all(panel._pipe_entry(*key)[2]["construction"].get("working_space_left") != .73 for key in members)
+    assert panel._require_applied_workspace() and decisions == [True]
     assert all(panel._pipe_entry(*key)[2]["construction"]["working_space_left"] == .73 for key in members)
     assert not general.export_drafts()
 
     panel._open_section_preparation_item(*middle)
     general.edits[path].setText(".41")
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
-    panel._show_pipe_specials(*scopes)
-    assert panel.section_views.currentWidget() is panel.pipe_page
-    assert general._members == (middle,) and general.edits[path].text() == ".41"
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "discard")
     assert panel._show_pipe_specials(*scopes)
+    assert panel.section_views.currentWidget() is panel.pipe_special_page and general.export_drafts()
+    panel._open_section_preparation_item(*middle)
+    assert general._members == (middle,) and general.edits[path].text() == ".41"
+    general.cancel_button.click()
     assert not general.export_drafts()
     assert panel._pipe_entry(*middle)[2]["construction"]["working_space_left"] == .73
+    assert decisions == [True] and not warnings
+
+
+def test_workbench_keyboard_restores_deleted_special_station_draft_row(ui):
+    app, create, _, _ = ui
+    panel = create()
+    panel._inputs = inputs(pipe=True)
+    panel._refresh_assets()
+    board = open_pipe_specials(app, panel)
+    board.open_add()
+    board.modes["station"].click()
+    board.station_edits[0]["start"].setText("101")
+    board.station_edits[0]["end"].setText("102")
+    board._add_station_row()
+    board.station_edits[1]["start"].setText("104")
+    board.station_edits[1]["end"].setText("105")
+    board._remove_station_row(0)
+    assert [edits["start"].text() for edits in board.station_edits] == ["104"]
+    edit = board.station_edits[0]["start"]
+    edit.setFocus()
+    edit.end(False)
+    QTest.keyClicks(edit, ".5")
+    QTest.keyClick(edit, Qt.Key_Z, Qt.ControlModifier)
+    assert edit.text() == "104" and len(board.station_edits) == 1
+    QTest.keyClick(edit, Qt.Key_Y, Qt.ControlModifier)
+    assert edit.text() == "104.5" and len(board.station_edits) == 1
+    QTest.keyClick(edit, Qt.Key_Z, Qt.ControlModifier)
+    panel.setFocus()
+    QTest.keyClick(panel, Qt.Key_Z, Qt.ControlModifier)
+    assert [edits["start"].text() for edits in board.station_edits] == ["101", "104"]
+    QTest.keyClick(panel, Qt.Key_Y, Qt.ControlModifier)
+    assert [edits["start"].text() for edits in board.station_edits] == ["104"]
+
+
+def test_pipe_section_locates_measured_station_in_current_scope(ui, terrain_file, monkeypatch):
+    app, create, _, warnings = ui
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    panel = create()
+    panel._inputs = inputs(pipe=True)
+    panel._inputs["networks"][0]["assets"][0]["construction"]["topsoil_stripping_thickness_m"] = .1
+    panel._refresh_assets()
+    panel.load_terrain_path(terrain_file)
+    wait_for(app, lambda: not panel.runner.isRunning())
+    assert panel._tin is not None, panel.messages.toPlainText()
+    open_pipe_object(app, panel)
+    comparison = panel.pipe_general.comparison
+    assert comparison.station_tools.isHidden()
+    comparison.tabs.setCurrentIndex(1)
+    wait_for(app, lambda: not panel.runner.isRunning())
+    assert comparison.station_tools.isVisible() and comparison.measured.isVisible()
+    assert comparison.measured.section_record, [item.toPlainText() for item in comparison.measured.scene().items()
+                                               if hasattr(item, "toPlainText")]
+    assert comparison.measured.section_record["station"] == pytest.approx(105)
+    assert any(item.text() == "机械夯填厚度（管顶正上方） 0.800 m"
+               for item in comparison.measured.scene().items() if hasattr(item, "text"))
+    comparison.station.setText("K0+108.000")
+    comparison.station.returnPressed.emit()
+    wait_for(app, lambda: not panel.runner.isRunning())
+    assert comparison.measured.section_record["station"] == pytest.approx(108)
+    comparison.tabs.setCurrentIndex(2)
+    assert comparison.station_tools.isHidden() and comparison.source.isVisible()
     assert not warnings

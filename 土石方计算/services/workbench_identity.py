@@ -94,6 +94,29 @@ def result_contract_is_current(payload):
     if recorded!=snapshot.get("calculation_contract"):
         return False
     source=snapshot.get("workbench") or {}
+    configured_bodies = {(str(route.get("route_id",route.get("network_id",route.get("name",f"route-{i}")))),
+                          asset.get("asset_id")): asset["section"]["aqueduct_body"]
+                         for i,route in enumerate(source.get("networks", []),1)
+                         for asset in route.get("assets", []) if asset.get("section", {}).get("aqueduct_body") is not None}
+    measured_bodies = [(row, configured_bodies[key]) for row in payload.get("assets", [])
+                       if (key := (row.get("route_id"), row.get("original_asset_id", row.get("asset_id")))) in configured_bodies]
+    if measured_bodies or "aqueduct_body_policy" in snapshot or payload.get("aqueduct_body_spans"):
+        from .aqueduct_body_takeoff import POLICY
+        spans = payload.get("aqueduct_body_spans")
+        if (snapshot.get("aqueduct_body_policy") != POLICY or payload.get("aqueduct_body_policy") != POLICY
+                or not isinstance(spans, list)):
+            return False
+        if not spans:
+            # A measuring slice can consist entirely of an inlet or outlet transition.
+            try:
+                if not measured_bodies or any(min(row["station_end"], body["station_end"])
+                        - max(row["station_start"], body["station_start"]) > 1e-8 for row, body in measured_bodies):
+                    return False
+            except (KeyError, TypeError):
+                return False
+    from .aqueduct_substructure_takeoff import schedule_matches_source
+    if not schedule_matches_source(payload, snapshot, source):
+        return False
     if (any(p.get("associated_pier_occupancy") for p in source.get("pits", []))
             and snapshot.get("aqueduct_pier_earthwork_policy") != AQUEDUCT_PIER_EARTHWORK_POLICY):
         return False

@@ -16,7 +16,7 @@ from app_渠系计算前端.batch import panel as module
 @pytest.fixture
 def panel(monkeypatch):
     app = QApplication.instance() or QApplication([])
-    for name in ('success', 'warning', 'info', 'error'):
+    for name in ('warning', 'info', 'error'):
         monkeypatch.setattr(module.InfoBar, name, lambda *a, **k: None)
     monkeypatch.setattr(module, 'fluent_question', lambda *a, **k: True)
     monkeypatch.setattr(module, 'fluent_info', lambda *a, **k: None)
@@ -279,8 +279,9 @@ def test_merged_input_operations_mark_project_dirty_and_invalidate_results(panel
 def test_cancelled_input_action_keeps_existing_results_valid(panel, monkeypatch):
     from app_渠系计算前端.water_profile.panel import WaterProfilePanel
     merged = WaterProfilePanel()
-    populate(merged._batch_backend, 1)
-    merged._batch_backend.input_table.selectRow(0)
+    populate(merged._batch_backend, 2)
+    table = merged._batch_backend.input_table
+    table.setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, table.columnCount() - 1), True)
     merged._section_sync_ready = True
     changes = []
     merged.data_changed.connect(lambda: changes.append(1))
@@ -289,7 +290,7 @@ def test_cancelled_input_action_keeps_existing_results_valid(panel, monkeypatch)
         merged._on_section_input_action(merged._batch_backend._del_row)
         assert merged._section_sync_ready
         assert changes == []
-        assert merged._batch_backend.input_table.rowCount() == 1
+        assert table.rowCount() == 2
     finally:
         merged.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

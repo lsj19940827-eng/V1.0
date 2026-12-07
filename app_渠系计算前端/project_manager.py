@@ -10,7 +10,8 @@ from datetime import datetime
 from typing import Optional, Any, Dict, List, TYPE_CHECKING, Set
 
 from PySide6.QtCore import QObject, Signal, QTimer, QSettings
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QApplication
+from qfluentwidgets import InfoBar
 
 from app_渠系计算前端.styles import fluent_save_discard_cancel
 
@@ -61,6 +62,13 @@ class ProjectManager(QObject):
     status_message = Signal(str)        # 状态栏消息
     project_open_progress = Signal(str, bool)  # 阶段提示，是否可取消
 
+    def _report_error(self, title, message):
+        window = self.parent() or QApplication.activeWindow()
+        if window is not None:
+            InfoBar.error(title, message, parent=window, duration=10000)
+        else:
+            debug_print(f"{title}：{message}")
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
@@ -86,6 +94,7 @@ class ProjectManager(QObject):
         self._pressure_pipe_manager: Optional["PressurePipeManager"] = None
 
         # ---- 自动保存定时器 ----
+        self._backup_offered = False
         self._auto_save_timer = QTimer(self)
         self._auto_save_timer.setInterval(AUTO_SAVE_INTERVAL_MS)
         self._auto_save_timer.timeout.connect(self._do_auto_save)
@@ -233,7 +242,7 @@ class ProjectManager(QObject):
             if not project_slot or project_slot in exclude_slots:
                 continue
             panel = self._panel_registry.get(descriptor.key) if create_missing else self._panel_registry.get_existing(descriptor.key)
-            entries.append((project_slot, panel, descriptor.attr_name))
+            entries.append((project_slot, panel, getattr(descriptor, "title", descriptor.attr_name)))
         return entries
 
     # ----------------------------------------------------------------
@@ -261,6 +270,9 @@ class ProjectManager(QObject):
         """启动自动保存定时器"""
         if not self._auto_save_timer.isActive():
             self._auto_save_timer.start()
+            if not self._backup_offered:
+                self._backup_offered = True
+                QTimer.singleShot(0, self, self.offer_interrupted_backup)
 
     def stop_auto_save(self):
         """停止自动保存定时器"""
@@ -283,8 +295,10 @@ class ProjectManager(QObject):
 
             def saved(path):
                 # 自动保存只生成恢复副本，永远不确认正式工程已保存。
-                if snapshot.generation == self.session.generation:
-                    self.status_message.emit(f"自动保存完成: {os.path.basename(path)}")
+                if (self._is_dirty and snapshot.generation == self.session.generation
+                        and snapshot.revision > self.session.saved_revision):
+                    self.status_message.emit("已自动备份（原项目未保存）")
+                    self._backup_settings().setValue("recovery/pending", path)
                 self._cleanup_old_auto_saves(os.path.dirname(path))
 
             def failed(error):
@@ -322,11 +336,15 @@ class ProjectManager(QObject):
             if not hasattr(runner, 'wait') or not runner.wait(remaining):
                 return False
         remaining = max(0, int((deadline - time.monotonic()) * 1000))
-        return self.finish_background_save(remaining)
+        finished = self.finish_background_save(remaining)
+        if finished:
+            self._backup_settings().remove("recovery/pending")
+        return finished
 
     def _confirm_saved(self, snapshot: ProjectSnapshot) -> None:
         """旧快照不能清除保存过程中产生的新修改。"""
         if self.session.confirm_saved(snapshot):
+            self._backup_settings().remove("recovery/pending")
             self._clear_dirty()
 
     def _cleanup_old_auto_saves(self, auto_dir: str):
@@ -352,6 +370,34 @@ class ProjectManager(QObject):
                         pass
         except OSError:
             pass
+
+    @staticmethod
+    def _backup_settings():
+        return QSettings("ShuiFa", "QuxiDesign")
+
+    def recover_backup(self, path=None):
+        directory = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), AUTO_SAVE_DIR)
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self.parent(), "恢复自动备份", directory, PROJECT_FILTER)
+        if not path or not self._check_save_before_close():
+            return False
+        try:
+            self._apply_project_transaction(ProjectCodec.read(path), "", normalized=True)
+        except Exception as exc:
+            self._report_error("恢复备份失败", str(exc))
+            return False
+        self._current_path = ""
+        self.mark_dirty()
+        self.project_changed.emit("")
+        self.status_message.emit("已恢复自动备份，可另存为工程")
+        return True
+
+    def offer_interrupted_backup(self):
+        path = self._backup_settings().value("recovery/pending", "", str)
+        if path and os.path.isfile(path):
+            from app_渠系计算前端.styles import fluent_question
+            if fluent_question(self.parent(), "恢复上次工作", f"发现未保存的自动备份：{os.path.basename(path)}", "恢复备份", "暂不恢复"):
+                self.recover_backup(path)
 
     def _get_auto_save_path(self) -> str:
         """获取自动保存文件路径"""
@@ -386,10 +432,13 @@ class ProjectManager(QObject):
             return False
 
         try:
-            self._apply_project_transaction(ProjectCodec.normalize({}), "")
+            from dataclasses import asdict
+            from app_渠系计算前端.report_meta import new_project_meta
+            self._apply_project_transaction(ProjectCodec.normalize({"report_meta": asdict(new_project_meta())}), "")
         except Exception as exc:
-            QMessageBox.critical(None, '新建失败', str(exc))
+            self._report_error('新建失败', str(exc))
             return False
+        self._backup_settings().remove("recovery/pending")
         self._current_path = ""
         self._clear_dirty()
         self.project_changed.emit("")
@@ -491,7 +540,7 @@ class ProjectManager(QObject):
             path, _ = QFileDialog.getOpenFileName(
                 None,
                 "打开项目",
-                "",
+                self._backup_settings().value("files/project_dir", "", str),
                 PROJECT_FILTER
             )
             if not path:
@@ -499,7 +548,7 @@ class ProjectManager(QObject):
 
         # 检查文件是否存在
         if not os.path.exists(path):
-            QMessageBox.warning(None, "错误", f"文件不存在：\n{path}")
+            self._report_error("错误", f"文件不存在：\n{path}")
             return False
 
         # 加载项目
@@ -508,7 +557,7 @@ class ProjectManager(QObject):
             self._confirm_project_open(path)
             return True
         except Exception as e:
-            QMessageBox.critical(None, "加载失败", f"无法加载项目文件：\n{e}")
+            self._report_error("加载失败", f"无法加载项目文件：\n{e}")
             return False
 
     def open_project_async(self, path: Optional[str] = None) -> bool:
@@ -517,7 +566,7 @@ class ProjectManager(QObject):
             self.status_message.emit("已有工程正在打开，可等待或取消当前打开操作。")
             return False
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self.parent(), "打开项目", "", PROJECT_FILTER)
+            path, _ = QFileDialog.getOpenFileName(self.parent(), "打开项目", self._backup_settings().value("files/project_dir", "", str), PROJECT_FILTER)
             if not path:
                 return False
         try:
@@ -599,6 +648,7 @@ class ProjectManager(QObject):
         return True
 
     def _confirm_project_open(self, path: str) -> None:
+        self._backup_settings().remove("recovery/pending")
         self._current_path = path
         self._clear_dirty()
         self._add_recent_project(path)
@@ -612,25 +662,41 @@ class ProjectManager(QObject):
         """保存项目（如果是新项目则另存为），返回是否成功"""
         if not self._current_path:
             return self.save_as_project()
+        had_drafts = self._apply_earthwork_before_save()
+        if had_drafts is None:
+            return False
 
         try:
             snapshot = self._save_to_file(self._current_path)
             self._confirm_saved(snapshot)
-            self.status_message.emit(f"已保存: {os.path.basename(self._current_path)}")
+            self.status_message.emit("已应用修改并保存工程" if had_drafts else f"已保存: {os.path.basename(self._current_path)}")
             return True
         except Exception as e:
-            QMessageBox.critical(None, "保存失败", f"无法保存项目：\n{e}")
+            self._report_error("保存失败", f"无法保存项目：\n{e}")
             return False
+
+    def _apply_earthwork_before_save(self):
+        panel = self._get_panel("earthwork_panel", create_missing=False)
+        if not panel or not getattr(panel, "_workspace_has_draft", lambda: False)():
+            return False
+        window = panel.window()
+        index = getattr(window, "_panel_stack_indexes", {}).get("earthwork")
+        if index is not None and window.stack.currentIndex() != index:
+            return False
+        return True if panel._require_applied_workspace(apply_all=True) else None
 
     def save_as_project(self) -> bool:
         """另存为项目，返回是否成功"""
+        had_drafts = self._apply_earthwork_before_save()
+        if had_drafts is None:
+            return False
         # 生成默认文件名
         default_name = self._generate_default_filename()
 
         path, _ = QFileDialog.getSaveFileName(
             None,
             "另存为项目",
-            default_name,
+            os.path.join(self._backup_settings().value("files/project_dir", "", str), default_name),
             PROJECT_FILTER
         )
         if not path:
@@ -660,7 +726,7 @@ class ProjectManager(QObject):
             self._confirm_saved(snapshot)
             self._add_recent_project(path)
             self.project_changed.emit(path)
-            self.status_message.emit(f"已保存: {os.path.basename(path)}")
+            self.status_message.emit("已应用修改并保存工程" if had_drafts else f"已保存: {os.path.basename(path)}")
             return True
         except Exception as e:
             if marker_reset_applied and water_profile_panel and hasattr(water_profile_panel, "set_first_success_auto_jump_marker"):
@@ -670,7 +736,7 @@ class ProjectManager(QObject):
                     )
                 except Exception:
                     pass
-            QMessageBox.critical(None, "保存失败", f"无法保存项目：\n{e}")
+            self._report_error("保存失败", f"无法保存项目：\n{e}")
             return False
 
     def _generate_default_filename(self) -> str:
@@ -697,6 +763,10 @@ class ProjectManager(QObject):
     # ----------------------------------------------------------------
     def _check_save_before_close(self) -> bool:
         """关闭/新建/打开前检查是否需要保存，返回是否继续"""
+        panel = self._get_panel("earthwork_panel", create_missing=False)
+        resolve_drafts = getattr(panel, "_require_applied_workspace", None)
+        if resolve_drafts is not None and not resolve_drafts():
+            return False
         debug_print(f"[DEBUG] _check_save_before_close called, _is_dirty={self._is_dirty}")
         if not self._is_dirty:
             return True
@@ -806,7 +876,7 @@ class ProjectManager(QObject):
                 data["merged_panel"] = water_profile_data
                 data["water_profile_panel"] = water_profile_data
             except Exception as e:
-                raise RuntimeError(f"收集水面线数据失败：{e}") from e
+                raise RuntimeError(f"保存水面线数据时出错：{e}") from e
 
         # ---- 批量面板（双写窗口：优先真实batch_panel，否则写兼容块）----
         batch_panel = self._get_panel("batch_panel", create_missing=False)
@@ -814,7 +884,7 @@ class ProjectManager(QObject):
             try:
                 data["batch_panel"] = batch_panel.to_project_dict()
             except Exception as e:
-                raise RuntimeError(f"收集批量计算数据失败：{e}") from e
+                raise RuntimeError(f"保存批量计算数据时出错：{e}") from e
         elif isinstance(water_profile_data, dict):
             compat_batch = water_profile_data.get("batch_panel_compat")
             if isinstance(compat_batch, dict) and compat_batch:
@@ -831,29 +901,29 @@ class ProjectManager(QObject):
                 try:
                     data[key] = panel.to_project_dict()
                 except Exception as e:
-                    raise RuntimeError(f"收集 {label} 数据失败：{e}") from e
+                    raise RuntimeError(f"保存{label}数据时出错：{e}") from e
 
         # ---- Manager 数据 ----
         if self._siphon_manager:
             try:
                 data["siphon_manager_data"] = self._siphon_manager.to_dict()
             except Exception as e:
-                raise RuntimeError(f"收集倒虹吸管理数据失败：{e}") from e
+                raise RuntimeError(f"保存倒虹吸数据时出错：{e}") from e
 
         if self._pressure_pipe_manager:
             try:
                 data["pressure_pipe_manager_data"] = self._pressure_pipe_manager.to_dict()
             except Exception as e:
-                raise RuntimeError(f"收集有压管道管理数据失败：{e}") from e
+                raise RuntimeError(f"保存有压管道数据时出错：{e}") from e
 
-        # ---- 项目设置（report_meta）双写：存入 .qxproj 同时保留 QSettings ----
+        # ---- 工程计算书信息随工程快照保存 ----
         try:
             from app_渠系计算前端.report_meta import load_meta
             meta = load_meta()
             from dataclasses import asdict
             data["report_meta"] = asdict(meta)
         except Exception as e:
-            raise RuntimeError(f"收集项目设置失败：{e}") from e
+            raise RuntimeError(f"保存计算书信息时出错：{e}") from e
 
         return data
 
@@ -965,7 +1035,7 @@ class ProjectManager(QObject):
             except Exception as e:
                 raise RuntimeError(f"恢复有压管道管理数据失败：{e}") from e
 
-        # ---- 项目设置（report_meta）双写：从 .qxproj 恢复并同步到 QSettings ----
+        # ---- 恢复当前工程的计算书信息 ----
         if data.get("report_meta"):
             try:
                 from app_渠系计算前端.report_meta import ReportMeta, save_meta
@@ -997,6 +1067,7 @@ class ProjectManager(QObject):
 
     def _add_recent_project(self, path: str):
         """添加项目到最近项目列表"""
+        self._backup_settings().setValue("files/project_dir", os.path.dirname(os.path.abspath(path)))
         # 移除已存在的相同路径
         if path in self._recent_projects:
             self._recent_projects.remove(path)

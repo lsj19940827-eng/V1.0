@@ -181,6 +181,10 @@ def _install_cad_tools_import_stubs():
     qfluent.FluentIcon = _FluentIconStub()
 
     app_pkg = types.ModuleType("app_\u6e20\u7cfb\u8ba1\u7b97\u524d\u7aef")
+    export_utils = types.ModuleType("app_渠系计算前端.export_utils")
+    export_utils.ask_open_file = lambda *args, **kwargs: None
+    export_utils.choose_export_path = lambda *args, **kwargs: ""
+    sys.modules[export_utils.__name__] = export_utils
     water_profile_pkg = types.ModuleType("app_\u6e20\u7cfb\u8ba1\u7b97\u524d\u7aef.water_profile")
     styles_mod = types.ModuleType("app_\u6e20\u7cfb\u8ba1\u7b97\u524d\u7aef.styles")
     styles_mod.auto_resize_table = lambda *args, **kwargs: None
@@ -198,6 +202,7 @@ def _install_cad_tools_import_stubs():
     helpers_mod.make_pressure_pipe_identity = lambda *args, **kwargs: ""
 
     sys.modules["推求水面线"] = types.ModuleType("推求水面线")
+    sys.modules["推求水面线"].__path__ = [str(Path(__file__).resolve().parents[1] / "推求水面线")]
     sys.modules["推求水面线.utils"] = types.ModuleType("推求水面线.utils")
     models_pkg = types.ModuleType("models")
     data_models_mod = types.ModuleType("models.data_models")
@@ -228,6 +233,7 @@ def _install_cad_tools_import_stubs():
 @isolated_imports
 def _load_cad_tools():
     patched_names = [
+        "app_渠系计算前端.export_utils",
         "PySide6",
         "PySide6.QtWidgets",
         "PySide6.QtCore",

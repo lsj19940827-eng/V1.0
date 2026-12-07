@@ -106,9 +106,13 @@ class _Table:
     def __init__(self, column_count):
         self._column_count = column_count
         self._rows = []
+        self.hidden_columns = {}
 
     def rowCount(self):
         return len(self._rows)
+
+    def setColumnHidden(self, column, hidden):
+        self.hidden_columns[column] = hidden
 
     def columnCount(self):
         return self._column_count

@@ -11,12 +11,23 @@ from .batch_cover_profiles import DEFAULT_WORKBENCH_COVER_M
 
 
 _BODY_ONLY_NOTES = ("计量构件为槽身", "尚未输入渡槽拉杆、支承、墩台或基础离散构件；当前仅有槽身量，不能作为完整渡槽工程量")
+_PROFILE_BODY_NOTE = "槽身按水面线净空和用户厚度计量；拉杆、支承、墩台及基础按离散构件输入计量，未输入的构件仍属缺项"
+_PARAMETRIC_BODY_NOTE = "槽身按实际布跨计算标准段、端肋、加腋和拉杆混凝土。"
+_SUBSTRUCTURE_NOTE = "下部结构按墩分项计量，明挖基础、垫层和土石方按独立基坑计量。"
 
 
 def refresh_aqueduct_component_note(asset):
-    notes = [note for note in asset.get("quantity_scope_notes", []) if note not in _BODY_ONLY_NOTES]
-    if not (asset.get("section") or {}).get("discrete_components"):
+    section = asset.get("section") or {}
+    notes = [note for note in asset.get("quantity_scope_notes", []) if note not in (*_BODY_ONLY_NOTES, _PARAMETRIC_BODY_NOTE, _SUBSTRUCTURE_NOTE)]
+    substructure = (section.get("aqueduct_frame_layout") or {}).get("schema_version") == 2
+    if section.get("aqueduct_body") is not None:
+        notes = [note for note in notes if note != _PROFILE_BODY_NOTE]
+        notes.append(_PARAMETRIC_BODY_NOTE)
+    elif not section.get("discrete_components") and not substructure:
         notes.append(_BODY_ONLY_NOTES[0])
+    if substructure:
+        notes = [note for note in notes if note != _PROFILE_BODY_NOTE]
+        notes.append(_SUBSTRUCTURE_NOTE)
     if notes or "quantity_scope_notes" in asset:
         asset["quantity_scope_notes"] = notes
 

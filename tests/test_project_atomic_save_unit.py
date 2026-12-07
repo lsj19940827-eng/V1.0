@@ -37,7 +37,7 @@ def test_failed_write_preserves_original_project_and_cleans_temp(manager, tmp_pa
         monkeypatch.setattr(module.os, "replace", deny_replace)
     errors = []
     messages = []
-    monkeypatch.setattr(module.QMessageBox, "critical", lambda *_args: errors.append(_args[-1]))
+    monkeypatch.setattr(manager, "_report_error", lambda *_args: errors.append(_args[-1]))
     manager.status_message.connect(messages.append)
     manager._current_path = str(path)
     manager.mark_dirty()

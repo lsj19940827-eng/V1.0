@@ -1,5 +1,7 @@
 """One main-program page for terrain, construction sections and quantities."""
 from __future__ import annotations
+
+from app_渠系计算前端.export_utils import choose_export_directory, choose_input_path
 import copy
 import hashlib
 import json
@@ -18,24 +20,30 @@ from PySide6.QtCore import Qt,Signal
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,
     QComboBox,QFileDialog,QTableWidget,QTableWidgetItem,QHeaderView,
     QDoubleSpinBox,QSlider,QMenu,QDialog,QDialogButtonBox,
-    QFormLayout,QCheckBox,QInputDialog,QGroupBox)
+    QFormLayout,QCheckBox,QGroupBox,QTabWidget)
 from qfluentwidgets import InfoBar, InfoBarPosition
 
-from app_渠系计算前端.styles import file_action_prompt, fluent_info
+from app_渠系计算前端.styles import file_action_prompt, fluent_info, order_dialog_actions
 from app_渠系计算前端.task_runner import TaskRunner
+from 土石方计算.services.quantity_terms import quantity_message as display_text
 from 土石方计算.services.workbench_diagnostics import TerrainSourceChanged, TerrainUnavailable
+from .workbench_history import records_edit
 from .project_state import source_channel_name
-from .section_preparation import construction_field_label, route_identity
+from .section_preparation import route_identity
 from .terrain_plan import TerrainPlanMixin
 from .workbench_parameters import AssetParameterDialog,LAYERED_EXCAVATION_FIELDS,layered_excavation_applicable
 from 土石方计算.services.topsoil_quantities import TOPSOIL_STRIPPING_THICKNESS_KEY, topsoil_stripping_applicable
-from .workbench_results import WorkbenchResultsMixin
+from .workbench_results import WorkbenchResultsMixin, _result_span, _route_prefixes, _station_prefix, _station_text
 from .theme import style_axes, style_legend
 from .workbench_workflow import WorkbenchWorkflowMixin
 
 
 class CurrentDesignChanged(ValueError):
     """A calculation needs the current hydraulic design before it can proceed."""
+
+    def __init__(self, message, *, can_sync):
+        super().__init__(message)
+        self.can_sync = can_sync
 
 
 def serialize_inputs(inputs):
@@ -93,7 +101,7 @@ def result_scope_prefix(payload):
     if not payload or payload.get("partial_acceptance") is not True or not payload.get("defined_scope"):
         return prefix
     scope=payload["defined_scope"]
-    if not isinstance(scope,dict):return prefix+"局部TEST；范围待核对；"
+    if not isinstance(scope,dict):return prefix+"仅所选局部范围；范围待核对；"
     identifier=scope.get("deferred_asset_id")
     names={str(item.get("name") or (item.get("original_asset_snapshot") or {}).get("name") or "")
            for item in payload.get("excluded_assets",[]) if item.get("asset_id")==identifier}
@@ -102,11 +110,11 @@ def result_scope_prefix(payload):
     try:
         start,end=float(scope["station_start"]),float(scope["station_end"])
         if not math.isfinite(start) or not math.isfinite(end) or start<0 or end<=start:raise ValueError
-    except (KeyError,TypeError,ValueError):return prefix+"局部TEST；范围待核对；"
+    except (KeyError,TypeError,ValueError):return prefix+"仅所选局部范围；范围待核对；"
     def station(value):
         kilometres,millimetres=divmod(round(value*1000),1_000_000)
         return f"K{kilometres}+{millimetres/1000:07.3f}"
-    return prefix+f"局部TEST；{name}{station(start)}-{station(end)}未计；"
+    return prefix+f"仅所选局部范围；{name}{station(start)}-{station(end)}未计；"
 
 
 def _is_saved_quantity_result(payload):
@@ -160,31 +168,6 @@ def _prepare_saved_water_project(snapshot):
     return inputs, source_channel_name(panel), centerline
 
 
-def display_text(text):
-    names={"design_profile":"纵断面高程/轴线","station_range":"施工起止桩号",
-           "section.inner_width":"净空宽度","section.inner_height":"净空高度","section.inner_radius":"净内半径",
-           "section.inner_diameter":"水力内径","section.outer_diameter":"施工外径","section.material":"管材",
-           "section.base_thickness":"底板/底弧厚度","section.wall_thickness_left":"左墙/衬砌厚度",
-           "section.lining_thickness":"墙拱衬砌厚度","section.shotcrete_thickness":"喷护厚度",
-           "section.rock_class":"围岩衬砌方案","construction.excavation_clearance":"超挖预留厚度",
-           "section.material_specs.bedding":"砂垫层材料参数","section.material_specs":"材料参数",
-           "section.wall_thickness_right":"右墙/衬砌厚度","section.roof_thickness":"顶板/拱圈厚度",
-           "section.bottom_length":"坑底总长","section.bottom_width":"坑底总宽","section.floor_elevation":"坑底高程",
-           "section.foundation_length":"基础长度","section.foundation_width":"基础宽度","section.foundation_height":"基础高度",
-           "section.pipe_spacing":"管间净距","construction.bedding_thickness":"垫层厚度","construction.bedding_extension":"垫层外伸",
-           "construction.target_mode":"施工完成面方式","construction.installation_mode":"管道敷设方式",
-           "construction.excavation_base_mode":"开挖底面方式","construction.cover_depth":"管顶埋深",
-           "construction.excavation_layer_mode":"简化分层开挖方式","construction.overburden_thickness":"覆盖层竖直厚度",
-           "construction.topsoil_stripping_thickness_m":"表土剥离厚度"}
-    for side,label in (("left","左侧"),("right","右侧"),("front","前侧"),("back","后侧")):
-        for prefix,name in (("working_space_","施工工作面"),("excavation_slope_","开挖坡比"),("excavation_stages_","开挖分级与马道"),("overburden_slope_","覆盖层开挖坡比"),("bedrock_slope_","基岩开挖坡比"),("bank_top_width_","平台宽度"),("bank_slope_","填筑坡比"),("bank_stages_","填筑分级与马道")):
-            names["construction."+prefix+side]=label+name
-    value=str(text)
-    for key in sorted(names,key=len,reverse=True):value=value.replace(key,names[key])
-    return re.sub(r"(参数[：:\s]+)([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)",
-                  lambda match: match[1] + construction_field_label(match[2]), value)
-
-
 def copied_construction(candidate,item,scope):
     """Copy the explicit layer choice only to supported open-cut recipients."""
     from 土石方计算.services.batch_cover_profiles import is_pressure_cover_asset
@@ -209,8 +192,8 @@ def default_delivery_root():
     if getattr(sys,"frozen",False):
         from PySide6.QtCore import QStandardPaths
         folder=QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
-        return Path(folder or str(Path.home()/"Documents"))/"土石方算量成果"
-    return Path(__file__).resolve().parents[2]/"outputs"/"土石方一键成果"
+        return Path(folder or str(Path.home()/"Documents"))/"工程量计算成果"
+    return Path(__file__).resolve().parents[2]/"outputs"/"工程量计算成果"
 
 
 DEFAULT_DRAWING_OPTIONS={"interval":20.,"all_sections":True,"paper":"A3","scale":1000,
@@ -229,9 +212,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._project_provider=project_provider;self._session_provider=session_provider
         self._project_file_opener = project_file_opener
         self._opening_project_file = False
+        self._saving_delivery = False
         self._terrain_processing_mode="combined"
         self.runner=TaskRunner(self);self.runner.running_changed.connect(self._busy);self.progress_event.connect(self._progress)
         self._task_progress_event.connect(self._task_progress)
+        self.review_runner = TaskRunner(self)
+        self.review_runner.running_changed.connect(lambda _: self._refresh_workflow())
         self.map_terrain_runner=TaskRunner(self)
         self.project_id=str(uuid.uuid4());self._inputs={"networks":[],"pits":[],"excluded":[],"diagnostics":[]}
         self._result=self._calculation=self._tin=None;self._valid=False;self._restoring=False
@@ -248,7 +234,15 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._map_restore_attempt=None;self._shutting_down=False;self._query_view=None;self.last_delivery_path=""
         self._connection_draft_state=None
         self._drawing_options=DEFAULT_DRAWING_OPTIONS.copy()
+        self._drawing_interval_custom=False
         self._build_ui()
+        from .workbench_history import WorkbenchEditHistory
+        self.edit_history = WorkbenchEditHistory(self)
+        self.pipe_segments.edit_history = self.edit_history
+        for button in (self.gate_page.discard_button, self.pipe_general.cancel_button,
+                       self.pipe_segments.cancel_button, self.pipe_profile_editor.cancel,
+                       self.section_bore_card.cancel_button):
+            self.edit_history.bind_discard(button)
 
     def _build_ui(self):
         layout=QVBoxLayout(self);layout.setContentsMargins(16,12,16,12)
@@ -280,6 +274,13 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.view_combo.addItem("施工纵断面", "profile")
         self.view_combo.currentIndexChanged.connect(self._result_view_changed)
         viewbar.addWidget(self.view_combo)
+        self.profile_exaggeration = QComboBox()
+        self.profile_exaggeration.setAccessibleName("施工纵断面纵向倍率")
+        for label, value in (("纵向倍率 · 自动", None), ("纵向 1×", 1), ("纵向 5×", 5), ("纵向 10×", 10), ("纵向 20×", 20)):
+            self.profile_exaggeration.addItem(label, value)
+        self.profile_exaggeration.currentIndexChanged.connect(self._draw)
+        self.profile_exaggeration.hide()
+        viewbar.addWidget(self.profile_exaggeration)
         self.layers = {}
         self.result_layer_controls = QWidget()
         layer_layout = QHBoxLayout(self.result_layer_controls)
@@ -291,7 +292,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             layer_layout.addWidget(box)
             self.layers[key] = box
         viewbar.addWidget(self.result_layer_controls)
+        self.show_aqueduct_earthwork = QCheckBox("显示已计土方断面")
+        self.show_aqueduct_earthwork.toggled.connect(self._draw)
+        self.show_aqueduct_earthwork.hide()
+        viewbar.addWidget(self.show_aqueduct_earthwork)
         self.result_profile_preview_button = QPushButton("生成结构纵断面")
+        self.result_profile_preview_button.setToolTip("复核算量采用的施工断面和结构设计高程。")
         self.result_profile_preview_button.clicked.connect(lambda: self._guard(self.query_station, notice="查看断面"))
         self.result_profile_preview_button.hide()
         viewbar.addWidget(self.result_profile_preview_button)
@@ -301,10 +307,20 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
         self.figure = Figure(figsize=(8, 5), layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.mpl_connect("scroll_event", self._zoom_result_profile)
+        self._profile_pan_axes = None
+        self.canvas.mpl_connect("button_press_event", self._press_result_profile)
+        self.canvas.mpl_connect("motion_notify_event", self._pan_result_profile)
+        self.canvas.mpl_connect("button_release_event", self._release_result_profile)
         self.canvas.setFocusPolicy(Qt.StrongFocus)
         self.result_tabs.currentChanged.connect(
             lambda index: self.canvas.setFocus() if index == 1 and self.result_tabs.isVisible() else None)
         review.addWidget(self.canvas, 1)
+        from .aqueduct_substructure_view import AqueductSubstructureView
+        self.result_pit_view = AqueductSubstructureView()
+        self.result_pit_view.setProperty("readOnly", True)
+        self.result_pit_view.hide()
+        review.addWidget(self.result_pit_view, 1)
         self.result_browse_controls = QWidget()
         browse = QHBoxLayout(self.result_browse_controls)
         browse.setContentsMargins(0, 0, 0, 0)
@@ -320,7 +336,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.next.setToolTip("下一断面（→）")
         self.next.clicked.connect(lambda: self.slider.setValue(self.slider.value()+1))
         browse.addWidget(self.next)
-        self.station_spin = QDoubleSpinBox()
+        from .workbench_results import ReviewStationSpin
+        self.station_spin = ReviewStationSpin()
         self.station_spin.setDecimals(3)
         self.station_spin.setRange(-1e8, 1e8)
         self.station_spin.setSuffix(" m")
@@ -389,10 +406,20 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 if selected is None or self._structure_key(asset)==tuple(selected)]
         self._apply_inclusion(assets,enabled)
 
+    @records_edit("调整计量范围")
     def _apply_inclusion(self,assets,enabled):
         changed=[asset for asset in assets if not asset.get("generated_aqueduct_foundation")
                  and asset.get("enabled",True)!=enabled]
         if not changed:return
+        if enabled:
+            from 土石方计算.services.transition_connections import _connection_assets, _set_omitted
+            selected_ids = {id(asset) for asset in changed}
+            for candidate in self._inputs.get("transition_candidates", ()):
+                parts = _connection_assets(self._inputs, candidate, include_estimates=True)
+                if candidate.get("omit_from_quantity") and any(id(a) in selected_ids for a in parts):
+                    _set_omitted(self._inputs, candidate, False)
+                    for part in parts:
+                        part["enabled"] = id(part) in selected_ids
         for asset in changed:
             asset["enabled"]=enabled
         self._invalidate()
@@ -400,6 +427,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if self._section_workspace is not None:self._ensure_section_workspace()
         self._log(f"已将{len(changed)}个对象"+("纳入本次计算。" if enabled else "排除本次计算，施工参数已保留。"))
 
+    @records_edit("应用倒虹吸纵断面")
     def open_siphon_profiles(self):
         if not self._require_applied_workspace():return
         from .siphon_profiles_dialog import SiphonProfilesDialog
@@ -422,24 +450,108 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         finally:
             dialog.deleteLater()
 
+    def _show_connection_editor(self, identifier):
+        from .transition_connections_dialog import TransitionConnectionsDialog
+        if self.runner.isRunning() or getattr(self, "_ui_busy", False):
+            return False
+        row = next((r for r in self._section_preparation().rows if identifier and r.transition_id == identifier), None)
+        if row is None:
+            return False
+        original_inputs = self._inputs
+        revision = self._input_revision
+        editor = TransitionConnectionsDialog(self._inputs, self.connection_page, candidate_id=identifier,
+            draft_state=self._connection_draft_state, inline=True, terrain=self._tin)
+        def current_inputs():
+            self._opening_connections = True
+            try:
+                if not self._require_applied_workspace():
+                    return None
+            finally:
+                self._opening_connections = False
+            if self._inputs is not original_inputs or self._input_revision != revision or self.runner.isRunning():
+                editor.status_label.setText("工程资料已更新，请重新选择此连接段。")
+                return None
+            return self._inputs
+        editor.current_inputs = current_inputs
+        self.connection_page.setWidget(editor)
+        self._navigate_workflow(1, prepare=False)
+        self._workbench_object = row.route_id, row.asset_id
+        self.section_views.setCurrentWidget(self.connection_page)
+        self._sync_workbench_navigation()
+        def keep_draft():
+            had_draft = bool(self._connection_draft_state)
+            self._connection_draft_state = editor.pending_state()
+            if had_draft != bool(self._connection_draft_state):
+                self._refresh_workflow()
+            self.data_changed.emit()
+        editor.draft_changed.connect(keep_draft)
+        editor.calculator.inputs_edited.connect(keep_draft)
+        editor.accepted.connect(lambda: self._finish_connection_edit(editor))
+        editor.rejected.connect(lambda: self._finish_connection_edit(editor))
+        return True
+
+    @records_edit("应用连接段设置")
+    def _finish_connection_edit(self, editor):
+        self._connection_draft_state = editor.pending_state()
+        if editor.updated_inputs is not None:
+            self._commit_connection_inputs(editor.updated_inputs)
+        self._show_preparation_overview()
+        row = next((r for r in self._section_preparation().rows if r.transition_id == editor.focus_id), None)
+        if row and row.parts and row.transition_state not in {"不计", "待设置"}:
+            self._open_section_preparation_item(row.route_id, row.asset_id)
+        self.data_changed.emit()
+
+    @records_edit("核定估算连接段")
+    def _confirm_workspace_estimate(self):
+        from 土石方计算.services.transition_connections import apply_transition_candidates
+        identifier = self.connection_settings_button.property("candidateId")
+        if not self._require_applied_workspace():
+            return
+        candidate = next((c for c in self._inputs.get("transition_candidates", ())
+                          if c["candidate_id"] == identifier), None)
+        if candidate and candidate.get("status") == "estimated":
+            updated, report = apply_transition_candidates(self._inputs, [identifier], confirmed=True,
+                overrides={identifier: {"decision": "confirm_estimate"}})
+            if report["valid"]:
+                self._commit_connection_inputs(updated)
+            else:
+                self._set_workspace_status(report["failures"][0]["message"])
+
+    def _commit_connection_inputs(self, updated):
+        self._inputs = restore_inputs(updated)
+        self._refresh_source_diagnostics()
+        self._invalidate()
+        self._refresh_assets()
+        self._rebase_auxiliary_draft()
+        if self._section_workspace is not None:
+            self._ensure_section_workspace()
+        self._log("连接段设置已应用，计量对象与对应断面已更新。")
+
+    @records_edit("应用连接段设置")
     def open_transition_connections(self, *, candidate_id=None):
         if self.runner.isRunning() or getattr(self, "_ui_busy", False):return
+        def current_inputs():
+            self._opening_connections = True
+            try:
+                return self._inputs if self._require_applied_workspace() else None
+            finally:
+                self._opening_connections = False
+
         from .transition_connections_dialog import TransitionConnectionsDialog
-        dialog=TransitionConnectionsDialog(self._inputs,self,draft_state=self._connection_draft_state,
-                                           candidate_id=candidate_id)
+        dialog = TransitionConnectionsDialog(self._inputs, self, draft_state=self._connection_draft_state,
+                                             candidate_id=candidate_id)
+        dialog.terrain = self._tin
+        if self._tin is not None and hasattr(dialog, "_refresh_live"):
+            dialog._refresh_live()
+        dialog.current_inputs = current_inputs
+        dialog.decision_applied.connect(self._commit_connection_inputs)
         self._active_connection_dialog = dialog
         try:
             accepted=dialog.exec()==QDialog.Accepted
-            draft=getattr(dialog,"draft_state",None)
+            draft=getattr(dialog,"pending_state",getattr(dialog,"draft_state",None))
             self._connection_draft_state=copy.deepcopy(draft() if callable(draft) else draft)
             if not accepted or not getattr(dialog,"updated_inputs",None):return
-            self._inputs=restore_inputs(dialog.updated_inputs)
-            self._refresh_source_diagnostics()
-            self._invalidate()
-            self._refresh_assets()
-            self._rebase_auxiliary_draft()
-            if self._section_workspace is not None:self._ensure_section_workspace()
-            self._log("连接段设置已应用，计量对象与对应断面已更新。")
+            self._commit_connection_inputs(dialog.updated_inputs)
         finally:
             self._active_connection_dialog = None
             dialog.deleteLater()
@@ -480,17 +592,18 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         except ValueError:pass
         self._refresh_source_actions(readiness)
         self._refresh_workbench_primary_action(readiness, busy)
-        self.query_button.setEnabled(not busy and not structure_only and query_available)
+        self.query_button.setEnabled((not busy or self._saving_delivery) and not self.review_runner.isRunning()
+                                     and not structure_only and query_available)
         self._refresh_result_profile_action()
         self.drawing_settings_button.setEnabled(not busy and not structure_only)
         self.structure_filter.setEnabled(not busy and bool(assets))
         self.table.setEnabled(not busy)
         self.include_visible_button.setEnabled(not busy and bool(assets))
         self.exclude_visible_button.setEnabled(not busy and bool(assets))
-        self.component_button.setEnabled(not busy and bool(self._result))
+        self.component_button.setEnabled((not busy or self._saving_delivery) and bool(self._result))
         has_bore_details=bool((self._result or {}).get("trenchless_excavation_rows"))
         self.trenchless_button.setVisible(has_bore_details)
-        self.trenchless_button.setEnabled(not busy and has_bore_details)
+        self.trenchless_button.setEnabled((not busy or self._saving_delivery) and has_bore_details)
         self.centerline_source_button.setEnabled(not busy and not self.map_terrain_runner.isRunning())
         self._refresh_workspace_actions()
         self._refresh_terrain_plan()
@@ -513,10 +626,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             raise ValueError("当前地形或算量任务尚未结束，请等待完成或取消。")
         from .centerline_profile_dialog import CenterlineProfileDialog
         dialog = CenterlineProfileDialog(self)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.show()
 
     def open_engineering_drawings(self):
         try:
@@ -529,69 +640,64 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def bind_drawing_templates(self):
         return self.open_engineering_drawings()
 
-    def _legacy_bind_drawing_templates(self):
-        from .drawing_bindings_dialog import DrawingBindingsDialog
-        from 土石方计算.services.drawing_bindings import apply_drawing_bindings
-        if not self._inputs.get("networks"):raise ValueError("请先读取水面线成果")
-        dialog=DrawingBindingsDialog(self._inputs,self)
-        if dialog.exec()!=QDialog.Accepted:return
-        candidate=copy.deepcopy(self._inputs)
-        if dialog.project_context is not None:candidate["drawing_project_context"]=copy.deepcopy(dialog.project_context)
-        report=apply_drawing_bindings(candidate,dialog.bindings)
-        if report["rejected"]:raise ValueError("；".join(item["reason"] for item in report["rejected"]))
-        if not report["applied_count"]:return
-        candidate.pop("drawing_binding_issues",None)
-        self._inputs=candidate
-        self._invalidate();self._refresh_source_diagnostics();self._refresh_assets()
-        self._log(f"已绑定{report['applied_count']}条真实图纸构造，替换{len(report['field_changes'])}项参数，保留{len(report['preserved_overrides'])}项用户覆盖；一键算量采用本次构造。")
-        self.data_changed.emit()
 
-    def _adopt_drawing_sources(self,inputs,previous_bindings=None,project_context=None):
-        from 土石方计算.services.drawing_bindings import binding_candidates,restore_drawing_bindings
-        if project_context:inputs["drawing_project_context"]=copy.deepcopy(project_context)
-        try:
-            from 土石方计算.services.drawing_station_mapping import infer_drawing_station_mapping
-            mapping=infer_drawing_station_mapping(inputs)
-            if mapping.get("confirmed"):
-                context=inputs.setdefault("drawing_project_context",{})
-                context["station_mapping_confirmed"]=True;context["station_mapping_evidence"]=mapping
-        except ImportError:pass
-        if previous_bindings:
-            report=restore_drawing_bindings(inputs,previous_bindings)
-            if report["rejected"]:
-                inputs["drawing_binding_issues"]=report["rejected"]
-                self._log("部分原图绑定已不匹配当前设计，保留待核清单；请重新绑定后算量。")
-                return
-        existing=inputs.get("drawing_bindings",[])
-        candidates=[r for r in binding_candidates(inputs) if r.get("auto_applicable") and r.get("status")=="ready"
-                    and not any(old.get("asset_id")==r.get("asset_id") and old.get("template_id")==r.get("template_id")
-                        and old["station_start"]<=r["station_start"]+1e-7 and old["station_end"]>=r["station_end"]-1e-7 for old in existing)]
-        if candidates:
-            self._log("已找到可参考的原图构造；请在工程断面看板确认方案和桩号范围后采用。")
+    def _restore_legacy_drawing_bindings(self, inputs, previous_bindings, project_context):
+        if not previous_bindings:
+            return
+        from 土石方计算.services.drawing_bindings import restore_drawing_bindings
+        if project_context:
+            inputs["drawing_project_context"] = copy.deepcopy(project_context)
+        report = restore_drawing_bindings(inputs, previous_bindings)
+        if report["rejected"]:
+            inputs["drawing_binding_issues"] = report["rejected"]
+            self._log("部分原图绑定已不匹配当前设计，请核对对应区段。")
 
     def show_component_quantities(self):
+        from .aqueduct_results import MATERIAL_NAMES, UNIT_NAMES, material_subtotals
+        from .workbench_results import _table, _fill
         if not self._result:raise ValueError("请先计算或打开已有成果")
-        records=self._result.get("quantity_items",[])
-        if not records:raise ValueError("此历史成果没有材料构件明细，请使用当前图纸绑定重新计算")
+        records = [item for item in self._result.get("quantity_items", [])
+                   if item.get("quantity") is None or float(item["quantity"]) != 0.]
+        if not self._result.get("quantity_items"):raise ValueError("此历史成果没有材料构件明细，请使用当前图纸绑定重新计算")
         dialog=QDialog(self);dialog.setWindowTitle("材料构件工程量");dialog.resize(1100,650)
         layout=QVBoxLayout(dialog)
         length_materials=bool((self._result.get("special_pipe_materials") or {}).get("length_mode_active"))
         note=QLabel(("特殊材料按长度修正，土方与逐桩施工图保留原依据；未定位条目不对应实际桩号。" if length_materials else "按实际材料区域与铺设面计算；体积和面积分别计量。")+("当前为历史成果，需重算。" if not self._valid else ""));note.setWordWrap(True);layout.addWidget(note)
-        table=QTableWidget(len(records),11);table.setHorizontalHeaderLabels(["对象","材料计量依据","长度m","起桩m","止桩m","构件","材料","等级","数量","单位","图纸模板"])
+        tabs = QTabWidget(dialog)
+        layout.addWidget(tabs, 1)
+        parts, grades = material_subtotals(self._result)
+        for title, headings, values, numeric in (
+            ("建筑物与部位", ("线路","建筑物","部位","材料","等级","小计","单位"), parts, (5,)),
+            ("混凝土等级", ("混凝土等级","合计（m³）"), grades, (1,)),
+        ):
+            summary = _table(headings, (1 if len(headings) > 2 else 0,))
+            _fill(summary, values, numeric)
+            tabs.addTab(summary, title)
+        table=QTableWidget(len(records),11);table.setHorizontalHeaderLabels(["对象","材料计量依据","长度（m）","起点位置","终点位置","构件","材料","等级","数量","单位","图纸模板"])
         table.setEditTriggers(QTableWidget.NoEditTriggers)
-        material_names={"concrete":"混凝土","bedding":"垫层/找平","mortar":"砂浆","geomembrane":"防渗膜","membrane":"防渗膜","steel":"钢材","sand":"砂料","rockfill":"石渣换填","sand_gravel":"砂砾料"}
+        source = (self._result.get("inputs") or {}).get("workbench") or self._inputs
+        prefixes = _route_prefixes(source)
+        owners = {r["asset_id"]: r for r in self._result.get("assets") or self._result.get("rows") or () if r.get("asset_id")}
         template_names={item["template_id"]:(item.get("template_snapshot") or {}).get("title",item["template_id"])
-                        for item in self._inputs.get("drawing_bindings",[])}
+                        for item in source.get("drawing_bindings",[])}
         template_names.update({item["scheme_id"]:(item.get("scheme_snapshot") or {}).get("title",item["scheme_id"])
-                              for item in self._inputs.get("section_scheme_bindings",[])})
+                              for item in source.get("section_scheme_bindings",[])})
         for row,item in enumerate(records):
             unlocated=bool(item.get("special_material_group_id") or item.get("material_mode")=="length" or item.get("measurement_mode")=="length") and item.get("station_start") is None
             basis=item.get("quantity_basis_label") or item.get("material_basis_label") or ("按长度（未定位）" if unlocated else "按实际桩号")
             template=item.get("scheme_title") or template_names.get(item.get("scheme_id") or item.get("template_id"),item.get("scheme_id") or item.get("template_id") or "当前设计参数")
-            values=[item.get("asset_name") or item.get("asset_id"),basis,item.get("length_m"),"未定位" if unlocated else item.get("station_start"),"未定位" if unlocated else item.get("station_end"),item.get("name"),material_names.get(item.get("material"),item.get("material")),item.get("grade"),item.get("quantity"),{"m3":"m³","m2":"m²"}.get(item.get("unit"),item.get("unit")),template]
-            for column,value in enumerate(values):table.setItem(row,column,QTableWidgetItem(f"{value:.4f}" if isinstance(value,float) else str(value if value is not None else "")))
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents);table.horizontalHeader().setStretchLastSection(True);layout.addWidget(table)
-        close=QPushButton("关闭");close.clicked.connect(dialog.accept);layout.addWidget(close);dialog.exec()
+            prefix = _station_prefix({**owners.get(item.get("asset_id"), {}), **item}, prefixes)
+            positions = ["未定位" if unlocated else "" if item.get(key) is None else _station_text(item[key], prefix)
+                         for key in ("station_start", "station_end")]
+            values=[item.get("asset_name") or item.get("asset_id"),basis,item.get("length_m"),*positions,item.get("name"),MATERIAL_NAMES.get(item.get("material"),item.get("material")),item.get("grade"),item.get("quantity"),UNIT_NAMES.get(item.get("unit"),item.get("unit")),template]
+            for column,value in enumerate(values):
+                fmt = ".3f"
+                text = format(value, fmt) if column in (2, 8) and isinstance(value,(float, int)) else str(value if value is not None else "")
+                if column == 8 and item.get("unit") == "count" and isinstance(value, (float, int)) and float(value).is_integer():
+                    text = str(int(value))
+                table.setItem(row, column, QTableWidgetItem(text))
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents);table.horizontalHeader().setStretchLastSection(True);tabs.addTab(table,"原始明细")
+        close=QPushButton("关闭");close.clicked.connect(dialog.accept);layout.addWidget(close,0,Qt.AlignRight);dialog.setAttribute(Qt.WA_DeleteOnClose);dialog.show()
 
     def show_trenchless_quantities(self):
         from 土石方计算.io.structure_quantity_tables import trenchless_quantity_note,trenchless_excavation_table
@@ -604,6 +710,13 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         note=QLabel(trenchless_quantity_note(self._result) + (" 当前为历史成果。" if not self._valid else ""))
         note.setWordWrap(True)
         layout.addWidget(note)
+        from .workbench_results import _route_prefixes, _station_prefix, _station_text
+        source = (self._result.get("inputs") or {}).get("workbench") or self._inputs
+        prefixes = _route_prefixes(source)
+        items = self._result["trenchless_excavation_rows"]
+        from 土石方计算.services.quantity_terms import quantity_headers
+        headers = quantity_headers(headers)
+        headers[4:6] = ["起桩", "终桩"]
         # The export keeps the internal object identifier in its second column.
         visible_columns=[index for index in range(len(headers)) if index!=1]
         table=QTableWidget(len(records),len(visible_columns))
@@ -612,7 +725,10 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         for row,record in enumerate(records):
             for column,index in enumerate(visible_columns):
                 value=record[index]
-                label="—" if value is None else f"{value:,.3f}" if isinstance(value,(int,float)) else str(value)
+                if index in (4, 5) and value is not None:
+                    label = _station_text(value, _station_prefix(items[row], prefixes))
+                else:
+                    label="—" if value is None else f"{value:,.3f}" if isinstance(value,(int,float)) else str(value)
                 table.setItem(row,column,QTableWidgetItem(label))
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         table.horizontalHeader().setStretchLastSection(True)
@@ -620,32 +736,45 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         close=QPushButton("关闭")
         close.clicked.connect(dialog.accept)
         layout.addWidget(close)
-        dialog.exec()
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.show()
 
     def _guard(self, callback, *, notice=None):
         try:
             return callback() is not False
         except CurrentDesignChanged as exc:
-            self._navigate_workflow(0, prepare=False)
-            self._focus_design_source()
-            self._show_operation_notice("设计资料待更新", exc)
+            self._offer_upstream_action(exc.can_sync)
+            self._log(exc)
         except Exception as exc:
             if notice and isinstance(exc, (ValueError, OSError)):
                 self._show_operation_notice(notice, exc)
             else:
-                self._log(str(exc))
-                fluent_info(QApplication.activeModalWidget() or self.window(), "挖填工程量", display_text(exc))
+                self._show_operation_notice("工程量计算", exc)
         return False
 
     def _show_operation_notice(self, title, message):
-        self._log(message)
-        InfoBar.warning(title, display_text(message), orient=Qt.Vertical, parent=self.workflow_stack.currentWidget(),
-                        position=InfoBarPosition.TOP, duration=12000)
+        from .operation_errors import operation_error, save_error_log
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        text, technical = operation_error(message) if isinstance(message, Exception) else (display_text(message), False)
+        self._log(text)
+        bar = InfoBar.warning(title, text, orient=Qt.Vertical, parent=self.workflow_stack.currentWidget(),
+                              position=InfoBarPosition.TOP, duration=12000)
+        if technical and (path := save_error_log(message)) and bar is not None:
+            open_log = QPushButton("查看日志", bar)
+            open_log.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))
+            bar.addWidget(open_log)
 
     def _log(self,text):self.messages.appendPlainText(display_text(text))
 
-    def _invalidate(self,*_):
+    def _invalidate(self, *_, reason="施工参数或计量范围已调整"):
         if self._restoring:return
+        if self._result:
+            if self._valid or not hasattr(self, "_result_stale_reasons"):
+                self._result_stale_reasons = []
+            if reason not in self._result_stale_reasons:
+                self._result_stale_reasons.append(reason)
         self._input_revision += 1
         self._skipped_section_message=None
         basis=self._inputs.get("quantity_basis") or {}
@@ -683,18 +812,53 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if len(assets)==1:return assets[0]
         raise ValueError("请先选择区段")
 
+    def _offer_upstream_action(self, current):
+        if current:
+            self._upstream_action = self._read_current_project_from_button
+            label = "水面线已有新成果 · 同步当前工程"
+        elif getattr(self, "_return_to_water", None):
+            self._upstream_action = self._return_to_water
+            label = "水面线输入已修改 · 返回推求水面线"
+        else:
+            self._upstream_action = lambda: self._navigate_workflow(0, prepare=False)
+            label = "水面线待重新计算 · 查看设计资料"
+        self.upstream_button.setText(label)
+        self.upstream_button.show()
+
+    def check_upstream_design(self, water, return_to_water):
+        self._return_to_water = return_to_water
+        self.upstream_button.hide()
+        if water is None or self.runner.isRunning():
+            return
+        calculated = bool(getattr(water, "calculated_nodes", None))
+        table = getattr(water, "node_table", None)
+        has_upstream_inputs = bool(getattr(water, "nodes", None) or (table is not None and table.rowCount()))
+        if not calculated and not self._source_hash and not has_upstream_inputs:
+            return
+        current = (calculated and getattr(water, "_section_sync_ready", False)
+                   and not water.is_calculation_running() and water.is_water_result_current())
+        if current and not self._all_assets():
+            self._guard(self.import_current_project_async)
+            return
+        if not current and not self._all_assets():
+            self._upstream_action = return_to_water
+            label = "水面线输入已修改" if calculated else "水面线待计算"
+            self.upstream_button.setText(label + " · 返回推求水面线")
+            self.upstream_button.show()
+            return
+        if not self._source_hash or self._project_provider is None:
+            return
+        changed = not current or source_hash(self._project_provider()) != self._source_hash
+        self._workbench_design_stale = changed
+        if changed:
+            if self._valid:
+                self._invalidate(reason="水面线资料已变化")
+            self._offer_upstream_action(current)
+        self._refresh_workflow()
+
     def _read_current_project_from_button(self):
         self._clear_design_notice()
-        try:
-            imported = self.import_current_project()
-        except Exception as exc:
-            self._log(str(exc))
-            InfoBar.error("读取失败", display_text(exc), parent=self.source_page,
-                          position=InfoBarPosition.TOP, duration=8000)
-            return
-        if not imported:
-            return
-        self._notify_design_loaded("已读取项目文件中保存的水面线成果。" if self._read_saved_water else "")
+        self._guard(lambda: self.import_current_project_async(notify=True), notice="读取设计资料")
 
     def _notify_design_loaded(self, next_step="", *, title="读取成功", fallback_name=""):
         content = self._design_source_names(self._all_assets()) or fallback_name or self.input_label.text()
@@ -711,7 +875,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             if notice.property("workbenchDesignNotice"):
                 notice.close()
 
-    def _design_source_names(self, assets):
+    def _design_source_names(self, assets, *, full=False):
         from 土石方计算.services.earthwork_scope import trenchless_method
 
         channel_name = str(self._source_channel_name or self._inputs.get("project_name") or "").strip()
@@ -757,17 +921,48 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if channel_names:
             lines.append("渠道名称 " + "、".join(dict.fromkeys(channel_names)))
         if building_names:
-            lines.append("建筑物名称 " + "、".join(dict.fromkeys(building_names)))
+            names = list(dict.fromkeys(building_names))
+            summary = "、".join(names if full else names[:6])
+            if not full and len(names) > 6:
+                summary += f" 等共 {len(names)} 处"
+            lines.append("建筑物名称 " + summary)
         return "\n".join(lines)
+
+    def import_current_project_async(self, *, notify=False):
+        if not self._require_applied_workspace():
+            return False
+        if self._project_provider is None:
+            raise ValueError("请先打开有水面线成果的工程。")
+        snapshot = copy.deepcopy(self._project_provider())
+        expected = source_hash(snapshot)
+        revision = self._input_revision
+        def work(token):
+            token.raise_if_cancelled()
+            return _water_project_inputs(snapshot)
+        def done(prepared):
+            if self._input_revision != revision or source_hash(self._project_provider()) != expected:
+                raise ValueError("读取期间设计资料已变化，请重新读取当前水面线成果。")
+            self._apply_current_project(snapshot, prepared)
+            if notify:
+                self._notify_design_loaded()
+        def failed(error):
+            self._log(error)
+            InfoBar.error("读取失败", display_text(error), parent=self.source_page, duration=8000)
+        self._submit_task(work, title="读取水面线成果", on_success=done, on_error=failed,
+                          success_message="当前工程的设计资料已读取。", transient_success=True)
+        return True
 
     def import_current_project(self):
         if not self._require_applied_workspace():return False
         if self._project_provider is None:raise ValueError("当前没有绑定主工程，请在主程序打开设计成果")
+        snapshot = copy.deepcopy(self._project_provider())
+        return self._apply_current_project(snapshot, _water_project_inputs(snapshot))
+
+    def _apply_current_project(self, snapshot, prepared):
         from 土石方计算.adapters.workbench_sources import (
             crosses_legacy_flow_sections, estimate_workbench_project_connections, replay_gate_user_parameters,
         )
-        snapshot=copy.deepcopy(self._project_provider())
-        source_panel, inputs = _water_project_inputs(snapshot)
+        source_panel, inputs = prepared
         current_source_hash = source_hash(snapshot)
         self._read_saved_water = snapshot.get("earthwork_recovered_saved_water", False)
         from 土石方计算.services.drawing_bindings import capture_drawing_overrides
@@ -806,7 +1001,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             self._pipe_exact_profile=False
             self._workbench_object=None
         if same_project:
-            for key in ("slope_support_rows","slope_support_templates","special_pipe_materials"):
+            for key in ("slope_support_rows","slope_support_templates","special_pipe_materials","aqueduct_body_presets"):
                 if key in previous_inputs:inputs[key]=copy.deepcopy(previous_inputs[key])
         elif previous_inputs.get("slope_support_rows") or previous_inputs.get("slope_support_templates") or previous_inputs.get("special_pipe_materials"):
             self._log("当前工程来源与原支护清单或特殊材料配置不一致或无法确认，未将原支护清单、模板及特殊材料配置移入新工程。")
@@ -907,7 +1102,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if retained_assumptions:inputs.setdefault("construction_assumptions",[]).extend(retained_assumptions)
         from 土石方计算.services.construction_defaults import apply_assumed_construction
         apply_assumed_construction(inputs)
-        self._adopt_drawing_sources(inputs,previous_bindings,project_context)
+        self._restore_legacy_drawing_bindings(inputs, previous_bindings, project_context)
         if same_project:
             from 土石方计算.services.section_scheme_bindings import replay_unbound_flow_section_parameters
             inputs = replay_unbound_flow_section_parameters(inputs, previous_inputs)
@@ -915,7 +1110,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             from 土石方计算.services.section_scheme_bindings import replay_section_schemes
             inputs=replay_section_schemes(inputs,previous_inputs)
         if same_project:
-            from 土石方计算.services.drawing_bindings import _slice
+            from 土石方计算.services.asset_field_paths import _slice
             # Frame and pipe edits may belong to a sliced source part whose
             # suffixed id does not exist until the fresh design is split again.
             # Split the NEW profile; never restore the old hydraulic elevations.
@@ -927,6 +1122,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 for old in prior_network.get("assets",[]):
                     prior_section=old.get("section") or {}
                     has_frames=bool(prior_section.get("aqueduct_frame_layout"))
+                    has_body=prior_section.get("aqueduct_body") is not None
                     has_pipe_edits=is_pipe_asset(old) and (
                         adopted_construction_diameter_fields(prior_section)
                         or retain_actual_outer(prior_section,old,"section.outer_diameter")
@@ -935,9 +1131,15 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                             or retain_actual_outer(p,old,f"section.pipes[{i}].outer_diameter")
                             or any(p.get(k) is not None for k in ("wall_thickness","lining_thickness"))
                             for i,p in enumerate(prior_section.get("pipes") or [],1)))
-                    if not has_frames and not has_pipe_edits:continue
+                    if not has_frames and not has_body and not has_pipe_edits:continue
                     family=[a for a in network.get("assets",[]) if a.get("source_identity")==old.get("source_identity")
                         and a.get("section_type")==old.get("section_type")]
+                    if has_body and not old.get("source_identity"):
+                        family=[part for part in family if part.get("asset_id") == old.get("asset_id")]
+                    if has_body and old.get("flow_section"):
+                        from 推求水面线.core.connection_channel import flow_section_key
+                        family = [part for part in family if
+                                  flow_section_key(part.get("flow_section")) == flow_section_key(old["flow_section"])]
                     a,b=old.get("station_start"),old.get("station_end")
                     targets=[]
                     if a is not None and b is not None:
@@ -945,6 +1147,11 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                             start,end=max(a,current["station_start"]),min(b,current["station_end"])
                             if end>start+1e-7:targets.append(_slice(network,current,start,end))
                     if not targets:
+                        if has_body:
+                            inputs.setdefault("unmatched_aqueduct_body_layouts",[]).append(copy.deepcopy(old))
+                            inputs.setdefault("diagnostics",[]).append({"code":"aqueduct_body_range_changed",
+                                "severity":"warning","asset_id":old["asset_id"],
+                                "message":old.get("name",old["asset_id"])+"：原槽身布跨与当前来源、流量段或桩号范围不匹配。"})
                         if has_frames:
                             inputs.setdefault("unmatched_aqueduct_frame_layouts",[]).append(copy.deepcopy(old))
                             inputs.setdefault("section_scheme_binding_issues",[]).append({"reason":
@@ -952,6 +1159,10 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                         continue
                     for asset in targets:
                         section=asset.setdefault("section",{})
+                        if has_body:
+                            from 土石方计算.services.aqueduct_body_hydraulics import refresh_aqueduct_body_hydraulics
+
+                            section["aqueduct_body"] = refresh_aqueduct_body_hydraulics(old, asset)
                         if has_pipe_edits:
                             pairs=[("section",prior_section,section)]
                             old_pipes,new_pipes=prior_section.get("pipes") or [],section.get("pipes") or []
@@ -981,7 +1192,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             from 土石方计算.services.calculation_selection import replay_calculation_selection
             prior_estimate_ids = {item["asset_id"] for item in previous_inputs.get("connector_estimates", ())
                                   if item.get("section_type") == "circular_culvert"}
-            prior_networks = previous_inputs.get("networks", ())
+            prior_networks = [{**n, "assets": [
+                {**a, "enabled": a["enabled_before_connection_omission"]} if "enabled_before_connection_omission" in a else a
+                for a in n.get("assets", ())]} for n in previous_inputs.get("networks", ())]
             # Restore the reference culverts' ranges before using their envelopes.
             inputs, selection_report = replay_calculation_selection(inputs, {
                 "networks": [network for network in prior_networks if network.get("network_id") not in prior_estimate_ids],
@@ -1006,14 +1219,17 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 inputs["unmatched_calculation_selection"].extend(report["warnings"])
             for issue in selection_report["warnings"]:
                 self._log(issue["message"])
+            from 土石方计算.services.transition_connections import sync_omitted_connections
+            sync_omitted_connections(inputs)
         if inputs.get("connector_estimates"):
-            self._log(f"已按相邻断面和水面线估算 {len(inputs['connector_estimates'])} 个连接区段，可在「工程与地形」核对。")
+            self._log(f"已按相邻断面和水面线估算 {len(inputs['connector_estimates'])} 个连接区段，可在「2 断面与施工」核对。")
         from 土石方计算.services.trenchless_edits import replay_trenchless_section_overrides
         inputs = replay_trenchless_section_overrides(inputs, previous_inputs,
             same_project=same_project or self._source_hash == current_source_hash)
         self._source_channel_name = source_channel_name(source_panel)
         self._saved_water_centerline = None
         self._workbench_design_stale = False
+        self.upstream_button.hide()
         self._inputs=inputs;self._source_hash=current_source_hash;self._invalidate();self._refresh_assets()
         from 土石方计算.services.batch_cover_profiles import is_pressure_cover_asset
         automatic_cover={asset["asset_id"] for _,asset in self._all_assets()
@@ -1027,12 +1243,13 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             if code=="missing_construction" and identifier:construction_pending.add(identifier)
             else:messages.append(issue.get("message",str(issue)))
         for message in dict.fromkeys(messages):self._log(message)
-        if construction_pending:self._log(f"{len(construction_pending)} 个对象的施工参数待补，可在「工程与地形」查看。")
+        if construction_pending:self._log(f"{len(construction_pending)} 个对象的施工参数待补，可在「2 断面与施工」查看。")
+        self._clear_resolved_hint("design")
         self._log("已读取水面线成果。")
         return True
 
     def choose_input(self):
-        path, _ = QFileDialog.getOpenFileName(self, "打开已保存的工程或算量成果", "",
+        path, _ = choose_input_path(self, "打开已保存的工程或算量成果", "",
                                              "项目文件 (*.qxproj);;一键算量成果 (工程量.xlsx);;兼容资料 (*.json)")
         if path:
             self.open_input_async(path)
@@ -1114,7 +1331,6 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def _saved_water_state(self, design, saved_state=None):
         inputs, channel_name, centerline = design
-        self._adopt_drawing_sources(inputs)
         state = {
             "schema_version": "1.0", "kind": "section_workbench", "project_id": str(uuid.uuid4()),
             "settings": self._accuracy(),
@@ -1166,7 +1382,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             return "已恢复上次算量成果，当前输入需重算。"
         if not self._all_assets() and not trenchless_exclusions(self._inputs):
             if self._inputs.get("transition_candidates"):
-                return "已恢复连接段资料，可在「工程与地形」查看待补范围。"
+                return "已恢复连接段资料，可在「2 断面与施工」查看待补范围。"
             return "已恢复地形来源，接下来读取水面线成果。" if self.terrain_path.text() else "待读取水面线成果。"
         restored = "已带入水面线成果。" if from_water else "已恢复上次挖填进度。"
         if not self.terrain_path.text() and workbench_requires_section_terrain(self._inputs):
@@ -1237,6 +1453,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def load_result(self,payload,*,enriched=False):
         from 土石方计算.services.workbench_calculator import enrich_saved_sections
         if not enriched:payload=enrich_saved_sections(payload)
+        self._result_stale_reasons = []
         self._centerline_batch_network = None
         self._pending_terrain_path = ""
         self._pending_terrain_note = ""
@@ -1258,7 +1475,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._calculated((None,payload))
 
     def choose_terrain_file(self, parent=None):
-        path, _ = QFileDialog.getOpenFileName(parent or self, "导入地形图或测点", "",
+        path, _ = choose_input_path(parent or self, "导入地形图或测点", "",
             "地形资料 (*.dxf *.dwg *.csv *.xyz *.txt *.tsv *.npz *.json)")
         return path
 
@@ -1302,7 +1519,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         for key in ("point_layers", "contour_layers"):
             self._terrain_options.pop(key, None)
         self._accept_tin(tin)
-        self._invalidate()
+        self._clear_resolved_hint("terrain")
+        self._invalidate(reason="地形资料已更换")
 
     def _load_selected_terrain(self,token,path,options,progress):
         from 土石方计算.io.independent_terrain import load_terrain
@@ -1348,6 +1566,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         else:
             self._terrain_import_failed = True
             self._terrain_map_note = message
+        # Left terrain card displays the failure and recovery actions inline.
+        self.feedback.hide()
         self._refresh_workflow()
         self._log(message);report=getattr(error,"import_report",{}) or {}
         if report:self._log(json.dumps(report,ensure_ascii=False,default=str)[:3500])
@@ -1363,6 +1583,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         before = self._terrain_identity
         self._tin=tin;self._terrain_import_failed=False;self._terrain_identity=copy.deepcopy(getattr(tin,"import_report",{}))
         self._terrain_map_note = ""
+        if before != self._terrain_identity:
+            self._clear_resolved_hint("terrain")
         if self._terrain_identity.get("path"):self.terrain_path.setText(self._terrain_identity["path"])
         if (before.get("path") != self._terrain_identity.get("path")
                 and before.get("cache_sha256") == self._terrain_identity.get("source_sha256")
@@ -1417,19 +1639,22 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         from 土石方计算.services.sluice_gate import gate_missing_fields, gate_reference_asset, gate_station_range, is_sluice_gate
         from 土石方计算.services.unburied_preview import is_unburied_pipe
         assets=self._all_assets();old=self.table.currentRow();self.table.blockSignals(True);self.table.setRowCount(len(assets))
+        prefixes = _route_prefixes(self._inputs)
         for i,(owner,asset) in enumerate(assets):
             typ="有压管道" if asset.get("kind") in ("pipe","pressure_pipe") else "倒虹吸" if asset.get("kind")=="siphon" else SECTION_NAMES.get(asset.get("section_type"),asset.get("section_type","矩形基坑"))
             start,end=asset.get("station_start"),asset.get("station_end")
-            span=f"{start:.3f}～{end:.3f}" if start is not None and end is not None else (
+            route = self._result_route_id(owner)
+            position = {**asset, "route_id": route}
+            span=_result_span(position, prefixes) if start is not None and end is not None else (
                 "局部切片" if asset.get("kind")=="pit" else "桩号待补")
-            missing=self._remaining_missing(asset);status="已禁用，未计量" if not asset.get("enabled",True) else "首版暂不计量" if self._deferred_asset(asset) else "明/架空管，仅结构查看" if is_unburied_pipe(asset) and not asset.get("section_scheme_binding") else "需补齐" if missing else "已匹配断面" if asset.get("section_scheme_binding") else "可核对"
+            missing=self._remaining_missing(asset);status="已禁用，未计量" if not asset.get("enabled",True) else "当前暂不计入（可单独核算）" if self._deferred_asset(asset) else "明/架空管，仅结构查看" if is_unburied_pipe(asset) and not asset.get("section_scheme_binding") else "需补齐" if missing else "已匹配断面" if asset.get("section_scheme_binding") else "可核对"
             if is_sluice_gate(asset):
                 typ = "闸"
                 start, end = gate_station_range(asset)
                 if start is not None and end is not None:
-                    span = f"{start:.3f}～{end:.3f}"
+                    span = _result_span({**position, "station_start": start, "station_end": end}, prefixes)
                 elif asset.get("gate_station") is not None:
-                    span = f"中心 {asset['gate_station']:.3f}"
+                    span = f"中心 {_station_text(asset['gate_station'], prefixes.get(route, 'K'))}"
                 if asset.get("enabled", True):
                     reference = gate_reference_asset(self._inputs, owner, asset)
                     status = "需补齐" if gate_missing_fields(asset, reference) else "可算"
@@ -1472,6 +1697,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.excluded_label.setText("\n".join(scope_lines))
         if assets or bores or excluded or self._inputs.get("transition_candidates"):
             self.input_label.setText(self._design_source_names(assets) or "已读入设计资料。")
+            self.input_label.setToolTip(self._design_source_names(assets, full=True))
         else:
             self.input_label.setText("尚未读取设计资料。")
         if assets:self.table.selectRow(max(0,min(old,len(assets)-1)))
@@ -1482,6 +1708,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     @staticmethod
     def _remaining_missing(asset):
+        if not asset.get("missing_fields") and "source_missing_fields" not in asset:
+            return []
         paths=asset.setdefault("source_missing_fields",list(asset.get("missing_fields",[])))
         missing=[]
         for path in set(paths+asset.get("missing_fields",[])):
@@ -1511,6 +1739,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 issue["resolved"]=False;issue["severity"]=issue.get("original_severity","error")
                 issue["message"]=issue.get("original_message",issue.get("message"))
 
+    @records_edit("修改施工参数")
     def edit_parameters(self,*,template=False):
         targets=self._all_assets()
         network,asset=self.selected_asset()
@@ -1522,7 +1751,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     self._log("该基础由渡槽附属构件生成；已打开所属渡槽参数。")
                     return self.edit_parameters(template=template)
             raise ValueError("基础所属渡槽来源缺失，请重新读取水面线成果")
-        if self._deferred_asset(asset):raise ValueError("首版暂不计闸基/独立基坑；原始资料和历史断面保留")
+        if self._deferred_asset(asset):raise ValueError("闸基及独立基坑可单独核算。")
         dialog=AssetParameterDialog(asset,self,template=template)
         if dialog.exec()!=QDialog.Accepted:return
         candidate=dialog.asset;scope=dialog.scope_value;selected_id=asset["asset_id"]
@@ -1549,20 +1778,25 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 rows[index:index+1]=parts
             else:asset.clear();asset.update(candidate)
         else:
-            # Validate every recipient before changing any asset. A recipient's
-            # existing staged slope must never be silently discarded by a template.
             for _,item in targets:
                 if "station_start" not in item or self._deferred_asset(item) or item.get("generated_aqueduct_foundation"):continue
                 if scope=="type" and self._structure_key(item)!=self._structure_key(asset):continue
                 construction=copied_construction(candidate,item,scope)
-                proposed=dict(item.get("construction",{}));proposed.update(construction)
-                if proposed.get("excavation_layer_mode")=="surface_thickness" and any(proposed.get("excavation_stages_"+side) for side in ("left","right")):
-                    raise ValueError(str(item.get("name") or item.get("asset_id"))+"已有开挖分级/马道；请先清空该区段分级，或缩小简化分层参数的应用范围。原参数未修改。")
-            for _,item in targets:
-                if "station_start" not in item or self._deferred_asset(item) or item.get("generated_aqueduct_foundation"):continue
-                if scope=="type" and self._structure_key(item)!=self._structure_key(asset):continue
-                construction=copied_construction(candidate,item,scope)
-                item.setdefault("construction",{}).update(construction)
+                target_construction = item.setdefault("construction", {})
+                saved_stages = copy.deepcopy(target_construction.get("saved_excavation_stages", {}))
+                construction.pop("saved_excavation_stages", None)
+                if construction.get("excavation_layer_mode") == "surface_thickness":
+                    for side in ("left", "right"):
+                        key = "excavation_stages_" + side
+                        if target_construction.get(key):
+                            saved_stages[key] = target_construction.pop(key)
+                        construction.pop(key, None)
+                    if saved_stages:
+                        target_construction["saved_excavation_stages"] = saved_stages
+                elif construction.get("excavation_layer_mode") == "none" and saved_stages:
+                    construction.update(saved_stages)
+                    target_construction.pop("saved_excavation_stages", None)
+                target_construction.update(construction)
                 if scope=="all":
                     if item is asset and selected_target is not None:
                         item["construction"]["target_mode"]=selected_target
@@ -1587,7 +1821,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     or (lining_mode=="source_library" and flow_rule and not use_source_lining)))
                 if tunnel_pair:
                     keys+=("lining_thickness","shotcrete_thickness","shotcrete_grade")
-                if keep_own_lining or (use_source_lining and flow_rule):
+                if keep_own_lining or use_source_lining:
                     keys=tuple(key for key in keys if key not in {"base_thickness","lining_thickness"})
                 # Absolute stations and member elevations belong only to the
                 # edited object, even when common construction is copied.
@@ -1610,16 +1844,15 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     if use_source_lining:
                         from 土石方计算.services.tunnel_source_parameters import apply_tunnel_lining_option
                         apply_tunnel_lining_option(item,rock)
-                        if flow_rule:
-                            for path in ("section.base_thickness", "section.lining_thickness"):
-                                (item.get("drawing_user_overrides") or {}).pop(path,None)
+                        for path in ("section.base_thickness", "section.lining_thickness"):
+                            (item.get("drawing_user_overrides") or {}).pop(path,None)
                     else:
                         item.setdefault("section",{}).pop("rock_class",None)
                         item["tunnel_lining_selection_mode"]="source_default" if lining_mode=="source_default" else "manual"
                         item["source_tunnel_lining_selection_required"]=False
                     for field in ("missing_fields","source_missing_fields"):
                         if field in item:item[field]=[path for path in item[field] if path!="section.rock_class"]
-                item.update(workbench_geometry=True,parameter_source="user_confirmed")
+                item["workbench_geometry"] = True
         from 土石方计算.services.construction_rules import normalize_construction_inputs
         normalize_construction_inputs(self._inputs)
         self._refresh_source_diagnostics();self._invalidate();self._refresh_assets();self._rebase_auxiliary_draft();self._log("施工参数已保存；原净空尺寸和原始设计成果保留。")
@@ -1796,7 +2029,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             for asset in network.get("assets",[]):
                 if not is_in_calculation_scope(asset):continue
                 if asset.get("construction",{}).get("burial_mode")=="cover_depth" and not cls._cover_confirmed(asset,network,request,tin):
-                    raise ValueError("管顶埋深生成输入或地形已改变，需重新生成并确认预览轴线："+asset.get("name",asset.get("asset_id",""))+f" K{asset['station_start']:.3f}～{asset['station_end']:.3f}")
+                    prefix = network.get("station_prefix") or "K"
+                    span = f"{_station_text(asset['station_start'], prefix)}～{_station_text(asset['station_end'], prefix)}"
+                    raise ValueError("管顶埋深生成输入或地形已改变，需重新生成并确认预览轴线："+asset.get("name",asset.get("asset_id",""))+" "+span)
         if not report["valid"] and not can_defer:raise PipeAxisContinuityError(report)
 
     def generate_cover(self, *, candidate=None, source_inputs=None, source_key=None, candidates=None, on_applied=None):
@@ -1908,7 +2143,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 label=QLabel(issue.get("message",str(issue)));label.setWordWrap(True);ly.addWidget(label)
             if len(diagnostics)>8:ly.addWidget(QLabel(f"另有 {len(diagnostics)-8} 项待核对"))
             buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
-            buttons.button(QDialogButtonBox.Ok).setText("采用轴线")
+            order_dialog_actions(buttons, "采用轴线")
             buttons.button(QDialogButtonBox.Cancel).setText("取消")
             buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);ly.addWidget(buttons)
             if any(p.get("valid") is False for p in previews) or any(x.get("severity") == "error" for x in diagnostics):
@@ -1923,20 +2158,34 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                                       for (owner, item, proposed), (_, frozen, _), preview in
                                       zip(current, jobs, previews, strict=True)]
                 except PipeAxisContinuityError as exc:self._log(str(exc));return
-                self._accept_tin(tin)
-                for (owner, _, _), (_, _, parameters), preview, updated in zip(current, jobs, previews, updated_assets, strict=True):
-                    updated.update(cover_pipe_layout_mode=parameters[-2], cover_preview_confirmed=True,
-                                   workbench_geometry=True, pipe_profile_choice="cover_depth")
-                    bind_cover_generation_metadata(updated,preview)
-                    updated["cover_confirmation"]={"schema_version":"1.0","input_sha256":self._cover_input_hash(owner,updated,self._cover_request()),"profile_sha256":self._cover_profile_hash(updated)}
-                for (_, item, _), updated in zip(current, updated_assets, strict=True):
-                    item.clear()
-                    item.update(updated)
-                if source_inputs is not None:self._inputs=source_inputs
-                if on_applied is not None:on_applied()
-                self._refresh_source_diagnostics();self._refresh_assets();self._invalidate();self._rebase_auxiliary_draft()
-                self._log("已采用按管顶覆土生成的轴线。")
+                self._commit_cover_preview(tin, current, jobs, previews, updated_assets, source_inputs, on_applied)
         self._submit_task(work,title="覆土纵断面预览",message="正在沿管线读取地形并生成轴线。",on_success=done,on_error=self._failed)
+
+    @records_edit("应用覆土纵断面")
+    def _commit_cover_preview(self, tin, current, jobs, previews, updated_assets, source_inputs, on_applied):
+        from 土石方计算.services.cover_profile_metadata import bind_cover_generation_metadata
+        self._accept_tin(tin)
+        for (owner, _, _), (_, _, parameters), preview, updated in zip(current, jobs, previews, updated_assets, strict=True):
+            updated.update(cover_pipe_layout_mode=parameters[-2], cover_preview_confirmed=True,
+                           workbench_geometry=True, pipe_profile_choice="cover_depth")
+            bind_cover_generation_metadata(updated, preview)
+            updated["cover_confirmation"] = {
+                "schema_version": "1.0",
+                "input_sha256": self._cover_input_hash(owner, updated, self._cover_request()),
+                "profile_sha256": self._cover_profile_hash(updated),
+            }
+        for (_, item, _), updated in zip(current, updated_assets, strict=True):
+            item.clear()
+            item.update(updated)
+        if source_inputs is not None:
+            self._inputs = source_inputs
+        if on_applied is not None:
+            on_applied()
+        self._refresh_source_diagnostics()
+        self._refresh_assets()
+        self._invalidate()
+        self._rebase_auxiliary_draft()
+        self._log("已采用按管顶覆土生成的轴线。")
 
     @staticmethod
     def _cover_bores(inputs, selected, start, end):
@@ -1965,6 +2214,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     stations = np.unique([*np.linspace(left, right, 100), *(s for s in knots if left < s < right)])
                     yield stations, [evaluate_profile(profile, station)[0] for station in stations]
 
+    @records_edit("导入设计纵断面")
     def import_profile(self):
         import os
         from .profile_file import DXF_PROFILE_FILTER, read_profile_file
@@ -1973,12 +2223,37 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         network,asset=self.selected_asset()
         if network is None:raise ValueError("独立基坑请直接编辑坑底高程")
         dxf_only=is_siphon_axis_asset(asset)
+        from .workbench_results import ReviewStationSpin
+        from 土石方计算.services.section_scheme_bindings import parse_station, format_station
+        station_prefix = network.get("station_prefix") or asset.get("station_prefix")
         from 土石方计算.services.design_profiles import normalize_design_profile,profile_break_stations,evaluate_profile,clip_design_profile
         dialog=QDialog(self);dialog.setWindowTitle("补充或调整真实纵断面");dialog.resize(600,480);layout=QVBoxLayout(dialog)
         heading=QLabel("控制表以米显示。明渠、圆涵填净内底；管道可选首管轴或共同外管底。局部零起桩轴线按所选区段长度自动对齐。")
         heading.setWordWrap(True);layout.addWidget(heading)
-        table=QTableWidget(0,2);table.setHorizontalHeaderLabels(["桩号 m","高程 m"]);layout.addWidget(table)
-        add=QPushButton("增加控制点");add.clicked.connect(lambda:table.insertRow(table.rowCount()));layout.addWidget(add)
+        table=QTableWidget(0,2);table.setHorizontalHeaderLabels(["桩号" if station_prefix else "桩号（m）","高程（m）"]);layout.addWidget(table)
+        controls = QHBoxLayout()
+        remove = QPushButton("删除选中控制点")
+        add = QPushButton("增加控制点")
+        def remove_control():
+            index = table.currentRow()
+            if index < 0:
+                return
+            cells = [table.takeItem(index, col) for col in range(table.columnCount())]
+            table.removeRow(index)
+            def restore():
+                at = min(index, table.rowCount())
+                table.insertRow(at)
+                for col, cell in enumerate(cells):
+                    if cell is not None:
+                        table.setItem(at, col, cell)
+            from .undo_feedback import offer_undo
+            offer_undo(dialog, f"已删除第 {index + 1} 个纵断面控制点", restore)
+        remove.clicked.connect(remove_control)
+        add.clicked.connect(lambda: table.insertRow(table.rowCount()))
+        controls.addWidget(remove)
+        controls.addStretch()
+        controls.addWidget(add)
+        layout.addLayout(controls)
         load=QPushButton("导入 DXF" if dxf_only else "导入纵断面（CSV / DXF / JSON）");layout.addWidget(load)
         load.setObjectName("profileImportFile")
         is_pipe=asset.get("kind") in ("pipe","pressure_pipe","siphon") or asset.get("section_type","").startswith("circular")
@@ -2001,8 +2276,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             source_units.addItem(label,value)
         unit_row.addWidget(source_units);unit_row.addStretch();layout.addLayout(unit_row)
         origin_row=QHBoxLayout();origin_row.addWidget(QLabel("源线起点对应桩号"))
-        source_origin=QDoubleSpinBox();source_origin.setObjectName("profileImportStationOrigin")
+        source_origin=ReviewStationSpin();source_origin.setObjectName("profileImportStationOrigin")
         source_origin.setDecimals(6);source_origin.setRange(-1e8,1e8);source_origin.setSuffix(" m")
+        source_origin.set_station_prefix(station_prefix)
         source_origin.setKeyboardTracking(False)
         source_origin.setValue(float(asset["station_start"]));origin_row.addWidget(source_origin)
         alignment_choice=QComboBox();alignment_choice.setObjectName("profileImportAlignment")
@@ -2025,7 +2301,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             rows=[{"station":s,"elevation":evaluate_profile(profile,s)[0]} for s in profile_break_stations(profile)]
             table.blockSignals(True);table.setRowCount(len(rows))
             for i,row in enumerate(rows):
-                for j,key in enumerate(("station","elevation")):table.setItem(i,j,QTableWidgetItem(str(row[key])))
+                station = row["station"]
+                label = format_station(station, station_prefix, fixed_precision=True) if station_prefix else str(station)
+                cell = QTableWidgetItem(label)
+                cell.setData(Qt.UserRole, (label, station))
+                table.setItem(i, 0, cell)
+                table.setItem(i, 1, QTableWidgetItem(str(row["elevation"])))
             table.blockSignals(False)
             draft.update(profile=profile,rows=rows,source=source,accepted=None,group_candidate=None)
             replace_arc.setChecked(False);replace_arc.setVisible(any(e["kind"]=="arc" for e in profile["elements"]))
@@ -2039,18 +2320,36 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 row={}
                 for j,key in enumerate(("station","elevation")):
                     item=table.item(i,j);text=item.text().strip() if item else ""
-                    try:value=float(text)
-                    except ValueError as exc:raise ValueError(f"控制高程第{i+1}行的{'桩号' if j==0 else '高程'}为空或无效") from exc
+                    try:
+                        original = item.data(Qt.UserRole) if item is not None else None
+                        if j == 0 and original and text == original[0]:
+                            value = original[1]
+                        else:
+                            value = parse_station(text, station_prefix) if j == 0 else float(text)
+                    except ValueError as exc:
+                        raise ValueError(f"控制高程第{i+1}行的{'桩号' if j==0 else '高程'}为空或无效：{exc}") from exc
                     if not math.isfinite(value):raise ValueError(f"控制高程第{i+1}行必须为有限数值")
                     row[key]=value
                 rows.append(row)
             return rows
-        def import_file(path):
+        reader = TaskRunner(dialog)
+        dialog.finished.connect(lambda _: reader.invalidate())
+        def import_file(path, result):
             from 土石方计算.services.imported_design_profiles import prepare_imported_profile,bind_imported_route_profile
-            profile,source,imported_reference=read_profile_file(path,
-                reference=reference.currentData(),units=source_units.currentData(),dxf_only=dxf_only)
+            draft["read_result"] = result
+            profile,source,imported_reference = copy.deepcopy(result)
+            source["coordinate_units"] = source_units.currentData()
             draft["import_path"]=path
             declared_units=source["declared_dxf_units"]
+            from .profile_file import DXF_COORDINATE_UNITS
+            if path != draft.get("units_path"):
+                draft["units_path"] = path
+                detected = DXF_COORDINATE_UNITS.get(declared_units)
+                if detected:
+                    source_units.blockSignals(True)
+                    source_units.setCurrentIndex(source_units.findData(detected))
+                    source_units.blockSignals(False)
+                    source["coordinate_units"] = detected
             full_profile=copy.deepcopy(profile)
             factor={"m":1.,"mm":.001,"cm":.01,"in":.0254,"ft":.3048}[source_units.currentData()]
             source_start=full_profile["station_start"]*factor
@@ -2098,23 +2397,49 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             draft.update(imported_profile=full_profile,group_report=group_report,mapped_mode=mapping_mode)
             count=len((group_report or {}).get("assets",[]));bores=len((group_report or {}).get("trenchless",[]))
             group_available=route_pipe and (count>1 or bores>0)
+            draft["group_available"] = group_available
             application_scope.setEnabled(group_available)
             application_scope.setItemText(1,f"纵线覆盖的同线管段（{count}段）" if group_available else "纵线覆盖的同线管段")
             application_scope.setCurrentIndex(1 if group_available else 0)
             declared={0:"未指定",1:"英寸",2:"英尺",4:"毫米",5:"厘米",6:"米"}.get(declared_units,str(declared_units))
-            prefix=f"图纸单位标注：{declared}；" if declared_units is not None else ""
+            detected_units = DXF_COORDINATE_UNITS.get(declared_units)
+            if detected_units and detected_units == source_units.currentData():
+                prefix = f"已按图纸标注的{declared}换算；"
+            else:
+                prefix = f"图纸单位标注：{declared}；" if declared_units is not None else ""
             offset=mapping.get("station_offset_m",0.)
             mapped=f"；局部桩号已平移 {offset:g}m" if offset else ""
             coverage=f"；含{bores}个非开挖段" if bores else ""
             import_status.setText(prefix+f"本次坐标按{source_units.currentText()}读取{mapped}{coverage}。")
+            draft["import_error"] = False
+            buttons.button(QDialogButtonBox.Ok).setEnabled(True)
             self._log("轴线已读取到编辑草稿。")
         def choose():
             file_filter=DXF_PROFILE_FILTER if dxf_only else "纵断面 (*.csv *.dxf *.json)"
-            path,_=QFileDialog.getOpenFileName(dialog,"导入纵断面","",file_filter)
-            if path:import_file(path)
+            path,_=choose_input_path(dialog,"导入纵断面","",file_filter)
+            if not path:
+                return
+            selected_reference, units = reference.currentData(), source_units.currentData()
+            def read(token):
+                token.raise_if_cancelled()
+                return read_profile_file(path, reference=selected_reference, units=units, dxf_only=dxf_only)
+            draft["import_path"] = None
+            draft["read_result"] = None
+            draft["units_path"] = None
+            draft["origin_override"] = None
+            import_status.setText("正在读取纵断面…")
+            reader.submit(read, on_success=lambda result: import_file(path, result), on_error=import_failed)
+        def import_failed(error):
+            draft["import_error"] = True
+            buttons.button(QDialogButtonBox.Ok).setEnabled(False)
+            import_status.setText(f"纵断面未采用。{display_text(error)}。请核对坐标单位和桩号，或另选文件。")
         def remap(*_):
             source_origin.setEnabled(alignment_choice.currentData()=="auto")
-            if draft["import_path"]:self._guard(lambda:import_file(draft["import_path"]))
+            if draft["import_path"]:
+                try:
+                    import_file(draft["import_path"], draft["read_result"])
+                except (ValueError, TypeError, OSError) as exc:
+                    import_failed(exc)
         source_units.currentIndexChanged.connect(remap)
         alignment_choice.currentIndexChanged.connect(remap)
         def origin_changed(value):
@@ -2123,6 +2448,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         source_origin.valueChanged.connect(origin_changed)
         load.clicked.connect(lambda:self._guard(choose))
         def local_controls_changed(*_):
+            draft["group_available"] = False
             application_scope.setCurrentIndex(0);application_scope.setEnabled(False)
             draft["group_candidate"]=None
         table.itemChanged.connect(local_controls_changed)
@@ -2141,8 +2467,6 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     raise ValueError("控制值已改变，原圆弧不能继续沿用；请补充真实新轴线，或明确勾选采用折线控制高程")
                 candidate=normalize_design_profile(rows,reference=reference.currentData())
             source=draft["source"]
-            if source and hashlib.sha256(Path(source["path"]).read_bytes()).hexdigest()!=source["sha256"]:
-                raise ValueError("编辑期间轴线源文件已改变，请重新导入")
             if source and (source["coordinate_units"]!=source_units.currentData() or abs(source["source_origin_m"]-source_origin.value())>1e-6
                            or source["path"]!=str(Path(draft["import_path"]).resolve())
                            or draft["mapped_mode"]!=alignment_choice.currentData()):
@@ -2173,23 +2497,56 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 # accepted as a continuous axis; formal calculation rechecks.
                 if any(d["code"]!="pipe_axis_validation_input" for d in report["diagnostics"]):raise PipeAxisContinuityError(report)
                 draft["axis_dimensions_pending"]=not report["valid"]
-            if application_scope.currentData()=="covered_route" and draft["imported_profile"] is not None:
-                from 土石方计算.services.imported_design_profiles import bind_imported_route_profile
-                full=normalize_design_profile(draft["imported_profile"],reference=reference.currentData())
-                updated,group_report=bind_imported_route_profile(self._inputs,network,asset,full,source=source,
-                    mapping=source["station_mapping"],source_units=source["coordinate_units"],scope="covered_route")
-                draft.update(group_candidate=updated,group_report=group_report)
             return clipped,edited
+
         def confirm():
             try:
-                draft["accepted"] = read_candidate()
+                candidate = read_candidate()
             except (ValueError, TypeError, OSError) as exc:
                 fluent_info(dialog, "纵断面需要核对", str(exc))
                 return
-            dialog.accept()
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(confirm);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+            source = draft["source"]
+            if source is None:
+                draft["accepted"] = candidate
+                dialog.accept()
+                return
+            group = application_scope.currentData() == "covered_route" and draft["imported_profile"] is not None
+            full = draft["imported_profile"]
+            datum = reference.currentData()
+            inputs = self._inputs
+            def verify(token):
+                from 土石方计算.io.independent_terrain import file_sha256
+                if file_sha256(source["path"], cancelled=lambda: token.is_cancelled) != source["sha256"]:
+                    raise ValueError("编辑期间轴线源文件已改变，请重新导入")
+                if group:
+                    from 土石方计算.services.imported_design_profiles import bind_imported_route_profile
+                    return bind_imported_route_profile(inputs, network, asset,
+                        normalize_design_profile(full, reference=datum), source=source,
+                        mapping=source["station_mapping"], source_units=source["coordinate_units"], scope="covered_route")
+            def verified(result):
+                if inputs is not self._inputs:
+                    raise ValueError("当前工程资料已更新，请重新导入本次纵断面")
+                if result is not None:
+                    draft["group_candidate"], draft["group_report"] = result
+                draft["accepted"] = candidate
+                dialog.accept()
+            def verify_failed(error):
+                import_status.setText(display_text(error))
+                fluent_info(dialog, "纵断面需要核对", display_text(error))
+            import_status.setText("正在核对轴线源文件…")
+            reader.submit(verify, on_success=verified, on_error=verify_failed)
+        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);order_dialog_actions(buttons, "应用纵断面");buttons.accepted.connect(confirm);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+        def set_reader_busy(busy):
+            for widget in (load, reference, source_units, alignment_choice, table, replace_arc):
+                widget.setEnabled(not busy)
+            source_origin.setEnabled(not busy and alignment_choice.currentData() == "auto")
+            application_scope.setEnabled(not busy and draft.get("group_available", False))
+            buttons.button(QDialogButtonBox.Ok).setEnabled(not busy and not draft.get("import_error"))
+        reader.running_changed.connect(set_reader_busy)
         if dialog.exec()!=QDialog.Accepted:return
-        data,edited=draft["accepted"] or read_candidate()
+        if draft["accepted"] is None:
+            return
+        data,edited=draft["accepted"]
         if draft.get("group_candidate") is not None:
             self._inputs=draft["group_candidate"]
             report=draft["group_report"]
@@ -2223,13 +2580,33 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         asset["missing_fields"]=[f for f in asset.get("missing_fields",[]) if f!="design_profile"]
         self._invalidate();self._log("已保存真实轴线草稿；管道尺寸待补齐，补齐后仍须校核逐管连续性。" if draft.get("axis_dimensions_pending") else "已保存控制高程；实际覆土将在断面预览和计算中重新核对。")
 
+    @records_edit("添加独立基坑")
     def add_pit(self):
         pit={"asset_id":"pit-"+uuid.uuid4().hex[:10],"name":"矩形平底基坑","kind":"pit","section_type":"rectangular_pit","section":{},"placement":{},"construction":{"target_mode":"restore_terrain"},"workbench_geometry":True}
         dialog=AssetParameterDialog(pit,self)
         if dialog.exec()==QDialog.Accepted:self._inputs.setdefault("pits",[]).append(dialog.asset);self._invalidate();self._refresh_assets()
 
+    def _sync_default_drawing_interval(self):
+        if self._drawing_options.get("all_sections", True) and not self._drawing_interval_custom:
+            self._drawing_options["interval"] = float(self.step.value())
+
+    def _infer_drawing_interval_custom(self, saved_drawing, ui_state):
+        if not self._drawing_options.get("all_sections", True):
+            return True
+        if "drawing_interval_custom" in ui_state:
+            return bool(ui_state["drawing_interval_custom"])
+        saved_interval = saved_drawing.get("interval")
+        if saved_interval is None:
+            return False
+        try:
+            value = float(saved_interval)
+        except (TypeError, ValueError):
+            return False
+        return value not in (DEFAULT_DRAWING_OPTIONS["interval"], float(self.step.value()))
+
     def _sampling_changed(self,*_):
         self.sampling_note.setText(f"常规最大间距{self.step.value():g}m，弯道自动加密，平均断面法；新增断面参与算量和包络。")
+        self._sync_default_drawing_interval()
 
     def _restore_accuracy(self,settings):
         self.step.setValue(settings.get("profile_step",20))
@@ -2247,8 +2624,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 ready = (bool(panel.get("calculated_nodes")) and panel.get("water_result_current") is not False
                          and (panel.get("merged_section") or {}).get("sync_ready") is not False)
                 if ready:
-                    raise CurrentDesignChanged("主工程已有更新的水面线成果。读取水面线成果后继续算量。")
-                raise CurrentDesignChanged("主工程的设计输入已变化。完成水面线计算后，重新读取水面线成果。")
+                    raise CurrentDesignChanged("主工程已有更新的水面线成果。读取水面线成果后继续算量。", can_sync=True)
+                raise CurrentDesignChanged("主工程的设计输入已变化。完成水面线计算后，重新读取水面线成果。", can_sync=False)
             return snapshot
 
     def start_calculation(self):
@@ -2270,9 +2647,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         assets = [(network, asset) for network in inputs.get("networks", []) for asset in network.get("assets", [])]
         has_bores=bool(trenchless_exclusions(inputs))
         if not assets and not inputs.get("pits") and not has_bores:raise ValueError("先读取渠道、暗涵或管道工程成果")
-        self._adopt_drawing_sources(inputs)
         from 土石方计算.services.drawing_bindings import validate_active_bindings
-        if inputs.get("drawing_binding_issues"):raise ValueError("真实图纸绑定存在待核区段，请通过“绑定真实断面”处理后算量")
+        if inputs.get("drawing_binding_issues"):raise ValueError("真实图纸绑定存在待核区段，请在「2 断面与施工」核对对应区段的图纸与施工参数后算量")
         validate_active_bindings(inputs,raise_on_error=True)
         allow_partial=supports_partial_calculation(inputs)
         if not allow_partial:
@@ -2369,9 +2745,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     self._log("已采用默认成果目录：" + folder)
                 self.export_delivery_to(delivery_directory(folder, self._inputs, project_name=self._source_channel_name))
             elif self._valid and self._result.get("terrain_unmeasured_ranges"):
-                self.feedback.succeed("可计量区段已完成，地形缺测区段已列入工程量表。")
+                self.feedback.succeed_with_warnings("可计量区段已完成，地形缺测区段已列入工程量表。")
             elif self._valid and self._result.get("calculation_deferred_assets"):
-                self.feedback.succeed("可计量对象已完成，待核对象及原因已单列。")
+                self.feedback.succeed_with_warnings("可计量对象已完成，待核对象及原因已单列。")
             elif not self._valid:self.feedback.fail("本次未形成可导出的有效成果，请查看过程记录中的待核事项。")
         def cancelled():
             self._results_calculating = False
@@ -2445,7 +2821,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if bore_records:
             volume_labels.extend((key,name) for key,name in trenchless_summary_columns(payload)
                                  if not bore_only or key!="total_excavation_volume")
-        self.summary.setText((result_scope_prefix(payload) or ((payload.get("quantity_basis") or {}).get("label","")+"；" if payload.get("quantity_basis") else "TEST；" if payload.get("test_only") else ""))+("历史/未收敛成果；" if not self._valid else "")+"；".join(f"{name} {payload[key]:,.3f}m³" for key,name in volume_labels if payload.get(key) is not None))
+        self.summary.setText((result_scope_prefix(payload) or ((payload.get("quantity_basis") or {}).get("label","")+"；" if payload.get("quantity_basis") else "试算草稿；" if payload.get("test_only") else ""))+("历史/未收敛成果；" if not self._valid else "")+"；".join(f"{name} {payload[key]:,.3f}m³" for key,name in volume_labels if payload.get(key) is not None))
         if bore_records and payload.get("trenchless_excavation_complete") is False:
             base=self.summary.text().rstrip("；")
             self.summary.setText((base+"；" if base else "")+"非开挖段资料待补，详见洞挖明细")
@@ -2486,7 +2862,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 self._terrain_map_note = str(error)
         if isinstance(error, TerrainSourceChanged):
             self._invalidate()
-        self._log(str(error))
+        from .operation_errors import operation_error
+        self._log(operation_error(error)[0])
         for item in getattr(error,"diagnostics",[]):self._log(item.get("message",str(item)) if isinstance(item,dict) else item)
         if was_calculating:
             self._results_preparing = False
@@ -2495,6 +2872,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._refresh_workflow()
 
     def _busy(self,busy):
+        if not busy:
+            self._saving_delivery = False
         self._ui_busy=busy
         self._set_workflow_busy(busy)
         self.cancel_button.setEnabled(busy or self.map_terrain_runner.isRunning())
@@ -2504,6 +2883,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def _submit_task(self,work,*,title,message="",on_success=None,on_error=None,on_cancelled=None,success_message="",cancel_message="本次任务已取消，已有成果与输入草稿保留。",transient_success=False):
         if self.runner.isRunning():raise RuntimeError("上一任务尚未结束，请等待完成或取消。")
         self.feedback.show()
+        if hasattr(self, "_delivery_log_button"):
+            self._delivery_log_button.hide()
+        self._saving_delivery = title in {"算量成果保存", "算量成果导出"}
         generation=self.feedback.start(title,message)
         def succeeded(value):
             if on_success:on_success(value)
@@ -2512,9 +2894,16 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 self.feedback.succeed(success_message)
                 if transient_success:self.feedback.hide()
         def failed(error):
-            if self.feedback.generation==generation:self.feedback.fail(display_text(error))
-            if on_error:on_error(error)
-            else:self._log(str(error))
+            from .operation_errors import operation_error, save_error_log
+            text, technical = operation_error(error)
+            if self.feedback.generation == generation:
+                self.feedback.fail(text)
+                if technical and (path := save_error_log(error)):
+                    self._show_log_action(path)
+            if on_error:
+                on_error(error)
+            else:
+                self._log(text)
         def cancelled():
             if self.feedback.generation==generation:
                 self.feedback.cancelled(cancel_message)
@@ -2546,7 +2935,11 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             self._restore_review_records()
             return
         try:network,asset=self.selected_asset()
-        except ValueError:self._records=[];self._draw();return
+        except ValueError:
+            self._records = []
+            self._set_aqueduct_review_owner(None)
+            self._draw()
+            return
         self._set_review_records(self._measured_asset_id(network, asset))
 
     def _result_route_id(self, network):
@@ -2571,6 +2964,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.result_restore_review_button.hide()
         self._query_view = None
         self._records = self._section_groups.get(asset_id, [])
+        self._set_aqueduct_review_owner(asset_id)
         if not self._records and not self._viewing_historical_result():
             try:
                 _, asset = self.selected_asset()
@@ -2590,11 +2984,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self.slider.setEnabled(len(self._records) > 1)
         if self._records:
             section=self._records[min(index,len(self._records)-1)];self.station_spin.setValue(section["station"])
+            position = _station_text(section["station"], self._review_station_prefix)
             if section.get("preview_kind")=="unburied_pipe":
-                self.section_label.setText(f"位置 {section['station']:.3f}m　"+section["message"])
+                self.section_label.setText(f"位置 {position}　"+section["message"])
             else:
                 areas=section.get("roles",{})
-                self.section_label.setText(f"{index+1}/{len(self._records)}　位置 {section['station']:.3f} m")
+                self.section_label.setText(f"{index+1}/{len(self._records)}　位置 {position}")
                 if section.get("geology",{}).get("mode")=="surface_thickness":
                     self.section_label.setText(self.section_label.text()+"；"+"；".join(f"{name}{areas.get(role,{}).get('area',0):.3f}m²" for role,name in (("overburden","覆盖层挖方"),("bedrock","基岩挖方")))+f"；简化分层厚度{section['geology']['thickness']:g}m（竖直）")
             if section.get("view_only"):
@@ -2669,6 +3064,12 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._skipped_review_section=section.get("review_section")
         self._skipped_range_record=section.get("excluded_range")
         self._skipped_section_message=section["message"]
+        if self._skipped_range_record:
+            source = (self._result or {}).get("inputs", {}).get("workbench") or self._inputs
+            prefixes = _route_prefixes(source)
+            self._review_station_prefix = _station_prefix(self._skipped_range_record, prefixes)
+            self.station_spin.set_station_prefix(self._review_station_prefix)
+            self._pier_review_key = None
         if self._result is not None and self._skipped_range_record and self._skipped_range_record.get("code") in {
                 "survey_terrain_unmeasured", "tunnel_exposed"}:
             from 土石方计算.io.unsupported_range_tables import skipped_range_building_name
@@ -2701,6 +3102,19 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 matches.append((row, asset))
         return matches[0] if len(matches) == 1 else None
 
+    def _submit_review(self, work, **options):
+        if not self._saving_delivery:
+            return self._submit_task(work, **options)
+        source = self._inputs
+        revision = self._input_revision
+        row = self.table.currentRow()
+        station = self.station_spin.value()
+        def done(value):
+            if (source is self._inputs and revision == self._input_revision and
+                    row == self.table.currentRow() and station == self.station_spin.value()):
+                options["on_success"](value)
+        return self.review_runner.submit(work, on_success=done, on_error=self._view_failed)
+
     def _query_range_section(self, skipped, query_id, station):
         from 土石方计算.services.workbench_automatic_ranges import REVIEW_RANGE_FIELDS
         if skipped.get("review_section") or skipped.get("skip_code") not in REVIEW_RANGE_FIELDS:
@@ -2719,7 +3133,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     and self.station_spin.value() == station):
                 self._accept_tin(value[0])
                 self._show_skipped_section(value[1])
-        self._submit_task(work, title="断面复核", message=f"正在剖切桩号 {station:.3f} m 的实测地形。",
+        self._submit_review(work, title="断面复核", message=f"正在剖切桩号 {_station_text(station, self._review_station_prefix)} 的实测地形。",
                           on_success=done, on_error=self._view_failed)
 
     def query_station(self):
@@ -2750,7 +3164,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 if not start - precision <= station <= end + precision:
                     match = self._measured_section_at_station(network, station, precision) if self._valid else None
                     if match is None:
-                        raise ValueError(f"当前区段桩号范围为 {start:.3f} ～ {end:.3f} m。请输入范围内的桩号，或选择对应建筑物。")
+                        prefix = network.get("station_prefix") or "K"
+                        raise ValueError(f"当前区段桩号范围为 {_station_text(start, prefix)} ～ {_station_text(end, prefix)}。请输入范围内的桩号，或选择对应建筑物。")
                     row, asset = match
                     self.table.selectRow(row)
                     self.station_spin.setValue(station)
@@ -2781,7 +3196,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 from 土石方计算.services.pipe_axis_continuity import inspect_pipe_axis_continuity
                 report=inspect_pipe_axis_continuity({"networks":[{**current_network,"assets":[current_asset]}]},scope="all")
                 for issue in report["diagnostics"]:self._log("只读轴线核对："+issue["message"])
-            self._submit_task(work,title="结构断面预览",message="正在生成当前桩号的结构断面。",on_success=done,on_error=self._view_failed,
+            self._submit_review(work,title="结构断面预览",message="正在生成当前桩号的结构断面。",on_success=done,on_error=self._view_failed,
                                on_cancelled=lambda:self._log("结构预览已取消；已保存工程量保留。"))
             return
         records = self._section_groups.get(measured_id, [])
@@ -2817,13 +3232,15 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 self._query_view={"source_asset_id":asset["asset_id"],"result_identity":query_identity,"section":section,"section_sha256":self._query_record_hash(section)}
             self._records=[section];self.slider.setRange(0,0);self._browse_changed(0);self.data_changed.emit()
             self.result_restore_review_button.setVisible(bool(records))
-        self._submit_task(work,title="断面查看",message=f"正在读取桩号 {station:.3f}m 的地形与施工断面。",on_success=done,on_error=self._view_failed)
+        self._submit_review(work,title="断面查看",message=f"正在读取位置 {_station_text(station, self._review_station_prefix)} 的地形与施工断面。",on_success=done,on_error=self._view_failed)
 
     def _view_failed(self,error):
-        self._log("查看断面未完成："+str(error)+"；未改变已完成的工程量。")
+        self._show_operation_notice("查看断面未完成", error)
 
     def _result_view_changed(self, *_):
         section = self.view_combo.currentData() == "section"
+        if not section and self.result_pier_picker.currentIndex() > 0:
+            self.result_pier_picker.setCurrentIndex(0)
         self.result_browse_controls.setVisible(section)
         self.result_layer_controls.setVisible(section)
         self._refresh_result_profile_action()
@@ -2846,7 +3263,29 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def _draw(self,*_):
         if not hasattr(self,"figure"):return
+        pit_index = self.result_pier_picker.currentIndex() - 1
+        pit_mode = 0 <= pit_index < len(self._review_piers) and not self._skipped_section_message
+        transverse = self.view_combo.currentData() == "section"
+        self.result_pit_view.setVisible(pit_mode)
+        self.canvas.setVisible(not pit_mode)
+        self.profile_exaggeration.setVisible(not transverse and not pit_mode)
+        self.result_browse_controls.setVisible(transverse and not pit_mode)
+        self.result_layer_controls.setVisible(transverse and not pit_mode)
+        show_body = transverse and self._review_aqueduct and not pit_mode and bool(self._records)
+        self.show_aqueduct_earthwork.setVisible(show_body)
+        for layer in ("construction", "quantities"):
+            self.layers[layer].setVisible(not show_body or self.show_aqueduct_earthwork.isChecked())
         self._sync_review_area_chips()
+        if pit_mode:
+            pier = self._review_piers[pit_index]
+            detail = "该墩未计独立基坑"
+            if pier.get("pit_ids"):
+                quantities = pier.get("pit_quantities") or {}
+                detail = " · ".join(f"{label} {quantities[key]:,.3f} m³"
+                                    for key, label in (("excavation_volume", "开挖"), ("backfill_volume", "回填"))
+                                    if quantities.get(key) is not None)
+            self.section_label.setText(" · ".join(filter(None,(self.result_pier_picker.currentText(), detail))))
+            return
         self.figure.clear()
         axes = self.figure.add_subplot()
         style_axes(axes)
@@ -2878,12 +3317,19 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             if not any(h is not None for _, h in section.get("ground_points", [])):
                 axes.text(.02, .03, "此横断面无实测地面", transform=axes.transAxes, fontfamily="Microsoft YaHei")
             title = "隧洞露顶复核" if section.get("kind") == "tunnel_exposure" else "缺测区段复核"
-            axes.set_title(f"{title} · {section['station']:.3f} m", fontfamily="Microsoft YaHei")
+            axes.set_title(f"{title} · {_station_text(section['station'], self._review_station_prefix)}", fontfamily="Microsoft YaHei")
             axes.set_xlabel("横向偏距 (m)", fontfamily="Microsoft YaHei")
             axes.set_ylabel("绝对高程 (m)", fontfamily="Microsoft YaHei")
             axes.set_aspect("equal", adjustable="datalim")
             axes.ticklabel_format(style="plain", useOffset=False)
             style_legend(axes)
+        elif self._records and self._review_aqueduct and not self.show_aqueduct_earthwork.isChecked():
+            from .aqueduct_results import draw_body_review
+            section = self._records[min(self.slider.value(),len(self._records)-1)]
+            draw_body_review(axes, section, self._review_piers, ground=self.layers["ground"].isChecked(),
+                             structure=self.layers["structure"].isChecked(), prefix=self._review_station_prefix)
+            if axes.get_legend_handles_labels()[0]:
+                style_legend(axes)
         elif self._records:
             from 土石方计算.io.workbench_drawings import geometry_items,ground_parts,section_limits,construction_lines,component_lines,interface_parts,NAMES
             from matplotlib.patches import PathPatch
@@ -2891,9 +3337,9 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             from .section_scheme_view import pipe_cut_note
             s=self._records[min(self.slider.value(),len(self._records)-1)]
             palette = {
-                "excavation": "#D5A587", "ordinary_excavation": "#D5A587", "overburden": "#C7A782",
-                "bedrock": "#AD8F91", "backfill": "#D8BAA3", "embankment": "#A5C5CB",
-                "concrete": "#A9BDC9", "bedding": "#E0C480", "construction": "#467C70",
+                "excavation": "#D9886A", "ordinary_excavation": "#D9886A", "overburden": "#C7A782",
+                "bedrock": "#AD8F91", "backfill": "#7FB59C", "embankment": "#8CB6CE",
+                "concrete": "#A9BDC9", "bedding": "#E6C87A", "construction": "#467C70",
                 "net_void": "#28485B", "outer": "#28485B", "topsoil_stripping": "#95B091",
                 "topsoil_backfill_deduction": "#8A779C",
             }
@@ -2933,7 +3379,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             caption = " · ".join(filter(None, ((s.get("terrain_case") or {}).get("label"), pipe_cut_note(pipes))))
             axes.axvline(0,color="#BBC5CF",lw=.7,ls=":")
             axes.set_aspect("equal",adjustable="box")
-            axes.set_title(f"{'TEST ' if test else ''}{title} {s['station']:.3f}m" + ("\n" + caption if caption else ""),
+            station_text = _station_text(s["station"], self._review_station_prefix)
+            axes.set_title(f"{'试算草稿 ' if test else ''}{title} {station_text}" + ("\n" + caption if caption else ""),
                            fontfamily="Microsoft YaHei")
             if preview and self.layers["structure"].isChecked():
                 for i,(x,z) in enumerate(s["structure_geometry"].get("pipe_centers",[]),1):
@@ -2963,6 +3410,37 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                  "当前建筑物没有已计量横断面。" if self._result is not None else "导入地形与渠道成果后查看\n施工参数、结构和挖填断面"))
             axes.text(.5,.5,message,transform=axes.transAxes,ha="center",va="center",fontfamily="Microsoft YaHei",color="#778493")
             axes.set_axis_off()
+        self.canvas.draw_idle()
+
+    def _press_result_profile(self, event):
+        if self.view_combo.currentData() != "profile" or event.button != 1 or event.inaxes is None:
+            return
+        if event.dblclick:
+            self._release_result_profile(event)
+            self._draw()
+        else:
+            self._profile_pan_axes = event.inaxes
+            event.inaxes.start_pan(event.x, event.y, 1)
+
+    def _pan_result_profile(self, event):
+        axes = self._profile_pan_axes
+        if axes is not None and axes in self.figure.axes:
+            axes.drag_pan(1, None, event.x, event.y)
+            self.canvas.draw_idle()
+
+    def _release_result_profile(self, event):
+        if self._profile_pan_axes is not None:
+            self._profile_pan_axes.end_pan()
+            self._profile_pan_axes = None
+
+    def _zoom_result_profile(self, event):
+        axes = event.inaxes
+        if self.view_combo.currentData() != "profile" or axes is None or event.xdata is None or event.ydata is None:
+            return
+        scale = 1.2 ** -max(-6, min(6, event.step))
+        for center, limits, setter in ((event.xdata, axes.get_xlim(), axes.set_xlim),
+                                       (event.ydata, axes.get_ylim(), axes.set_ylim)):
+            setter(*(center + (bound - center) * scale for bound in limits))
         self.canvas.draw_idle()
 
     def _draw_profile(self,axes):
@@ -3016,29 +3494,118 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             axes.plot(xs, ys, label=label, ls=style, lw=1.2, color=color)
         if axes.get_legend_handles_labels()[0]:
             style_legend(axes, ncol=2)
-        axes.set_xlabel("桩号/切片位置 (m)", fontfamily="Microsoft YaHei")
+        axes.set_xlabel("路线桩号" if self._review_station_prefix else "局部切片位置 (m)", fontfamily="Microsoft YaHei")
         axes.set_ylabel("高程 (m)", fontfamily="Microsoft YaHei")
+        if factor := self.profile_exaggeration.currentData():
+            axes.set_aspect(factor, adjustable="datalim")
         axes.ticklabel_format(style="plain", useOffset=False)
+        if self._review_station_prefix:
+            from matplotlib.ticker import FuncFormatter, MaxNLocator
+            prefix = self._review_station_prefix
+            axes.xaxis.set_major_locator(MaxNLocator(nbins=5))
+            axes.xaxis.set_major_formatter(FuncFormatter(lambda value, _: _station_text(value, prefix)))
+
+    def _build_drawing_settings_dialog(self):
+        from .theme import set_role
+        from app_渠系计算前端.drawing_scale import DrawingScale
+
+        calc_step = float(self.step.value())
+        dialog = QDialog(self)
+        dialog.setWindowTitle("DXF出图设置")
+        dialog.setMinimumWidth(360)
+        form = QFormLayout(dialog)
+
+        all_sections = QCheckBox("输出全部计算断面")
+        all_sections.setChecked(bool(self._drawing_options["all_sections"]))
+        all_sections.setToolTip("取消勾选后，按出图间距从已计算断面中选取，并保留结构交界等关键断面。")
+        form.addRow(all_sections)
+
+        interval = QDoubleSpinBox()
+        interval.setRange(.25, 10000)
+        interval.setDecimals(2)
+        custom_interval = (
+            float(self._drawing_options["interval"])
+            if (self._drawing_interval_custom or not all_sections.isChecked())
+            else calc_step
+        )
+        form.addRow("出图间距 m", interval)
+
+        interval_hint = set_role(QLabel(), "muted")
+        interval_hint.setWordWrap(True)
+        form.addRow("", interval_hint)
+
+        def sync_interval_mode(checked):
+            nonlocal custom_interval
+            if checked:
+                if interval.isEnabled():
+                    custom_interval = interval.value()
+                interval.setValue(calc_step)
+                interval.setDisabled(True)
+                interval_hint.setText(
+                    f"已勾选“输出全部计算断面”，将按当前算量断面（最大间距 {calc_step:g} m，含弯道加密与关键断面）全部导出，此项不生效。"
+                )
+            else:
+                interval.setDisabled(False)
+                interval.setValue(custom_interval)
+                interval_hint.setText(
+                    f"按出图间距从已计算断面中选取，并保留结构交界、弯道等关键断面（不会密于算量间距 {calc_step:g} m）。"
+                )
+
+        interval.setDisabled(True)
+        sync_interval_mode(all_sections.isChecked())
+        all_sections.toggled.connect(sync_interval_mode)
+
+        arrangement = QComboBox()
+        arrangement.addItem("总览长图（每行10个断面）", "overview")
+        arrangement.addItem("按图幅分页", "pages")
+        arrangement.setCurrentIndex(
+            max(0, arrangement.findData(self._drawing_options.get("section_layout", "overview")))
+        )
+        form.addRow("排版", arrangement)
+
+        paper = QComboBox()
+        paper.addItems(["A3", "A1"])
+        paper.setCurrentText(self._drawing_options["paper"])
+        form.addRow("分页图幅", paper)
+        paper.setEnabled(arrangement.currentData() == "pages")
+        arrangement.currentIndexChanged.connect(lambda _: paper.setEnabled(arrangement.currentData() == "pages"))
+
+        scale = DrawingScale(self._drawing_options["scale"], allow_auto=True)
+        form.addRow("出图比例", scale)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        order_dialog_actions(buttons, "应用设置")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+
+        controls = {
+            "all_sections": all_sections,
+            "interval": interval,
+            "interval_hint": interval_hint,
+            "arrangement": arrangement,
+            "paper": paper,
+            "scale": scale,
+            "buttons": buttons,
+        }
+        return dialog, controls
 
     def drawing_settings(self):
-        dialog=QDialog(self);dialog.setWindowTitle("DXF出图设置");form=QFormLayout(dialog)
-        interval=QDoubleSpinBox();interval.setRange(.25,1000);interval.setValue(self._drawing_options["interval"]);form.addRow("出图间距 m",interval)
-        all_sections=QCheckBox("输出全部计算断面");all_sections.setChecked(self._drawing_options["all_sections"]);form.addRow(all_sections)
-        all_sections.setToolTip("取消勾选后，按出图间距选取已计算断面，并保留结构交界等关键断面。")
-        interval.setDisabled(all_sections.isChecked())
-        all_sections.toggled.connect(interval.setDisabled)
-        arrangement=QComboBox();arrangement.addItem("总览长图（每行10个断面）","overview");arrangement.addItem("按图幅分页","pages")
-        arrangement.setCurrentIndex(max(0,arrangement.findData(self._drawing_options.get("section_layout","overview"))));form.addRow("排版",arrangement)
-        paper=QComboBox();paper.addItems(["A3","A1"]);paper.setCurrentText(self._drawing_options["paper"]);form.addRow("分页图幅",paper)
-        paper.setEnabled(arrangement.currentData()=="pages");arrangement.currentIndexChanged.connect(lambda _:paper.setEnabled(arrangement.currentData()=="pages"))
-        scale=QComboBox();scale.addItem("自动适配",0)
-        for value in (50,100,200,250,500,1000):scale.addItem(f"1:{value}",value)
-        scale.setCurrentIndex(max(0,scale.findData(self._drawing_options["scale"])));form.addRow("比例",scale)
-        buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);form.addRow(buttons)
-        if dialog.exec()==QDialog.Accepted:self._drawing_options.update(interval=interval.value(),all_sections=all_sections.isChecked(),paper=paper.currentText(),scale=scale.currentData(),section_layout=arrangement.currentData());self.data_changed.emit()
+        dialog, controls = self._build_drawing_settings_dialog()
+        if dialog.exec() == QDialog.Accepted:
+            use_all = controls["all_sections"].isChecked()
+            self._drawing_interval_custom = not use_all
+            self._drawing_options.update(
+                interval=float(self.step.value()) if use_all else controls["interval"].value(),
+                all_sections=use_all,
+                paper=controls["paper"].currentText(),
+                scale=controls["scale"].value(),
+                section_layout=controls["arrangement"].currentData(),
+            )
+            self.data_changed.emit()
 
     def choose_output_directory(self):
-        folder=QFileDialog.getExistingDirectory(self,"选择一键算量成果目录",self.output_directory.text())
+        folder=choose_export_directory(self,"选择工程量计算成果目录",self.output_directory.text())
         if folder:self.output_directory.setText(folder);self.data_changed.emit()
 
     def _delivery_matches_result(self, directory, result):
@@ -3078,13 +3645,17 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 self.feedback.succeed("原工程的成果已保存到 " + str(path))
                 return
             self.last_delivery_path = path
-            self.result_tabs.setCurrentWidget(self.result_files_page)
+            self._result_files_key = None
+            from app_渠系计算前端.export_utils import ask_open_file
+            ask_open_file(Path(path) / "工程量.xlsx", self, title="整套成果已保存")
             self._log("算量成果已保存：" + path)
             failures = read_delivery_manifest(path).get("drawing_failures") or {}
             if failures:
                 for filename, reason in failures.items():
                     self._log(f"待补导 {filename}：{reason}")
-                self.feedback.succeed(f"工程量表已保存，{len(failures)} 份图纸待补导。")
+                self.feedback.succeed_with_warnings(f"工程量表已保存，{len(failures)} 份图纸待补导。")
+            elif payload.get("terrain_unmeasured_ranges") or payload.get("calculation_deferred_assets"):
+                self.feedback.succeed_with_warnings("成果已保存，待补区段及原因已列入工程量表。")
             self._refresh_results_stage()
             self.data_changed.emit()
         message="数量已算好，正在生成并核对工程量表和图纸。" if payload.get("sections") else "数量已算好，正在生成并核对工程量表。"
@@ -3118,7 +3689,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         }
         title, name, filters, options = exports[kind]
         root = self.last_delivery_path or self.output_directory.text().strip()
-        path, _ = QFileDialog.getSaveFileName(self, title, str(Path(root) / name) if root else name, filters)
+        from app_渠系计算前端.export_utils import choose_export_path
+        path, _ = choose_export_path(self, title, str(Path(root) / name) if root else name, filters)
         if path:
             path = self._result_export_path(path, Path(name).suffix)
         if path:
@@ -3129,8 +3701,40 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         from 土石方计算.services.workbench_delivery import delivery_directory
         root=self.output_directory.text().strip()
         if not root:
-            root=QFileDialog.getExistingDirectory(self,"选择成果保存目录",str(default_delivery_root()))
+            root=choose_export_directory(self,"选择成果保存目录",fallback=str(default_delivery_root()))
         if root:self.export_delivery_to(delivery_directory(root, self._inputs, project_name=self._source_channel_name))
+
+    @staticmethod
+    def _check_export_destinations(target, sources, *, write_audit):
+        destinations = [target]
+        if write_audit:
+            destinations.append(target.with_suffix(target.suffix + ".audit.json"))
+        existing = [filesystem_path(path, extended=True) for path in destinations if filesystem_path(path).is_file()]
+        checked = set()
+
+        def check(source):
+            if not source or source in checked:
+                return
+            checked.add(source)
+            original = resolved_path(source)
+            original_file = filesystem_path(original, extended=True)
+            if original in destinations or (existing and original_file.is_file()
+                                            and any(path.samefile(original_file) for path in existing)):
+                raise ValueError(f"所选成果位置是工程使用的源文件「{original.name}」，请更换文件名或保存目录。")
+
+        def visit(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if isinstance(key, str) and isinstance(value, (str, Path)) and (key == "path" or key.endswith("_path")):
+                        check(value)
+                    elif isinstance(value, (dict, list, tuple)):
+                        visit(value)
+            elif isinstance(node, (list, tuple)):
+                for value in node:
+                    if isinstance(value, (dict, list, tuple)):
+                        visit(value)
+
+        visit(sources)
 
     def export_to(self,path,*,table="assets",envelopes_only=False,opening_only=False,sections_only=False,write_audit=True):
         if not self._valid or self._result is None:raise ValueError("请先形成与当前输入一致的完整成果")
@@ -3145,8 +3749,13 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         if opening_only:options.update(envelopes_only=True,opening_only=True)
         if sections_only:options.update(include_plan=False,include_profile=False,concise=True)
         target = resolved_path(path)
+        # Older projects also keep CAD paths outside the hashed result resources.
+        sources = ({"path": self.terrain_path.text(), "pending_terrain_path": self._pending_terrain_path},
+                   self._terrain_identity, self._inputs, payload.get("inputs") or {})
 
         def work(token):
+            self._check_export_destinations(target, sources, write_audit=write_audit)
+            token.raise_if_cancelled()
             export_options = {"table": table, "drawing_options": options, "cancelled": lambda: token.is_cancelled,
                               "channel_name": channel_name, "write_audit": write_audit}
             try:
@@ -3159,28 +3768,47 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                     raise
                 token.raise_if_cancelled()
                 alternate = target.with_name(f"{target.stem}_另存_{uuid.uuid4().hex[:10]}{target.suffix}")
+                self._check_export_destinations(alternate, sources, write_audit=write_audit)
                 self._task_progress_event.emit(token.generation, "delivery", 0., "原成果文件暂时无法替换，正在同目录另存。")
                 return export_section_result(payload, alternate, **export_options), True
 
         def done(outcome):
             saved_path, alternate = outcome
+            from app_渠系计算前端.export_utils import ask_open_file
             if alternate:
                 message = "原成果文件暂时无法替换，已另存并回读核对：" + saved_path
                 self.feedback.succeed(message)
                 self._log(message)
+                ask_open_file(saved_path, self, details="原文件被占用，已另存为新文件")
             else:
                 self._log("已保存并回读核对：" + saved_path)
+                ask_open_file(saved_path, self)
 
         self._submit_task(work, title="算量成果导出", message="正在生成文件并回读核对。", on_success=done,
                           on_error=self._export_failed, on_cancelled=lambda: self._log("导出已取消；已计算数量和已有文件保留。"),
                           success_message="文件已保存并回读核对。")
 
+    def _show_log_action(self, path):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if not hasattr(self, "_delivery_log_button"):
+            self._delivery_log_button = QPushButton("查看日志", self.feedback)
+            self.feedback.header_layout.addWidget(self._delivery_log_button)
+            self._delivery_log_button.clicked.connect(lambda: QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(self._delivery_log_path))))
+        self._delivery_log_path = path
+        self._delivery_log_button.show()
+
     def _export_failed(self,error):
-        message="导出未完成："+str(error)+"；已计算数量保留，可重新导出。"
+        from .operation_errors import delivery_error, save_error_log
+        message = delivery_error(error)
+        path = save_error_log(error)
+        if path:
+            self._show_log_action(path)
         self._log(message)
         self._show_records()
         if self._valid and isinstance(error, OSError):
-            self.result_tabs.setCurrentIndex(2)
+            self.result_tabs.setCurrentWidget(self.result_files_page)
             self._result_setting_mode = "delivery"
             self._refresh_results_stage()
         self.feedback.fail(display_text(message))
@@ -3189,7 +3817,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
     def to_project_dict(self,*,include_result=True):
         terrain = {"path": self.terrain_path.text(), **copy.deepcopy(self._terrain_identity)}
         active_connection = getattr(self, "_active_connection_dialog", None)
-        connection_draft = active_connection.draft_state() if active_connection else self._connection_draft_state
+        connection_draft = active_connection.pending_state() if active_connection else self._connection_draft_state
         recovery_path = ""
         result = self._result or {}
         if self._valid and result.get("terrain_deferred_reason") and (result.get("validation") or {}).get("trenchless_only"):
@@ -3200,20 +3828,18 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
                 "terrain_options":copy.deepcopy(self._terrain_options),"settings":self._accuracy(),"drawing_options":copy.deepcopy(self._drawing_options),
                 "output_directory":self.output_directory.text(),"auto_delivery":self.auto_delivery.isChecked(),"last_delivery_path":self.last_delivery_path,
                 "last_result":copy.deepcopy(self._result) if include_result else None,"result_status":"READY" if self._valid else "STALE","source_project_hash":self._source_hash,
-                "ui_state":{"workflow_step":self.workflow_stack.currentIndex(),"section_workspace":self._saved_workspace_state(),
-                            "result_tab":self.result_tabs.currentIndex(),
+                "ui_state":{"workflow_step":self.workflow_stack.currentIndex(),
+                            "result_stale_reasons":list(getattr(self, "_result_stale_reasons", ())),"section_workspace":self._saved_workspace_state(),
+                            "result_tab":self.result_tabs.currentIndex(), "result_tab_layout": 2,
                             "pipe_general_drafts":self.pipe_general.export_drafts(),
                             "pipe_special_drafts":self.pipe_segments.export_drafts(),
                             "pipe_profile_drafts":self.pipe_profile_editor.export_drafts(),
                             "trenchless_drafts":self.section_bore_card.export_drafts(),
                             "gate_drafts":self.gate_page.export_drafts(),
                             "section_drafts":copy.deepcopy(list(self._section_drafts.values())),
-                            "workbench_view":self._saved_workbench_view(),"workbench_object":self._workbench_object,
-                            "route_profile_group":self._channel_profile_key if self.section_views.currentWidget() is self.route_profile_page else None,
-                            "pipe_exact_profile":self.section_views.currentWidget() is self.pipe_profile_page and self._pipe_exact_profile,
-                            "pipe_whole_object":self._pipe_whole_object,
+                            **self._view_state(),
                             "pipe_construction_object":self._pipe_key if self.section_views.currentWidget() is self.pipe_page else None,
-                            "connection_draft":copy.deepcopy(connection_draft),"selected_asset":self.table.currentRow(),"section_index":self.slider.value(),"view":self.view_combo.currentData(),"query_station":self.station_spin.value(),"query_view":self._saved_query_view(),"source_channel_name":self._source_channel_name,"saved_water_centerline":copy.deepcopy(self._saved_water_centerline),"terrain_recovery_path":recovery_path},"legacy_payload":copy.deepcopy(self._legacy_payload)}
+                            "connection_draft":copy.deepcopy(connection_draft),"drawing_interval_custom":self._drawing_interval_custom,"selected_asset":self.table.currentRow(),"section_index":self.slider.value(),"view":self.view_combo.currentData(),"query_station":self.station_spin.value(),"query_view":self._saved_query_view(),"source_channel_name":self._source_channel_name,"saved_water_centerline":copy.deepcopy(self._saved_water_centerline),"terrain_recovery_path":recovery_path},"legacy_payload":copy.deepcopy(self._legacy_payload)}
 
     def _saved_inputs_match_result(self):
         recorded=(self._result.get("inputs") or {}).get("workbench")
@@ -3235,6 +3861,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def from_project_dict(self,data,*,preserve_task_feedback=False,normalized=False,take_ownership=False):
         from .project_state import normalize_earthwork_payload
+        self.edit_history.clear()
         data = data or {}
         if normalized:
             if not take_ownership:
@@ -3271,12 +3898,17 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
         self._workbench_design_stale = False
         self._result_setting_mode = ""
         self._rendered_result = None
+        self._result_files_key = None
         self.result_restore_review_button.hide()
+        reasons = (data.get("ui_state") or {}).get("result_stale_reasons", [])
+        self._result_stale_reasons = [value for value in reasons if isinstance(value, str) and value] if isinstance(reasons, list) else []
         self._pending_workspace_state=copy.deepcopy(data.get("ui_state",{}).get("section_workspace"))
         self._connection_draft_state=copy.deepcopy(data.get("ui_state",{}).get("connection_draft"))
         self.records_toggle.setChecked(False)
+        self._clear_workflow_hint()
+        self.upstream_button.hide()
         if not preserve_task_feedback:self.feedback.hide()
-        self.runner.invalidate();self.map_terrain_runner.invalidate();self._restoring=True
+        self.runner.invalidate();self.review_runner.invalidate();self.map_terrain_runner.invalidate();self._restoring=True
         try:
             self._result=self._calculation=self._tin=None;self._valid=False;self._map_restore_attempt=None
             self._records=[];self._section_groups={};self._measured_assets={};self._query_view=None;self._skipped_section_message=None;self.station_spin.setValue(0.);self.section_label.clear()
@@ -3305,7 +3937,10 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             self.auto_delivery.setChecked(data.get("auto_delivery",True))
             saved_directory = data.get("last_delivery_path", "")
             self.last_delivery_path = saved_directory if self._delivery_matches_result(saved_directory, data.get("last_result")) else ""
-            self._drawing_options={**DEFAULT_DRAWING_OPTIONS,**data.get("drawing_options",{})};self._legacy_payload=data.get("legacy_payload")
+            saved_drawing = data.get("drawing_options") or {}
+            self._drawing_options={**DEFAULT_DRAWING_OPTIONS,**saved_drawing};self._legacy_payload=data.get("legacy_payload")
+            self._drawing_interval_custom = self._infer_drawing_interval_custom(saved_drawing, data.get("ui_state") or {})
+            self._sync_default_drawing_interval()
             if data.get("last_result"):
                 self._calculated((None,data["last_result"]));self._valid=self._valid and data.get("result_status")=="READY" and not data.get("resource_issues") and data.get("valid_result",True)
                 if not self.terrain_path.text() and self._result.get("terrain_deferred_reason"):
@@ -3322,6 +3957,8 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
             ui=data.get("ui_state",{});self.table.selectRow(min(ui.get("selected_asset",0),self.table.rowCount()-1));self.slider.setValue(ui.get("section_index",0));self.view_combo.setCurrentIndex(max(0,self.view_combo.findData(ui.get("view","section"))))
             self._restore_query_view(ui)
             result_tab = ui.get("result_tab", 0)
+            if ui.get("result_tab_layout", 1) == 1 and result_tab in (1, 2):
+                result_tab += 1
             if isinstance(result_tab, int) and 0 <= result_tab < self.result_tabs.count():
                 self.result_tabs.setCurrentIndex(result_tab)
             step = ui.get("workflow_step", 2 if self._result else 0)
@@ -3338,7 +3975,7 @@ class SectionWorkbenchPanel(WorkbenchWorkflowMixin,WorkbenchResultsMixin,Terrain
 
     def shutdown(self,*_,**__):
         self._dispose_section_workspace()
-        self._shutting_down=True;self.feedback.stop();self.runner.invalidate();self._terrain_display_pending=None
+        self._shutting_down=True;self.feedback.stop();self.runner.invalidate();self.review_runner.invalidate();self._terrain_display_pending=None
         self._coverage_pending = None
         self.coverage_runner.invalidate()
         self.terrain_display_runner.invalidate()

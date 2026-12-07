@@ -1494,6 +1494,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         }
         # CAD导出相关缓存（供"生成断面汇总表"与"导出全部DXF"互相复用）
         self._custom_pressurized_pipe_params = {"siphon": [], "pressure_pipe": []}
+        self._combined_dxf_types = None
         self._custom_struct_thickness = {}
         self._custom_rock_lining = {}
         self._custom_tunnel_unified = {}
@@ -1637,7 +1638,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             return group_w
 
         self.channel_name_edit = LineEdit()
-        self.channel_name_edit.setText("南峰寺")
+        self.channel_name_edit.setPlaceholderText("请输入渠道名称")
         # 给 5 个汉字名称留出稳定显示空间，利用“级别”前的空白避免截断。
         self.channel_name_edit.setFixedWidth(112)
         row1_flow.addWidget(_make_field_group("渠道名称:", [self.channel_name_edit], min_w=114))
@@ -1704,11 +1705,10 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         btn_apply_r.setToolTip("将当前栏位中的转弯半径统一应用到表3所有真实导入行")
         btn_apply_r.clicked.connect(self._apply_pending_turn_radius_to_source_rows)
         turn_r_box.addWidget(btn_apply_r)
-        btn_auto_r = PushButton("自动")
-        btn_auto_r.setFixedWidth(58)
+        btn_auto_r = PushButton("按规范填入空白行")
         btn_auto_r.setToolTip(
             "根据规范自动计算推荐转弯半径（取大值原则）\n"
-            "仅填入当前栏位，不会自动改写表格各行\n"
+            "仅填入表3空白半径；保留已有半径和管道专属取值\n"
             "• 隧洞：弯曲半径≥洞径(或洞宽)×5\n"
             "• 明渠：弯曲半径≥水面宽度×5\n"
             "• 渡槽：弯道半径≥连接明渠渠底宽度×5"
@@ -1758,9 +1758,10 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         # ────────────────────────────────────────────
         # 渐变段设置区（3行网格布局，按类型分行，可折叠）
         # ────────────────────────────────────────────
-        trans_grp = CollapsibleGroupBox("渐变段设置")
+        trans_grp = CollapsibleGroupBox("渐变段设置", collapsed=True)
         trans_grp.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._transition_group = trans_grp
+        trans_grp.content_widget().setMinimumHeight(96)
         tg = QGridLayout(trans_grp.content_widget())
         tg.setHorizontalSpacing(10)
         tg.setVerticalSpacing(8)
@@ -1866,6 +1867,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         tg.setColumnMinimumWidth(8, 72)
         for row_idx in range(3):
             tg.setRowMinimumHeight(row_idx, _transition_field_h)
+        self._transition_fields_grid = tg
         trans_grp.toggled.connect(self._on_settings_toggled)
         lay.addWidget(trans_grp)
         lay.addStretch(1)
@@ -2038,7 +2040,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 0, 0, 0)
         button_row.setSpacing(6)
-        self._btn_section_import_excel = PrimaryPushButton("导入Excel")
+        self._btn_section_import_excel = PushButton("导入Excel")
         self._btn_section_import_excel.clicked.connect(self._import_section_excel)
         button_row.addWidget(self._btn_section_import_excel)
 
@@ -2252,23 +2254,23 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             btn.setFixedSize(width, self._node_toolbar_preset["btn_height"])
 
-        self._btn_transition = PrimaryPushButton("插入渐变段")
+        self._btn_transition = PushButton("插入渐变段")
         self._btn_transition.clicked.connect(self._insert_transitions)
         _register_toolbar_button(self._btn_transition, "primary")
 
-        self._btn_siphon = PrimaryPushButton("倒虹吸水力计算")
+        self._btn_siphon = PushButton("倒虹吸水力计算")
         self._btn_siphon.clicked.connect(self._open_siphon_calculator)
         _register_toolbar_button(self._btn_siphon, "primary_long")
 
-        self.btn_pressure_pipe_calc = PrimaryPushButton("有压管道水力计算")
+        self.btn_pressure_pipe_calc = PushButton("有压管道水力计算")
         self.btn_pressure_pipe_calc.clicked.connect(self._open_pressure_pipe_calculator)
         _register_toolbar_button(self.btn_pressure_pipe_calc, "primary_long")
 
-        self._btn_calc = PrimaryPushButton("执行计算")
+        self._btn_calc = PrimaryPushButton("计算水面线")
         self._btn_calc.clicked.connect(self._start_calculation)
         _register_toolbar_button(self._btn_calc, "primary")
 
-        self.btn_pressure_pipe_water_hammer = PrimaryPushButton("有压管道水锤验算")
+        self.btn_pressure_pipe_water_hammer = PushButton("有压管道水锤验算")
         self.btn_pressure_pipe_water_hammer.clicked.connect(self._open_pressure_pipe_water_hammer_checker)
         _register_toolbar_button(self.btn_pressure_pipe_water_hammer, "primary_long")
 
@@ -2282,7 +2284,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             tb.addWidget(w)
 
         self._btn_table3_clear = PushButton("清空表3")
-        self._btn_table3_clear.setToolTip("清空表3节点并清理倒虹吸/有压管道配置\n▶ 表3可 Ctrl+Z 撤销；配置清理不可撤销")
+        self._btn_table3_clear.setToolTip("清空表3节点并清理倒虹吸/有压管道配置\n▶ Ctrl+Z 可同时恢复节点和联动配置")
         self._btn_table3_clear.clicked.connect(self._on_clear_table3_clicked)
         _register_toolbar_button(self._btn_table3_clear, "clear")
         tb.addWidget(self._btn_table3_clear)
@@ -2342,7 +2344,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         btn_export_excel.clicked.connect(self._export_excel)
         btn_export_word = PushButton("导出Word")
         btn_export_word.clicked.connect(self._export_word)
-        self.btn_earthwork = PushButton("转入挖填算量")
+        self.btn_earthwork = PushButton("转入工程量计算")
         self.btn_earthwork.setToolTip("直接带入当前计算的线路、渠底渠顶高程和断面尺寸，不需要导出中间文件")
         self.btn_earthwork.clicked.connect(self._request_earthwork)
         tb.addWidget(self.btn_earthwork)
@@ -2363,10 +2365,18 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         btn_summary.setToolTip("导出各类断面尺寸及水力要素汇总表 DXF\n含明渠/隧洞/渡槽/暗涵/倒虹吸等断面参数")
         btn_ip = PushButton("IP坐标及弯道参数表"); btn_ip.clicked.connect(self._cad_ip_table)
         btn_ip.setToolTip("导出IP坐标及弯道参数表 DXF/Excel\n含IP点坐标、桩号、转角、半径、切线长、弧长、底高程")
-        btn_combined = PrimaryPushButton("导出全部DXF"); btn_combined.clicked.connect(self._cad_combined_dxf)
+        from qfluentwidgets import PrimarySplitPushButton, RoundMenu, Action
+        btn_combined = PrimarySplitPushButton("导出全部DXF")
+        btn_combined.clicked.connect(self._cad_combined_dxf)
+        combined_menu = RoundMenu(parent=self)
+        act_direct = Action("按上次参数直接导出…", self)
+        act_direct.triggered.connect(lambda: self._cad_combined_dxf(use_last_settings=True))
+        combined_menu.addAction(act_direct)
+        btn_combined.setFlyout(combined_menu)
         btn_combined.setToolTip("一键合并导出：纵断面表格 + 断面汇总表 + IP坐标表\n三个表格输出到同一个DXF文件，分图层管理")
-        btn_bzzh2 = PushButton("生成bzzh2命令内容"); btn_bzzh2.clicked.connect(self._cad_bzzh2)
-        btn_bzzh2.setToolTip("生成ZDM用的bzzh2命令 TXT\n提取建筑物进出口数据")
+        self._btn_combined_dxf = btn_combined
+        btn_bzzh2 = PushButton("建筑物进出口桩号表（ZDM 导入）"); btn_bzzh2.clicked.connect(self._cad_bzzh2)
+        btn_bzzh2.setToolTip("导出 ZDM 导入用建筑物进出口桩号表 TXT\n提取隧洞、倒虹吸、有压管道、渡槽等建筑物进出口数据")
         btn_plan = PushButton("建筑物名称上平面图"); btn_plan.clicked.connect(self._cad_building_plan)
         btn_plan.setToolTip("生成AutoCAD -TEXT命令并复制到剪贴板\n将建筑物名称平行于轴线放置在平面图上")
         for w in [btn_profile, btn_summary, btn_ip, btn_combined, btn_bzzh2, btn_plan]:
@@ -2505,7 +2515,9 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         # 实际变更由后端统一通知；取消操作不能使已有计算结果失效。
 
     def _ask_destructive_confirm(self, title: str, content: str, yes_text: str = "确认", no_text: str = "取消") -> bool:
+        from app_渠系计算前端.styles import _order_fluent_actions
         box = MessageBox(title, content, self)
+        _order_fluent_actions(box)
         box.yesButton.setText(yes_text)
         box.cancelButton.setText(no_text)
         try:
@@ -4137,11 +4149,13 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         self._show_transition_length_rules_insert_first_dialog()
 
     def _show_transition_length_rules_insert_first_dialog(self) -> None:
+        from app_渠系计算前端.styles import _order_fluent_actions
         box = MessageBox(
             "请先插入渐变段",
             "长度规则需要基于已插入的渐变段实例设置。\n\n当前还没有渐变段实例，请先执行“插入渐变段”。",
             self,
         )
+        _order_fluent_actions(box)
         box.yesButton.setText("去插入渐变段")
         box.cancelButton.setText("关闭")
         try:
@@ -7742,7 +7756,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             f"• 倒虹吸配置：{siphon_count} 组\n"
             f"• 有压管道配置：{pressure_count} 组\n\n"
             "影响：将锁定下游操作，需重新执行断面批量计算后同步到表3。\n"
-            "恢复说明：表3行可按 Ctrl+Z 撤销；配置清理不可撤销。"
+            "可按 Ctrl+Z 同时恢复节点和联动配置。"
         )
         if not self._ask_destructive_confirm("确认清空表3", confirm_msg, yes_text="确认清空", no_text="取消"):
             return
@@ -7752,7 +7766,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         self._mark_section_results_stale("状态：表3已清空并清理联动配置，请先执行断面批量计算", status_kind="warning")
         InfoBar.success(
             "清空完成",
-            f"已清空表3 {node_rows} 行，清理倒虹吸 {cleared_siphon} 组、有压管道 {cleared_pressure} 组。表3可按 Ctrl+Z 撤销，配置清理不可撤销。",
+            f"已清空表3 {node_rows} 行，清理倒虹吸 {cleared_siphon} 组、有压管道 {cleared_pressure} 组。可按 Ctrl+Z 同时恢复节点和联动配置。",
             parent=self._info_parent(), duration=2500, position=InfoBarPosition.TOP
         )
 
@@ -8071,9 +8085,8 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             siphon_roughness_pairs,
             pressure_pipe_params_pairs,
         ) = self._prepare_batch_import_results(results)
-        chosen_n = self._choose_roughness_value(general_roughness_vals, "渠道糙率")
-        if chosen_n is not None:
-            self.roughness_edit.setText(str(float(chosen_n)))
+        if len(set(general_roughness_vals)) == 1:
+            self.roughness_edit.setText(str(general_roughness_vals[0]))
 
         self._updating_cells = True
         table_signal_blocker = QSignalBlocker(self.node_table)
@@ -8094,11 +8107,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             D = getattr(sr, 'D', None) or ""
             R = getattr(sr, 'R', None) or ""
             m_val = getattr(sr, 'm', None) or ""
-            n_val = (
-                chosen_n
-                if prepared["is_channel_roughness_row"] and chosen_n is not None
-                else getattr(sr, 'n', 0) or ""
-            )
+            n_val = getattr(sr, "n", 0) or ""
             slope_inv = getattr(sr, 'slope_inv', 0) or ""
             Q = getattr(sr, 'Q', 0) or ""
             pipe_material = prepared["pipe_material"]
@@ -8352,20 +8361,6 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                 self.max_flow_edit.setText(final_max_flow_text)
                 self._sync_flow_segment_widgets(reset_index=True)
 
-        # 检查是否包含倒虹吸
-        has_siphon = False
-        has_pressure_pipe = False
-        if CALCULATOR_AVAILABLE:
-            nodes = self._build_nodes_from_table()
-            has_siphon = any(
-                n.structure_type and "倒虹吸" in n.structure_type.value
-                for n in nodes if n.structure_type
-            )
-            has_pressure_pipe = any(
-                self._is_pressure_pipe_like_node(n)
-                for n in nodes if n.structure_type
-            )
-
         self._updating_cells = False
 
         # 触发几何计算（与原版Tkinter recalculate对齐）
@@ -8373,12 +8368,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         self.nodes = self._build_nodes_from_table()
         self._sync_turn_radius_entry_from_source_rows()
 
-        next_steps = "请依次点击【插入渐变段】→"
-        if has_siphon:
-            next_steps += "【倒虹吸水力计算】→"
-        if has_pressure_pipe:
-            next_steps += "【有压管道水力计算】→"
-        next_steps += "【执行计算】"
+        next_steps = "点击「计算水面线」继续。"
         self._apply_table1_source_row_lock_flags()
         self._refresh_pressure_pipe_controls()
         del table_signal_blocker
@@ -8635,8 +8625,8 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         settings.transition_length_rules = self._build_transition_length_rule_objects()
         return settings
 
-    def _build_nodes_from_table(self):
-        """先提交界面编辑为独立状态，再通过无 Qt 解码器生成节点。"""
+    def _build_nodes_from_table(self, *, commit=True):
+        """解码当前表格。绘图只读取节点，计算时同步工程节点与转弯半径设置。"""
         if not CALCULATOR_AVAILABLE:
             return []
         table_state = self._capture_profile_table_state()
@@ -8649,8 +8639,9 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             node_factory=ChannelNode, structure_type=StructureType, in_out_type=InOutType,
         )
         nodes = codec.decode()
-        self._pressure_turn_radius_fallback_groups = codec._pressure_turn_radius_fallback_groups
-        self._profile_state.nodes = nodes
+        if commit:
+            self._pressure_turn_radius_fallback_groups = codec._pressure_turn_radius_fallback_groups
+            self._profile_state.nodes = nodes
         return nodes
 
     def _collect_optional_blank_name_rows(self, nodes, channel_level: str | None = None):
@@ -8702,45 +8693,29 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             InfoBar.warning("数据不足", "有效节点不足", parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP)
             return
 
-        # 前置检查：渐变段必须已插入
         if not self._has_transition_topology_ready(nodes):
-            InfoBar.warning("提示",
-                           "请先点击工具栏的【插入渐变段】按钮，完成渐变段插入后再执行计算。",
-                           parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
-            return
+            self._insert_transitions(continue_calculation=True)
+            nodes = self._build_nodes_from_table()
+            if not self._has_transition_topology_ready(nodes):
+                return
+            settings = self._build_settings()
 
-        # 前置检查：倒虹吸水力计算
-        has_siphon = any(
-            n.structure_type and "倒虹吸" in n.structure_type.value
-            for n in nodes if n.structure_type
-        )
-        has_siphon_loss = any(
-            n.structure_type
-            and "倒虹吸" in n.structure_type.value
-            and getattr(n, 'in_out', None) is not None
-            and n.in_out.value == "出"
-            and (getattr(n, 'head_loss_siphon', 0.0) or 0.0) > 0
-            for n in nodes if n.structure_type
-        )
-        if has_siphon and not has_siphon_loss:
-            InfoBar.warning("提示",
-                           "检测到表格中包含倒虹吸，但尚未执行水力计算。"
-                           "请先点击【倒虹吸水力计算】按钮完成计算后，再点击【执行计算】。",
-                           parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
-            return
+        def needs_siphon_result(items):
+            outlets = [node for node in items if "倒虹吸" in resolve_node_effective_structure_type_text(node)
+                       and getattr(getattr(node, "in_out", None), "value", "") == "出"]
+            return any((getattr(node, "head_loss_siphon", 0) or 0) <= 0 for node in outlets)
 
-        # 前置检查：只校验当前表3中确实需要写回的承压成员，锚点成员不再误报“未计算”。
-        missing_pressure_pipe_groups = self._collect_pending_pressure_pipe_execute_members(
-            nodes,
-            settings=settings,
-        )
-        if missing_pressure_pipe_groups:
-            InfoBar.warning(
-                "提示",
-                "检测到表格中包含有压管道同类结构（有压管道/定向钻/顶管），但尚未执行水力计算。"
-                "请先点击【有压管道水力计算】按钮完成计算后，再点击【执行计算】。",
-                parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP
-            )
+        if needs_siphon_result(nodes):
+            self._open_siphon_calculator()
+            nodes = self._build_nodes_from_table()
+            if needs_siphon_result(nodes):
+                return
+
+        if self._collect_pending_pressure_pipe_execute_members(nodes, settings=settings):
+            self._open_pressure_pipe_calculator()
+            summary = getattr(self, "_pressure_pipe_summary_dialog", None)
+            if summary is not None and summary.isVisible():
+                summary.setProperty("continueWaterProfile", True)
             return
 
         calculator = WaterProfileCalculator(settings)
@@ -8771,9 +8746,8 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
     def _refresh_earthwork_action(self):
         button=getattr(self,"btn_earthwork",None)
         if button is not None:
-            button.setEnabled(bool(getattr(self,"_section_sync_ready",False))
-                and not self.is_calculation_running() and not self._batch_backend.is_calculation_running()
-                and self.is_water_result_current())
+            button.setEnabled(True)
+            button.setToolTip("带入当前水面线成果，计算土石方、结构与材料工程量。")
 
     def _on_water_input_changed(self,*_):
         if getattr(self,"_loading_project",False) or self._updating_cells:return
@@ -8790,16 +8764,20 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         self._refresh_earthwork_action()
 
     def _request_earthwork(self):
-        if not self._ensure_downstream_ready("转入挖填算量"):
+        batch = getattr(self, "_batch_backend", None)
+        if batch is not None and batch.is_calculation_running():
+            InfoBar.info("断面批量计算中", "完成断面计算后，计算水面线并转入工程量计算。", parent=self, duration=3500)
             return
         if self.is_calculation_running():
-            InfoBar.warning("水面线计算中", "计算完成后即可带入挖填工程量。", parent=self, duration=3500)
+            InfoBar.warning("水面线计算中", "计算完成后即可带入工程量计算。", parent=self, duration=3500)
+            return
+        if not self._ensure_downstream_ready("转入工程量计算"):
             return
         if not self.calculated_nodes:
             InfoBar.warning("尚无水面线成果", "先完成本工程的水面线计算，再直接转入算量。", parent=self, duration=4000)
             return
         if not self.is_water_result_current():
-            InfoBar.info("水面线成果待更新", "计算输入已修改，请重新推求水面线后再转入挖填算量。",
+            InfoBar.info("水面线成果待更新", "计算输入已修改，请重新推求水面线后再转入工程量计算。",
                          parent=self, duration=4000)
             return
         self.earthwork_requested.emit()
@@ -8884,7 +8862,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                 bool(getattr(self, '_section_sync_ready', False)))
 
     def _on_calculation_running_changed(self, running):
-        self._btn_calc.setText("取消计算" if running else "执行计算")
+        self._btn_calc.setText("取消计算" if running else "计算水面线")
         # 修改输入仍可继续；会覆盖整表的其他计算流程在任务结束后再启用。
         self._btn_section_calc.setEnabled(not running)
         for button in (self._btn_transition, self._btn_siphon, self.btn_pressure_pipe_calc,self.btn_earthwork):
@@ -9752,6 +9730,23 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         if btn is None:
             self._refresh_pressure_pipe_water_hammer_controls()
             return
+        table = getattr(self, "node_table", None)
+        types = {item.text() for row in range(table.rowCount()) if (item := table.item(row, 2))} if table is not None else set()
+        has_siphon = any("倒虹吸" in name for name in types)
+        has_pipe = any(self._is_pressure_pipe_like_structure_text(name) for name in types)
+        for button, visible in ((getattr(self, "_btn_siphon", None), has_siphon),
+                                (btn, has_pipe), (getattr(self, "btn_pressure_pipe_water_hammer", None), has_pipe)):
+            if button is not None:
+                button.setVisible(visible)
+        grid = getattr(self, "_transition_fields_grid", None)
+        if grid is not None:
+            for row, keywords in enumerate((("渡槽", "隧洞"), ("明渠",), ("倒虹吸",))):
+                visible = any(key in name for name in types for key in keywords)
+                grid.setRowMinimumHeight(row, 0)
+                for column in range(9):
+                    item = grid.itemAtPosition(row, column)
+                    if item is not None and item.widget() is not None:
+                        item.widget().setVisible(visible)
         if not getattr(self, "_section_sync_ready", False):
             btn.setToolTip("")
             self._refresh_pressure_pipe_water_hammer_controls()
@@ -9847,7 +9842,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             for node in nodes
         )
         if not has_water_level:
-            return False, "请先点击【执行计算】生成有效表3水位后再进行水锤验算。"
+            return False, "请先计算水面线，取得表3水位后再验算水锤。"
 
         return True, "执行有压管道水锤验算"
 
@@ -9863,45 +9858,6 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
     def _update_pressure_pipe_last_result_button(self):
         """刷新有压管道计算相关控件状态（计算完成后调用）。"""
         self._refresh_pressure_pipe_controls()
-
-    def _choose_roughness_value(self, values, label):
-        """当同类建筑物糙率不一致时，弹窗让用户选择。
-        values: 糙率值列表（已收集的同类建筑物糙率）
-        label: 显示标签（如"渠道糙率"或"倒虹吸糙率"）
-        返回选中的糙率值，若列表为空返回None。
-        """
-        if not values:
-            return None
-        from collections import Counter
-        counter = Counter(values)
-        unique_vals = sorted(counter.keys())
-        # 所有值相同，直接返回
-        if len(unique_vals) == 1:
-            return unique_vals[0]
-        # 构建选项列表
-        options = []
-        for v in unique_vals:
-            cnt = counter[v]
-            options.append(f"{v}    （出现 {cnt} 次）")
-        from PySide6.QtWidgets import QInputDialog
-        dialog = QInputDialog(self)
-        dialog.setWindowTitle(f"选择{label}")
-        dialog.setLabelText(f"同步到表3时，不同建筑物的{label}值不一致，请选择一个用于本次导入及后续计算：")
-        dialog.setComboBoxItems(options)
-        dialog.setComboBoxEditable(False)
-        dialog.setTextValue(options[0])
-        dialog.setOkButtonText("确定")
-        dialog.setCancelButtonText("取消")
-        if dialog.exec():
-            chosen = dialog.textValue() or options[0]
-            # 从选项文本中提取数值
-            val_str = chosen.split("（")[0].strip()
-            try:
-                return float(val_str)
-            except ValueError:
-                return unique_vals[0]
-        # 用户取消，保留现有差异
-        return None
 
     def _fval(self, edit, default=0.0):
         t = edit.text().strip()
@@ -10176,89 +10132,19 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                         parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP)
             return
 
-        import math as _math
-        details = []
-        max_r = 0.0
-        controlling_name = ""
-        for node in nodes:
-            if not node.structure_type:
-                continue
-            sv = resolve_node_effective_structure_type_text(node)
-            if "倒虹吸" in sv:
-                continue
-            b = node.section_params.get("B", 0)
-            rc = node.section_params.get("R_circle", 0)
-            m_s = node.section_params.get("m", 0)
-            wd = node.water_depth or 0
-            min_r = 0.0
-            basis = ""
-            dim_str = ""
-            if "隧洞" in sv:
-                if rc > 0:
-                    min_r = rc * 2 * 5
-                    dim_str = f"洞径D={rc*2:.2f}m"
-                    basis = f"R ≥ D×5 = {rc*2:.2f}×5 = {min_r:.1f}m"
-                elif b > 0:
-                    min_r = b * 5
-                    dim_str = f"洞宽B={b:.2f}m"
-                    basis = f"R ≥ B×5 = {b:.2f}×5 = {min_r:.1f}m"
-            elif "明渠" in sv or sv == "矩形":
-                if "U形" in sv and rc > 0:
-                    theta_u_a = node.section_params.get('theta_deg', 0) or 0
-                    if theta_u_a > 0 and wd > 0:
-                        import math as _math_ua
-                        h0_u_a = rc * (1.0 - _math_ua.cos(_math_ua.radians(theta_u_a / 2.0)))
-                        if wd <= h0_u_a:
-                            wsw_ua = 2 * _math_ua.sqrt(max(0.0, rc ** 2 - (rc - wd) ** 2))
-                            basis_detail = f"水位在弧区 h={wd:.3f}m ≤ h_0={h0_u_a:.3f}m，B=2√(R²-(R-h)²)"
-                        else:
-                            b_arc_u_a = 2 * rc * _math_ua.sin(_math_ua.radians(theta_u_a / 2.0))
-                            wsw_ua = b_arc_u_a + 2 * m_s * (wd - h0_u_a)
-                            basis_detail = f"水位在直线段 h={wd:.3f}m > h_0={h0_u_a:.3f}m，B=b_arc+2m(h-h_0)"
-                        min_r = wsw_ua * 5
-                        dim_str = f"R={rc:.2f}m, θ={theta_u_a}°, m={m_s:.3f}, h={wd:.2f}m, 水面宽={wsw_ua:.3f}m"
-                        basis = f"R ≥ 水面宽×5 = {wsw_ua:.3f}×5 = {min_r:.1f}m（{basis_detail}）"
-                    else:
-                        min_r = rc * 2 * 5
-                        dim_str = f"R={rc:.2f}m（θ缺失，用D=2R近似）"
-                        basis = f"R ≥ D×5 = {rc*2:.2f}×5 = {min_r:.1f}m"
-                elif b > 0:
-                    wsw = b + 2 * m_s * wd if m_s > 0 and wd > 0 else b
-                    min_r = wsw * 5
-                    if m_s > 0 and wd > 0:
-                        dim_str = f"B={b:.2f}m, m={m_s}, h={wd:.2f}m, 水面宽={wsw:.2f}m"
-                        basis = f"R ≥ 水面宽×5 = {wsw:.2f}×5 = {min_r:.1f}m"
-                    else:
-                        dim_str = f"B={b:.2f}m"
-                        basis = f"R ≥ B×5 = {b:.2f}×5 = {min_r:.1f}m"
-            elif "渡槽" in sv:
-                if b > 0:
-                    min_r = b * 5
-                    dim_str = f"连接明渠底宽B={b:.2f}m"
-                    basis = f"R ≥ B×5 = {b:.2f}×5 = {min_r:.1f}m"
-            elif "暗涵" in sv:
-                if b > 0:
-                    min_r = b * 5
-                    dim_str = f"涵宽B={b:.2f}m"
-                    basis = f"R ≥ B×5 = {b:.2f}×5 = {min_r:.1f}m"
-            if min_r > 0:
-                name = getattr(node, 'name', '') or sv
-                details.append((name, sv, dim_str, basis, min_r))
-                if min_r > max_r:
-                    max_r = min_r
-                    controlling_name = name
-        if max_r <= 0:
-            max_r = DEFAULT_AUTO_TURN_RADIUS
-
-        rec_r = _math.ceil(max_r)
-        self.turn_radius_edit.setText(f"{rec_r:.1f}")
-
-        from app_渠系计算前端.water_profile.water_profile_dialogs import TurnRadiusCalcDialog
-        dlg = TurnRadiusCalcDialog(
-            self, rec_r=rec_r, max_r=max_r,
-            details=details, controlling_name=controlling_name
-        )
-        dlg.exec()
+        radius = self._calculate_recommended_turn_radius(nodes)
+        rows = [row for row, node in enumerate(nodes)
+                if self._is_table1_source_row(row) and not self._get_table_turn_radius_text(row)
+                and not self._is_pressure_pipe_like_node(node)
+                and "倒虹吸" not in resolve_node_effective_structure_type_text(node)]
+        if rows:
+            self._push_node_table_undo()
+            for row in rows:
+                self._set_table_cell_text_preserve_flags(row, 7, f"{radius:.1f}")
+            self._recalculate_geometry()
+            self._sync_turn_radius_entry_from_source_rows()
+        message = f"已填入 {len(rows)} 行，转弯半径 {radius:g} m。Ctrl+Z 可撤销。" if rows else "现有节点已填写半径。"
+        InfoBar.info("转弯半径", message, parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP)
 
     def _open_transition_reference(self):
         """打开渐变段参考系数表对话框（表K.1.2 + 表L.1.2）"""
@@ -10338,7 +10224,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         )
         self._sync_flow_segment_widgets(reset_index=False)
 
-    def _insert_transitions(self):
+    def _insert_transitions(self, *, continue_calculation=False):
         """插入渐变段"""
         if not self._ensure_downstream_ready("插入渐变段"):
             return
@@ -10430,9 +10316,13 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                 elif reference.get('source_kind') == 'user_template':
                     settings.connection_channel_overrides.pop(key, None)
 
-            if len(gaps) >= 2:
+            if gaps and all((ref := gap.get("reference_segment")) and ref.get("auto_calculated")
+                            and not ref.get("recalculation_error") for gap in gaps):
+                batch_state['mode'] = 'auto_recommend'
+            elif len(gaps) >= 2:
                 batch_dlg = BatchChannelConfirmDialog(self, len(gaps), gaps)
-                batch_dlg.exec()
+                if batch_dlg.exec() != QDialog.Accepted:
+                    return
                 batch_result = batch_dlg.get_result()
 
                 if batch_result['mode'] == BatchChannelConfirmDialog.RESULT_CANCELLED:
@@ -10530,33 +10420,12 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             self._refresh_building_length_state(prepared_nodes, calculator)
             self._update_summary_panel(prepared_nodes, self._last_channel_total_length)
 
-            # 检查是否有倒虹吸
-            has_siphon = any(
-                n.structure_type and "倒虹吸" in n.structure_type.value
-                for n in prepared_nodes
-                if n.structure_type and not getattr(n, 'is_transition', False)
-            )
-            has_pressure_pipe = any(
-                self._is_pressure_pipe_like_node(n)
-                for n in prepared_nodes
-                if n.structure_type and not getattr(n, 'is_transition', False)
-            )
-
             # 汇总信息（InfoBar非阻塞通知）
             if transition_count == 0 and open_channel_count == 0:
                 summary = f"当前拓扑无需新增渐变段/补段，已完成拓扑检查：共 {len(prepared_nodes)} 行"
             else:
                 summary = f"渐变段插入完成！共 {len(prepared_nodes)} 行（渐变段 {transition_count}，补段 {open_channel_count}）"
-            if has_siphon or has_pressure_pipe:
-                step_parts = []
-                if has_siphon:
-                    step_parts.append("【倒虹吸水力计算】")
-                if has_pressure_pipe:
-                    step_parts.append("【有压管道水力计算】")
-                step_parts.append("【执行计算】")
-                next_step = "下一步：请点击" + "→".join(step_parts)
-            else:
-                next_step = "下一步：请点击【执行计算】"
+            next_step = "" if continue_calculation else "点击「计算水面线」继续。"
             self._show_transition_length_rules_post_insert_bar(summary, next_step)
 
         except Exception as e:
@@ -14776,6 +14645,13 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         # 标志：是否通过确认按钮关闭
         dlg._confirmed = False
 
+        def apply_results():
+            self._apply_pressure_pipe_results(apply_results_by_identity, data)
+            if dlg.property("continueWaterProfile"):
+                nodes = self._build_nodes_from_table()
+                if not self._collect_pending_pressure_pipe_execute_members(nodes, settings=self._build_settings()):
+                    QTimer.singleShot(0, self, self._start_calculation)
+
         def _on_close_event(event):
             if dlg._confirmed:
                 event.accept()
@@ -14791,7 +14667,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             )
             if reply:
                 if apply_results_by_identity:
-                    self._apply_pressure_pipe_results(apply_results_by_identity, data)
+                    apply_results()
             event.accept()
 
         dlg.closeEvent = _on_close_event
@@ -15133,16 +15009,19 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                                parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP)
                 return
 
-            self._apply_pressure_pipe_results(apply_results_by_identity, data)
+            apply_results()
             dlg._confirmed = True
             dlg.close()
 
-        btn_apply.clicked.connect(_apply_and_close)
-        btn_lay.addWidget(btn_apply)
+        def discard():
+            dlg._confirmed = True
+            dlg.close()
 
         btn_cancel = PushButton("取消")
-        btn_cancel.clicked.connect(dlg.close)
+        btn_cancel.clicked.connect(discard)
         btn_lay.addWidget(btn_cancel)
+        btn_apply.clicked.connect(_apply_and_close)
+        btn_lay.addWidget(btn_apply)
 
         lay.addLayout(btn_lay)
         dlg.show()
@@ -15775,12 +15654,13 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             from openpyxl.styles import Font, Alignment, PatternFill
             from openpyxl.utils import get_column_letter
         except ImportError:
-            InfoBar.warning("缺少依赖", "需要: pip install openpyxl", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Excel 组件，请安装完整版。", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             return
         ch_name = self.channel_name_edit.text().strip()
         ch_level = self.channel_level_combo.currentText()
         auto_name = f"{ch_name}{ch_level}_水面线计算结果.xlsx" if ch_name else "水面线计算结果.xlsx"
-        filepath, _ = QFileDialog.getSaveFileName(self, "导出Excel", auto_name, "Excel文件 (*.xlsx)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "导出Excel", auto_name, "Excel文件 (*.xlsx)")
         if not filepath: return
         try:
             wb = openpyxl.Workbook()
@@ -15842,7 +15722,6 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                     if cv: max_len = max(max_len, len(str(cv)))
                 ws.column_dimensions[get_column_letter(col_num)].width = min(max_len + 3, 30)
             wb.save(filepath)
-            InfoBar.success("导出成功", f"已保存: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", f"无法写入文件，请先关闭已打开的同名文件（如Excel等），然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -15852,7 +15731,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
     def _export_word(self):
         if not WORD_EXPORT_AVAILABLE:
             InfoBar.warning("缺少依赖",
-                "Word导出需要安装 python-docx、latex2mathml、lxml。请执行: pip install python-docx latex2mathml lxml",
+                "当前安装包缺少 Word 导出组件，请安装完整版。",
                 parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
             return
         if not self.calculated_nodes:
@@ -15870,11 +15749,11 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         self._word_export_refs = dlg.get_references()
         ch_level = self.channel_level_combo.currentText()
         auto_name = f"{ch_name}_水面线计算书.docx" if ch_name else "水面线计算书.docx"
-        filepath, _ = QFileDialog.getSaveFileName(self, "保存Word报告", auto_name, "Word文档 (*.docx);;所有文件 (*.*)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "保存Word报告", auto_name, "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath: return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名Word文档，然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -15971,11 +15850,11 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
     # ================================================================
     # CAD 工具
     # ================================================================
-    def _cad_combined_dxf(self):
+    def _cad_combined_dxf(self, use_last_settings: bool = False):
         """导出全部DXF（纵断面+断面汇总+IP表合并）"""
         try:
             from app_渠系计算前端.water_profile.cad_tools import export_combined_dxf
-            export_combined_dxf(self)
+            export_combined_dxf(self, use_last_settings=use_last_settings)
         except Exception as e:
             import traceback; traceback.print_exc()
             from app_渠系计算前端.styles import fluent_error
@@ -16009,7 +15888,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
         except Exception as e:
             import traceback; traceback.print_exc()
             from app_渠系计算前端.styles import fluent_error
-            fluent_error(self.window(), "操作失败", f"生成bzzh2命令时发生错误:\n{e}")
+            fluent_error(self.window(), "操作失败", f"导出建筑物进出口桩号表时发生错误:\n{e}")
 
     def _cad_building_plan(self):
         """建筑物名称上平面图（AutoCAD -TEXT 命令）"""
@@ -16119,6 +15998,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
                 "siphon": _pp_siphon,
                 "pressure_pipe": _pp_pressure,
             },
+            "combined_dxf_types": getattr(self, "_combined_dxf_types", None),
             "custom_struct_thickness": dict(getattr(self, "_custom_struct_thickness", {}) or {}),
             "custom_rock_lining": dict(getattr(self, "_custom_rock_lining", {}) or {}),
             "tunnel_lining_overrides_version": TUNNEL_LINING_OVERRIDES_VERSION,
@@ -16392,6 +16272,8 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             else:
                 self._custom_pressurized_pipe_params = {"siphon": [], "pressure_pipe": []}
 
+            confirmed_types = extra.get("combined_dxf_types")
+            self._combined_dxf_types = confirmed_types if isinstance(confirmed_types, list) else None
             struct_t = extra.get("custom_struct_thickness", {})
             self._custom_struct_thickness = dict(struct_t) if isinstance(struct_t, dict) else {}
             self._custom_rock_lining = tunnel_lining_overrides_from_cache(extra)
@@ -16577,7 +16459,7 @@ class WaterProfilePanel(QWidget, ProfileNodeRules):
             self._pre_edit_cell_value = None
             self._undo_group = 0
             self._loss_delete_batch = None
-            from .saved_results import has_restorable_water_result, legacy_water_settings_match
+            from app_渠系计算前端.water_profile.saved_results import has_restorable_water_result, legacy_water_settings_match
 
             self._water_result_settings = copy.deepcopy(d.get("water_result_settings") or proj_settings or {})
             self._water_result_signature = d.get("water_result_input_signature")

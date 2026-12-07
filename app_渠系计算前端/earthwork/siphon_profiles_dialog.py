@@ -1,8 +1,13 @@
 """Review and set the construction axis of every siphon in the workbench."""
 from __future__ import annotations
 
+from app_渠系计算前端.export_utils import choose_input_path
+
 from copy import deepcopy
 from pathlib import Path
+
+from app_渠系计算前端.styles import order_dialog_actions
+from .theme import WORKBENCH_STYLE
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
@@ -11,7 +16,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
-from .profile_file import DXF_PROFILE_FILTER, read_profile_file
+from .profile_file import DXF_PROFILE_FILTER, read_dxf_curves
 
 
 MODES = (
@@ -36,17 +41,12 @@ def siphon_rows(inputs):
             for asset in network.get("assets", []) if is_siphon_axis_asset(asset)]
 
 
-def _station(value):
-    rounded = round(value * 1000)
-    sign = "-" if rounded < 0 else ""
-    kilometres, millimetres = divmod(abs(rounded), 1_000_000)
-    return f"{sign}K{kilometres}+{millimetres / 1000:07.3f}"
+def _span(values, prefix):
+    from 土石方计算.services.section_scheme_bindings import format_station
 
-
-def _span(values):
     if not values or any(value is None for value in values):
         return "—"
-    return " ～ ".join(_station(float(value)) for value in values)
+    return " ～ ".join(format_station(value, prefix, fixed_precision=True) for value in values)
 
 
 class SiphonProfilesDialog(QDialog):
@@ -54,7 +54,9 @@ class SiphonProfilesDialog(QDialog):
 
     def __init__(self, inputs, parent=None):
         super().__init__(parent)
+        self.setStyleSheet(WORKBENCH_STYLE)
         from 土石方计算.services.siphon_axis_choices import describe_siphon_axis
+        self.inputs = inputs
         self.rows = siphon_rows(inputs)
         self.changed_assets = {}
         self.reports = [describe_siphon_axis(asset) for _, asset in self.rows]
@@ -84,16 +86,17 @@ class SiphonProfilesDialog(QDialog):
         self.mode = QComboBox()
         self.mode.setObjectName("siphonProfileMode")
         self.mode.setPlaceholderText("选择桩号处理方式")
-        for label, key in MODES:
-            if key not in {"cover_depth","auto"}:
-                self.mode.addItem(label, key)
         self.mode.setMaximumWidth(440)
         self.mode.setToolTip("按起桩或终桩对齐时，平移源桩号并裁切或延续端部坡度。")
         form.addRow("桩号处理", self.mode)
         import_row = QHBoxLayout()
-        import_row.addWidget(QLabel("管道中心线（米）"))
+        import_row.addWidget(QLabel("管道中心线（图纸单位自动识别）"))
         self.import_button = QPushButton("导入 DXF")
         self.import_button.setObjectName("siphonImportProfile")
+        from app_渠系计算前端.task_runner import TaskRunner
+        self.import_runner = TaskRunner(self)
+        self.import_runner.running_changed.connect(self.import_button.setDisabled)
+        self.finished.connect(lambda _: self.import_runner.invalidate())
         self.import_button.clicked.connect(self._import_file)
         import_row.addWidget(self.import_button)
         import_row.addStretch()
@@ -105,6 +108,7 @@ class SiphonProfilesDialog(QDialog):
         layout.addWidget(self.editor)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
+        order_dialog_actions(buttons, "应用修改")
         self.apply_button = buttons.button(QDialogButtonBox.Apply)
         self.apply_button.setText("应用修改")
         self.apply_button.setEnabled(False)
@@ -139,8 +143,8 @@ class SiphonProfilesDialog(QDialog):
         difference_label = "—" if difference is None else f"{difference:+.3f}" if round(difference, 3) else "0.000"
         values = (
             f"{name}\n{route}" if route and route != name else name,
-            _span(report.get("asset_station_range_m")),
-            _span(report.get("axis_station_range_m")),
+            _span(report.get("asset_station_range_m"), network.get("station_prefix") or "K"),
+            _span(report.get("axis_station_range_m"), network.get("station_prefix") or "K"),
             report.get("source_label") or "—",
             difference_label,
             mode,
@@ -164,6 +168,13 @@ class SiphonProfilesDialog(QDialog):
             return
         report = self.reports[row]
         with QSignalBlocker(self.mode):
+            self.mode.clear()
+            for label, key in MODES:
+                if key in {"exact", "align_start", "align_end"} and not report.get("axis_station_range_m"):
+                    continue
+                if key in {"align_start", "align_end"} and abs(report.get("length_difference_m") or 0) <= .001 and key != report.get("mode"):
+                    continue
+                self.mode.addItem(label, key)
             self.mode.setCurrentIndex(self.mode.findData(report.get("mode")))
         source = report.get("source") or {}
         adjustment = report.get("adjustment") or {}
@@ -188,6 +199,13 @@ class SiphonProfilesDialog(QDialog):
         self._refresh_summary()
         self.apply_button.setEnabled(True)
 
+    def reject(self):
+        if self.changed_assets and self.isVisible():
+            from app_渠系计算前端.styles import file_action_prompt
+            if not file_action_prompt(self, "倒虹吸纵断面有未应用修改", "关闭后将放弃本次对齐设置。", "放弃修改", "留在此页").exec():
+                return
+        super().reject()
+
     def _update_choice(self, *_):
         row = self.table.currentRow()
         if row >= 0:
@@ -200,17 +218,54 @@ class SiphonProfilesDialog(QDialog):
         row = self.table.currentRow()
         if row < 0:
             return
-        path, _ = QFileDialog.getOpenFileName(self, "导入倒虹吸纵断面轴线", "",
-                                              DXF_PROFILE_FILTER)
-        if not path:
+        paths, _ = choose_input_path(self, "导入倒虹吸纵断面轴线", "", DXF_PROFILE_FILTER, multiple=True)
+        if not paths:
             return
-        try:
-            profile, source, _ = read_profile_file(path, reference="pipe_axis", units="m", dxf_only=True)
-            source["kind"] = "quantity_dxf"
-            source["filename"] = Path(path).name
-            mode = self.mode.currentData()
-            if mode in {None, "pending"}:
-                mode = "exact"
-            self._set_choice(row, mode, profile=profile, source=source, source_units="m")
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            self.details.setText(str(error))
+        mode = self.mode.currentData()
+        self.details.setText("正在读取 DXF 轴线和图纸单位…")
+        self.import_runner.submit(lambda token: read_dxf_curves(paths, token),
+            on_success=lambda loaded: self._review_import(row, mode, paths, loaded),
+            on_error=lambda exc: self.details.setText(f"图纸未能读取。请核对文件后重试。{exc}"))
+
+    def _review_import(self, row, mode, paths, loaded):
+        curves, errors = loaded
+        if not curves:
+            self.details.setText("\n".join(errors))
+            return
+        if len(paths) == len(curves) == 1:
+            curve = curves[0]
+            if curve.get("error"):
+                self.details.setText(curve["error"])
+                return
+            source = dict(curve["source"], kind="quantity_dxf", handle=curve["handle"],
+                          layer=curve["layer"], coordinate_units=curve["units"])
+            try:
+                self._set_choice(row, mode if mode not in {None, "pending", "cover_depth"} else "exact",
+                                 profile=curve["profile"], source=source, source_units=curve["units"])
+            except (ValueError, TypeError, KeyError) as error:
+                self.details.setText(str(error))
+            return
+        from .pipe_profile_mapping import profile_key, profile_objects
+        from .pipe_profile_sources import DxfProfileMappingDialog
+        from 土石方计算.services.siphon_axis_choices import describe_siphon_axis
+
+        staged = deepcopy(self.inputs)
+        indexed = profile_objects(staged)
+        for index, changed in self.changed_assets.items():
+            target = indexed[profile_key(*self.rows[index])][1]
+            target.clear()
+            target.update(deepcopy(changed))
+        dialog = DxfProfileMappingDialog(staged, profile_key(*self.rows[row]), paths, self,
+                                         loaded=(curves, errors))
+        if dialog.exec() == QDialog.Accepted and dialog.updated_inputs is not None:
+            result = profile_objects(dialog.updated_inputs)
+            for index, pair in enumerate(self.rows):
+                updated = result[profile_key(*pair)][1]
+                if updated != self._asset(index):
+                    self.changed_assets[index] = updated
+                    self.reports[index] = describe_siphon_axis(updated)
+                    self._display_row(index)
+            self._load_selection()
+            self._refresh_summary()
+            self.apply_button.setEnabled(bool(self.changed_assets))
+        dialog.deleteLater()

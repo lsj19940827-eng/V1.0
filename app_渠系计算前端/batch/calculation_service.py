@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from .schema import *
 from .schema import infer_gate_section_type
 from . import engines
+from calc_渠系计算算法内核.velocity_limits import UNLIMITED_VELOCITY
 from app_渠系计算前端.increase_input_helper import (
     calculate_increase_percent_from_q, calculate_q_increased, get_auto_increase_percent,
 )
@@ -318,7 +319,13 @@ class BatchCalculationService:
                 m3 = self._sf(values[COL_COMPOUND_M3], 0)
                 h1 = self._sf(values[COL_COMPOUND_H1], 0)
                 v_min = self._sf(values[COL_V_MIN], 0.1)
-                v_max = self._sf(values[COL_V_MAX], 100)
+                raw_max = values[COL_V_MAX]
+                try:
+                    v_max = float(raw_max) if raw_max is not None and str(raw_max).strip() else UNLIMITED_VELOCITY
+                    if not math.isfinite(v_max) or v_max <= 0:
+                        raise ValueError()
+                except (ValueError, TypeError):
+                    raise ValueError("不冲流速须为正数，留空表示不限") from None
 
                 if Q <= 0: raise ValueError("流量Q必须大于0")
                 if n <= 0: raise ValueError("糙率n必须大于0")

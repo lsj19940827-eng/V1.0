@@ -204,7 +204,7 @@ def build_increase_hint_text(
     if not raw_percent:
         auto_percent = get_auto_increase_percent(design_q)
         auto_q = calculate_q_increased(design_q, auto_percent)
-        return f"留空将按规范自动取 {format_increase_percent(auto_percent)} ，Q加大 = {format_q_increased_value(auto_q)}"
+        return f"自动按规范取 {auto_percent:g}%，Q加大 = {format_q_increased_value(auto_q)}"
     try:
         percent = float(raw_percent)
     except ValueError:
@@ -264,7 +264,7 @@ def build_increase_summary_lines(
         )
 
     return (
-        "输入方式 = 按比例（自动查表）",
-        "用户输入 = 未填写，按规范自动查表",
-        f"系统换算 = 流量加大比例 = {format_increase_percent(result_increase_percent)} ，Q加大 = {format_q_increased_value(result_q_increased)}",
+        "加大流量按规范取值",
+        f"流量加大比例 = {result_increase_percent:g}%",
+        f"Q加大 = {format_q_increased_value(result_q_increased)}",
     )

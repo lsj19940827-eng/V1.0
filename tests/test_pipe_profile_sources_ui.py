@@ -1,3 +1,4 @@
+from test_support.pipe_profile_form import PipeProfileSourcesDialog
 from copy import deepcopy
 import json
 
@@ -8,7 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QFileDialog
 
 from app_渠系计算前端.earthwork.pipe_profile_sources import (
-    DxfProfileMappingDialog, PipeProfileSourcesDialog, PipeProfileSourcesWidget, profile_source_label,
+    DxfProfileMappingDialog, PipeProfileSourcesWidget, profile_source_label,
 )
 from test_section_workbench_ui import inputs, terrain_file, ui, wait_for
 from 土石方计算.services.design_profiles import evaluate_profile
@@ -21,6 +22,24 @@ def dxf(path, curves, *, units=6):
         doc.modelspace().add_lwpolyline(points,format="xyb",dxfattribs={"layer":layer})
     doc.saveas(path)
     return str(path)
+
+
+def test_dxf_declared_millimetres_and_manual_unit_are_reported_at_the_curve(ui, tmp_path):
+    from PySide6.QtWidgets import QComboBox
+
+    drawing = dxf(tmp_path / "毫米纵断面.dxf", [("管轴", [(100000, 8000, 0), (110000, 9000, 0)])], units=4)
+    dialog = DxfProfileMappingDialog(inputs(pipe=True), ("N", "A"), [drawing])
+    try:
+        assert "已按图纸标注毫米自动换算为米" in dialog.table.item(0, 0).text()
+        assert dialog.table.item(0, 1).text() == "100.000 ～ 110.000"
+        dialog.unit_options.click()
+        units = next(combo for combo in dialog.findChildren(QComboBox) if combo.findData("mm") >= 0)
+        assert units.currentText() == "毫米（mm）"
+        units.setCurrentIndex(units.findData("cm"))
+        assert "按所选单位厘米读取" in dialog.table.item(0, 0).text()
+        assert dialog.table.item(0, 1).text() == "1000.000 ～ 1100.000"
+    finally:
+        dialog.close()
 
 
 def test_inline_source_draft_restores_for_its_own_object_and_only_adopts_explicitly(ui):
@@ -219,9 +238,12 @@ def test_workbench_reopens_inline_profile_and_calculation_returns_to_its_draft(
     app.processEvents()
 
     assert not started and not reopened.runner.isRunning()
-    assert reopened.workflow_stack.currentWidget() is (reopened.source_page if save_other_view else reopened.section_page)
-    assert serialize_inputs(reopened._inputs) == before
+    assert reopened.workflow_stack.currentWidget() is reopened.results_page
+    assert reopened._workspace_has_draft() and serialize_inputs(reopened._inputs) == before
+    reopened.start_calculation()
+    assert reopened._workspace_has_draft() and not reopened.runner.isRunning()
     monkeypatch.setattr(reopened, "_draft_leave_decision", lambda: "apply")
+    assert reopened._require_applied_workspace()
     reopened.results_page_button.click()
     assert not reopened._workspace_has_draft()
     assert reopened._inputs["networks"][0]["assets"][0]["construction"]["cover_depth"] == 3.5
@@ -285,17 +307,14 @@ def test_pressure_multiline_route_with_open_tunnel_and_adjacent_parts(ui,tmp_pat
     path=dxf(tmp_path/"输水线.dxf",[("管轴",[(100,8,0),(102,8,0)]),
               ("管轴",[(102,8,0),(104,8,0)]),
               ("隧洞",[(104,12,0),(106,12,0)]),
-              ("管轴",[(106,4,0),(110,4,0)])],units=1)
+              ("管轴",[(106,4,0),(110,4,0)])],units=6)
     dialog=DxfProfileMappingDialog(data,("N","A"),[path])
     try:
         assert dialog.table.horizontalHeaderItem(0).text() == "文件 / 图层"
         assert dialog.table.item(0,0).text() == "输水线.dxf\n管轴"
         assert dialog.table.item(0,0).toolTip() == "输水线.dxf\n图层 管轴"
-        for row in range(dialog.table.rowCount()):
-            assert dialog.table.cellWidget(row,2) is None
-            assert dialog.table.cellWidget(row,5) is None
-            assert dialog.table.item(row,2).text() == "米"
-            assert dialog.table.item(row,5).text() == "管道中心线"
+        assert dialog.table.columnCount() == 4
+        assert all(unit == "m" and reference == "pipe_axis" for _, unit, _, reference in dialog._assignments())
         assert [c[0].currentData() for c in dialog.controls]==[("N","A"),("N","A"),None,("N","B")]
         assert "无压隧洞" in dialog.tunnels.text()
         assert dialog.table.item(2,1).text()=="104.000 ～ 106.000"
@@ -307,7 +326,7 @@ def test_pressure_multiline_route_with_open_tunnel_and_adjacent_parts(ui,tmp_pat
         assert a["design_profile"]["station_end"]==104 and b["design_profile"]["station_start"]==106
         assert len(a["profile_source_file"]["curves"])==2
         assert a["profile_source_file"]["coordinate_units"] == "m"
-        assert a["profile_source_file"]["declared_dxf_units"] == 1
+        assert a["profile_source_file"]["declared_dxf_units"] == 6
         assert a["design_profile"]["reference"] == "pipe_axis"
         assert t==tunnel and evaluate_profile(b,107)[0]==4
         assert first["design_profile"]==original
@@ -321,16 +340,15 @@ def test_siphons_select_many_files_by_name_and_review_before_committing(ui,tmp_p
     b=deepcopy(a)
     b.update(asset_id="B",name="西沟倒虹吸")
     data["networks"][0]["assets"].append(b)
-    paths=[dxf(tmp_path/("纵断面_"+name+".dxf"),[("轴线",[(0,z,0),(12,z,0)])], units=1)
+    paths=[dxf(tmp_path/("纵断面_"+name+".dxf"),[("轴线",[(0,z,0),(12,z,0)])], units=6)
            for name,z in ((b["name"],6.),(a["name"],7.))]
     monkeypatch.setattr(QFileDialog,"getOpenFileNames",lambda *_:(paths,"DXF (*.dxf)"))
     def review(dialog):
         assert isinstance(dialog,DxfProfileMappingDialog)
         assert [c[0].currentData() for c in dialog.controls]==[("N","B"),("N","A")]
         assert dialog.drawing_layout is not None
-        for row in range(dialog.table.rowCount()):
-            assert dialog.table.cellWidget(row, 2) is None and dialog.table.item(row, 2).text() == "米"
-            assert dialog.table.cellWidget(row, 5) is None and dialog.table.item(row, 5).text() == "管道中心线"
+        assert dialog.table.columnCount() == 4
+        assert all(unit == "m" and reference == "pipe_axis" for _, unit, _, reference in dialog._assignments())
         dialog.apply.click()
         return dialog.result()
     monkeypatch.setattr(DxfProfileMappingDialog,"exec",review)
@@ -342,7 +360,7 @@ def test_siphons_select_many_files_by_name_and_review_before_committing(ui,tmp_p
         assert evaluate_profile(east,102)[0]==7 and evaluate_profile(west,102)[0]==6
         assert east["pipe_profile_choice"]=="quantity_dxf" and west["siphon_axis_input"]["source"]["filename"].endswith("西沟倒虹吸.dxf")
         assert all(pipe["design_profile"]["reference"] == "pipe_axis" for pipe in (east, west))
-        assert west["siphon_axis_input"]["source"]["declared_dxf_units"] == 1
+        assert west["siphon_axis_input"]["source"]["declared_dxf_units"] == 6
         assert not a.get("siphon_axis_input")
     finally:sources.close()
 
@@ -356,7 +374,7 @@ def test_missing_span_and_same_station_alternatives_require_explicit_assignment(
         assert dialog.controls[0][0].currentData() is None and dialog.controls[1][0].currentData() is None
         combo=dialog.controls[0][0]
         combo.setCurrentIndex(combo.findData(("N","A")))
-        assert not dialog.apply.isEnabled() and "缺口待补　K0+104 ～ K0+106" in dialog.status.text()
+        assert not dialog.apply.isEnabled() and "缺口待补　K0+104.000 ～ K0+106.000" in dialog.status.text()
         assert dialog.updated_inputs is None
         dialog.keep_covered.setChecked(True)
         dialog.apply.click()
@@ -498,7 +516,7 @@ def test_inherited_partial_axis_is_reviewed_without_reimporting_cad(ui):
     asset["water_profile_parts"]=[clip_design_profile(profile,100,104),clip_design_profile(profile,106,110)]
     assert not needs_cover_generation(asset,data["networks"][0],{})
     dialog=PipeProfileSourcesDialog(data)
-    assert dialog.source.currentData()=="water_parts" and "缺口待补　K0+104 ～ K0+106" in dialog.status.text()
+    assert dialog.source.currentData()=="water_parts" and "缺口待补　K0+104.000 ～ K0+106.000" in dialog.status.text()
     assert not dialog.apply.isEnabled()
     dialog.confirm_water_parts.setChecked(True)
     dialog.apply.click()
@@ -541,8 +559,8 @@ def test_whole_route_review_names_and_updates_covered_trenchless_profiles(ui,tmp
     data=split_route_fixture()
     path=dxf(tmp_path/"整线管轴.dxf",[("设计线",[(0,80,0),(100,85,0)])])
     dialog=DxfProfileMappingDialog(data,("route-0","pipe-0"),[path])
-    assert dialog.table.cellWidget(0,3) is None
-    assert "K1+000 ～ K1+100" in dialog.table.item(0,3).text()
+    assert dialog.table.cellWidget(0,2) is None
+    assert "K1+000.000 ～ K1+100.000" in dialog.table.item(0,2).text()
     assert dialog.apply.isEnabled(),dialog.status.text()
     assert "定向钻" in dialog.status.text()
     dialog.apply.click()

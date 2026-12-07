@@ -31,8 +31,8 @@ def set_role(widget, role):
 WORKBENCH_STYLE = f"""
 QWidget#sectionEarthworkWorkbench, QWidget#earthworkObjectRail {{background:{SURFACE};}}
 QWidget#workbenchSourceContent, QWidget#workflowStepper {{background:transparent;}}
-QWidget#earthworkSectionContent, QDialog[ewRole="embeddedEditor"],
-QWidget#pipeConstructionPage, QWidget#pipeSpecialWorkspace {{background:{CARD};}}
+QWidget#earthworkSectionContent, QWidget[ewRole="embeddedEditor"], QSplitter#sectionConstructionSplitter,
+QWidget#pipeProfileWorkspace, QWidget#channelDesignProfilePage, QWidget#pipeConstructionPage, QWidget#pipeSpecialWorkspace {{background:{CARD};}}
 QScrollArea {{border:0;background:transparent;}}
 QScrollArea[ewRole="editorScroll"], QScrollArea[ewRole="editorScroll"] > QWidget#qt_scrollarea_viewport,
 QScrollArea[ewRole="editorScroll"] > QWidget#qt_scrollarea_viewport > QWidget {{background:{CARD};}}
@@ -47,6 +47,7 @@ QLabel[ewRole="success"] {{background:#E8F5F1;color:#11644F;}}
 QLabel[ewRole="warning"] {{background:#FFF5E6;color:#915012;}}
 QLabel[ewRole="danger"] {{background:#FDECEC;color:{DANGER};}}
 QFrame[ewRole="sourceCard"] {{background:{CARD};border:1px solid {BORDER};border-radius:6px;}}
+QFrame[ewRole="connectionBanner"] {{background:#F0F8F7;border:1px solid #CEE4DF;border-radius:6px;}}
 QLabel[ewRole="cardTitle"] {{font-size:14px;font-weight:600;}}
 QGroupBox {{background:{CARD};color:{INK};border:1px solid {BORDER};border-radius:6px;
     margin-top:9px;padding:8px 5px 5px;font-size:14px;font-weight:600;}}
@@ -60,6 +61,8 @@ QPushButton[ewRole="primary"]:enabled, QPushButton[primary="true"]:enabled, QPus
     background:{PRIMARY};color:white;border-color:{PRIMARY};font-weight:600;}}
 QPushButton[ewRole="primary"]:hover:enabled, QPushButton#saveParameters:hover:enabled {{background:{PRIMARY_HOVER};}}
 QPushButton[ewRole="primary"]:pressed:enabled, QPushButton#saveParameters:pressed:enabled {{background:{PRIMARY_PRESSED};}}
+QPushButton[ewRole="ghostDanger"]:enabled {{color:{DANGER};background:transparent;border:0;}}
+QPushButton[ewRole="danger"]:enabled {{color:white;background:{DANGER};border-color:{DANGER};}}
 QPushButton[ewRole="success"]:enabled {{background:{SUCCESS};color:white;border-color:{SUCCESS};font-weight:600;}}
 QPushButton[ewRole="success"]:hover:enabled {{background:#116B55;}}
 QPushButton:disabled, QToolButton:disabled {{background:#F8FAFC;color:#8795A7;border-color:{BORDER};}}
@@ -79,6 +82,11 @@ QTabBar[ewRole="segmented"]::tab:selected {{background:white;border-color:{BORDE
 QTreeView, QTableView {{background:{CARD};border:1px solid {BORDER};alternate-background-color:#F8FAFC;
     gridline-color:{BORDER};selection-background-color:{TINT};selection-color:#1557A0;}}
 QHeaderView::section {{background:#F8FAFC;color:{MUTED};border:0;border-bottom:1px solid {BORDER};padding:4px;}}
+QHeaderView#aqueductSpanHeader, QHeaderView#aqueductSpanHeader::section {{
+    background:#F8FAFC;color:{MUTED};}}
+QHeaderView#aqueductSpanHeader::section {{padding:3px;border:0;border-bottom:1px solid {BORDER};}}
+QTableWidget#aqueductSpanTable[ewStale="true"] {{
+    color:{MUTED};background:#F8FAFC;alternate-background-color:#F1F5F9;selection-color:#385D81;}}
 QLineEdit, QAbstractSpinBox {{border:1px solid #CBD5E1;border-radius:4px;padding:3px;background:white;color:{INK};}}
 QComboBox {{color:{INK};background:{CARD};border:1px solid #CBD5E1;border-radius:4px;padding:4px 20px 4px 7px;}}
 QComboBox::drop-down {{width:18px;border:0;}}
@@ -87,6 +95,7 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{image:url(:/qfluentwidgets/images
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{image:url(:/qfluentwidgets/images/icons/Down_black.svg);width:8px;height:8px;}}
 QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus {{border-color:{PRIMARY};}}
 QComboBox:disabled {{color:#8795A7;background:#F8FAFC;border-color:{BORDER};}}
+QLineEdit[ewInvalid="true"] {{border:2px solid #B42318;}}
 QLineEdit[ewDirty="true"], QAbstractSpinBox[ewDirty="true"], QComboBox[ewDirty="true"] {{border-left:3px solid {WARNING};}}
 QLineEdit[ewRole="danger"], QAbstractSpinBox[ewRole="danger"] {{border:1px solid {DANGER};background:#FDECEC;}}
 """

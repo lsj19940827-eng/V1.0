@@ -137,3 +137,18 @@ def test_pressure_pipe_config_dialog_keeps_action_buttons_visible_on_small_scree
 
     dialog.close()
     dialog.deleteLater()
+
+
+def test_start_calculation_uses_edited_radius_without_extra_action():
+    _get_qapp()
+    group = _make_group()
+    manager = _FakeManager(group.name, _make_longitudinal_nodes())
+    dialog = PressurePipeConfigDialog(pipe_groups=[group], manager=manager)
+    card = dialog._card_widgets[dialog._group_storage_key(group)]
+    card["turn_n_edit"].setText("4")
+    card["turn_n_edit"].textEdited.emit("4")
+    dialog.accept()
+    payload = dialog.get_turn_radius_payload()
+    assert payload[group.name]["turn_R"] == 6.4
+    assert manager.get_pipe_config(group.name).turn_n == 4
+    dialog.deleteLater()

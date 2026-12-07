@@ -105,7 +105,7 @@ def test_panel_builds_required_tabs_and_primary_actions():
     assert tab_titles == ["计算结果", "纵断面图", "沿程水面线", "工况对比"]
     assert tabs.currentIndex() == 0
     button_texts = {button.text() for button in panel.findChildren(QPushButton)}
-    assert {"载入教学算例", "清空", "计算", "导出Word", "导出Excel", "查看计算公式与依据"} <= button_texts
+    assert {"载入教学算例", "清空结果", "计算", "导出Word", "导出Excel", "查看计算公式与依据"} <= button_texts
 
     panel.deleteLater()
 
@@ -158,11 +158,9 @@ def test_default_result_and_on_demand_formulas(monkeypatch):
     assert "Q=20.000" in formula
     assert "入口过流" not in formula
     panel._input_fields["design_flow"].setText("18.5")
-    assert panel.formula_btn.isHidden()
-    assert "参数已变更" in panel.result_text.toPlainText()
-    doc = panel.result_text.document()
-    assert doc.find("参数已变更").charFormat().foreground().color().name() == "#234761"
-    assert doc.find("点击“计算”更新结果。").charFormat().foreground().color().name() == "#334155"
+    assert panel.stale_label.text() == "参数已变，请重新计算。"
+    assert not panel.export_word_btn.isEnabled()
+    assert "计算完成" in panel.result_text.toPlainText()
     panel.deleteLater()
 
 
@@ -547,7 +545,7 @@ def test_refresh_plot_configures_canvas_before_drawing(monkeypatch):
 
 
 def test_input_change_invalidates_previous_results(monkeypatch):
-    """参数变更后应清空旧结果，避免保存和导出过期成果。"""
+    """保留上一轮结果供对照，拦截过期导出。"""
     _app()
     panel = SpillwaySteepChutePanel()
     monkeypatch.setattr(panel_mod, "quick_calculate_spillway_steep_chute", lambda **_params: _fake_result())
@@ -557,9 +555,10 @@ def test_input_change_invalidates_previous_results(monkeypatch):
 
     panel._input_fields["project_name"].setText("修改后的工程")
 
-    assert panel.current_result is None
-    assert panel._all_results == []
-    assert panel.to_project_dict()["current_result"] is None
+    assert panel.current_result is not None
+    assert panel._all_results
+    assert panel.to_project_dict()["results_dirty"]
+    assert not panel.export_excel_btn.isEnabled()
 
     panel.deleteLater()
 
@@ -647,7 +646,7 @@ def test_project_save_preserves_raw_cases_when_current_input_is_invalid():
 
     assert state["panel_key"] == "spillway_steep_chute"
     assert state["cases"][0]["roughness"] == "临时输入"
-    assert state["current_result"] is None
+    assert state["current_result"] is not None and state["results_dirty"]
     assert state["input_params"] == {}
     assert "input_params_error" in state
 

@@ -23,9 +23,9 @@ from PySide6.QtWidgets import QApplication
 
 from app_渠系计算前端.earthwork.workbench_panel import SectionWorkbenchPanel
 from app_渠系计算前端.earthwork.project_resources import prepare_project_resources
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.engineering_drawings_dialog import ConstructionSectionWorkspace
 from app_渠系计算前端.earthwork.slope_support_dialog import SlopeSupportDialog
-from app_渠系计算前端.earthwork.aqueduct_frames_dialog import AqueductFramesDialog
+from app_渠系计算前端.earthwork.aqueduct_substructure_dialog import AqueductSubstructureDialog
 from app_渠系计算前端.project_codec import ProjectCodec
 from 土石方计算.models.terrain import TINModel
 from 土石方计算.services.aqueduct_frames import generate_aqueduct_frames
@@ -148,11 +148,13 @@ def main():
         for m in aqueduct["section"]["discrete_components"])
     actual=sum(x["quantity"] for x in p["quantity_items"] if x["component_id"].startswith("aqueduct_frame_"))
     assert math.isclose(actual,expected,abs_tol=1e-8)
-    editor=AqueductFramesDialog(aqueduct,ground(),alignment=line(100.,140.));editor.show();assert editor.preview()
+    editor=AqueductSubstructureDialog(aqueduct,ground(),alignment=line(100.,140.));editor.show();assert editor.preview()
     app.processEvents();assert editor.grab().save(str(OUT/"渡槽逐柱高程预览.png"));editor.reject()
-    board=EngineeringDrawingsDialog(inputs=frame_data,terrain=ground());board.show();app.processEvents()
-    assert board.frame_button.isEnabled();assert board.support_button.isEnabled()
-    assert board.grab().save(str(OUT/"看板新增入口.png"));board.reject();board.runner.wait(3000)
+    board=ConstructionSectionWorkspace(inputs=frame_data,terrain=ground());board.show();app.processEvents()
+    assert board.support_button.isEnabled()
+    board.aqueduct_component_choice.setCurrentIndex(board.aqueduct_component_choice.findData("columns"))
+    assert board.frame_button.isEnabled() and board.frame_button.isVisibleTo(board)
+    assert board.grab().save(str(OUT/"看板新增入口.png"));board.close();board.runner.wait(3000)
     report={"status":"passed","notice":"软件流程验收；人工测试地形及显式测试构造，不代表工程设计核定或全线数量验收",
         "support_concrete_m3":support_concrete,"frame_column_concrete_m3":actual,"cases":[pipe_audit,frame_audit]}
     (OUT/"验收回读.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")

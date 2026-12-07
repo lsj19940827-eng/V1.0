@@ -139,7 +139,7 @@ def test_source_or_generated_column_edits_require_regeneration(change):
 
 
 @pytest.mark.parametrize("change,match", [
-    ("no_terrain", "地形"), ("no_profile", "纵断面"), ("outside", "K150.000"),
+    ("no_terrain", "地形"), ("no_profile", "纵断面"), ("outside", r"K0\+150\.000"),
     ("column_extent", "超出渡槽区段"), ("missing_ground", "地形缺测"),
     ("negative_height", "柱高"), ("missing_size", "横宽"), ("duplicate_station", "重复"),
     ("overlap", "重叠"), ("profile_reference", "基准"), ("interval_range", "布置起止")])

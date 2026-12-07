@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """合并导出 DXF（纵断面 + 断面汇总 + IP表）行为单元测试。"""
 
+import pytest
 from pathlib import Path
 import importlib
 import importlib.util
@@ -165,6 +166,32 @@ def _build_panel(*, name="N1", structure_type="明渠-矩形"):
     panel.window = lambda: panel
     panel._build_settings = lambda: _Settings()
     return panel
+
+
+@pytest.fixture(autouse=True)
+def confirmation_and_receipt(monkeypatch):
+    notices, receipts = [], []
+    class AcceptedSummary:
+        def __init__(self, *args, **kwargs):
+            pass
+        def exec(self):
+            return cad_tools.QDialog.Accepted
+    monkeypatch.setattr(cad_tools, "SectionSummaryDialog", AcceptedSummary)
+    def confirm(panel, parent, profile, summary, notice, **kwargs):
+        notices.append(notice)
+        if profile.exec() != cad_tools.QDialog.Accepted or profile.result is None:
+            return False
+        if summary is not None and summary.exec() != cad_tools.QDialog.Accepted:
+            return False
+        return {
+            "_text_export_settings": {**panel._text_export_settings, **profile.result},
+            "_combined_dxf_types": [],
+            "_custom_pressurized_pipe_params": getattr(panel, "_custom_pressurized_pipe_params", {}),
+            "_custom_struct_thickness": getattr(panel, "_custom_struct_thickness", {}),
+        }
+    monkeypatch.setattr(cad_tools, "_confirm_combined_export", confirm)
+    monkeypatch.setattr(cad_tools, "ask_open_file", lambda path, parent, **kw: receipts.append((path, kw.get("details", ""))))
+    return notices, receipts
 
 
 def _patch_common(monkeypatch):
@@ -340,7 +367,8 @@ def test_combined_dxf_stops_when_summary_has_no_tables(monkeypatch):
     assert docs["doc"].saved_path is None
 
 
-def test_combined_dxf_saves_when_all_sections_succeed(monkeypatch):
+def test_combined_dxf_saves_when_all_sections_succeed(monkeypatch, confirmation_and_receipt):
+    notices, receipts = confirmation_and_receipt
     docs = _patch_common(monkeypatch)
     panel = _build_panel()
     errors = []
@@ -360,8 +388,8 @@ def test_combined_dxf_saves_when_all_sections_succeed(monkeypatch):
 
     assert not errors
     assert docs["doc"].saved_path == "C:/tmp/combined_test.dxf"
-    assert questions, "成功导出后应弹出打开文件确认"
-    assert "断面汇总表: 2" in questions[-1][2]
+    assert not questions
+    assert "断面汇总表 2 张" in receipts[-1][1]
 
 
 def test_export_combined_dxf_opens_text_dialog_in_xxpipe_mode(monkeypatch):
@@ -379,6 +407,7 @@ def test_export_combined_dxf_opens_text_dialog_in_xxpipe_mode(monkeypatch):
     monkeypatch.setattr(cad_tools, "MODELS_AVAILABLE", True)
     monkeypatch.setattr(cad_tools, "_safe_qt_parent", lambda obj: obj)
     monkeypatch.setattr(cad_tools, "_is_panel_xxpipe_mode", lambda *_a, **_k: True)
+    monkeypatch.setattr(cad_tools, "SectionSummaryDialog", lambda *a, **kw: None)
     monkeypatch.setattr(cad_tools, "TextExportSettingsDialog", _Dialog)
     monkeypatch.setattr(cad_tools, "fluent_info", lambda *_a, **_k: None)
 
@@ -387,7 +416,8 @@ def test_export_combined_dxf_opens_text_dialog_in_xxpipe_mode(monkeypatch):
     assert captured["mode"] == "xxpipe"
 
 
-def test_combined_dxf_warns_but_saves_when_open_channel_name_missing(monkeypatch):
+def test_combined_dxf_warns_but_saves_when_open_channel_name_missing(monkeypatch, confirmation_and_receipt):
+    notices, receipts = confirmation_and_receipt
     docs = _patch_common(monkeypatch)
     panel = _build_panel(name="")
     errors = []
@@ -408,14 +438,16 @@ def test_combined_dxf_warns_but_saves_when_open_channel_name_missing(monkeypatch
     cad_tools.export_combined_dxf(panel)
 
     assert not errors
-    assert infos, "明渠名称为空时应给出非阻断提示"
-    assert "部分建筑物名称为空" in infos[-1][2]
-    assert "第1行（明渠-矩形）" in infos[-1][2]
+    assert notices
+    assert "部分建筑物名称为空" in notices[-1]
+    assert "第1行（明渠-矩形）" in notices[-1]
     assert docs["doc"].saved_path == "C:/tmp/combined_test.dxf"
-    assert questions, "成功导出后仍应弹出打开文件确认"
+    assert not questions
+    assert receipts
 
 
-def test_combined_dxf_warns_with_generic_message_when_pressure_pipe_name_missing(monkeypatch):
+def test_combined_dxf_warns_with_generic_message_when_pressure_pipe_name_missing(monkeypatch, confirmation_and_receipt):
+    notices, receipts = confirmation_and_receipt
     docs = _patch_common(monkeypatch)
     panel = _build_panel(name="", structure_type="有压管道")
     errors = []
@@ -436,12 +468,13 @@ def test_combined_dxf_warns_with_generic_message_when_pressure_pipe_name_missing
     cad_tools.export_combined_dxf(panel)
 
     assert not errors
-    assert infos, "有压管道名称为空时应给出非阻断提示"
-    assert "部分建筑物名称为空" in infos[-1][2]
-    assert "明渠名称为空" not in infos[-1][2]
-    assert "第1行（有压管道）" in infos[-1][2]
+    assert notices
+    assert "部分建筑物名称为空" in notices[-1]
+    assert "明渠名称为空" not in notices[-1]
+    assert "第1行（有压管道）" in notices[-1]
     assert docs["doc"].saved_path == "C:/tmp/combined_test.dxf"
-    assert questions, "成功导出后仍应弹出打开文件确认"
+    assert not questions
+    assert receipts
 
 
 def test_draw_section_summary_on_msp_splits_mixed_horseshoe_tables(monkeypatch):
@@ -595,7 +628,7 @@ def test_open_section_summary_table_prefers_current_table_snapshot_over_stale_ca
 
     panel = _build_panel()
     panel.calculated_nodes = stale_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
 
     monkeypatch.setattr(cad_tools, "SectionSummaryDialog", _CapturingDialog)
 
@@ -649,7 +682,7 @@ def test_export_combined_dxf_passes_current_table_snapshot_to_section_summary(mo
 
     panel = _build_panel()
     panel.calculated_nodes = stale_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
 
     monkeypatch.setattr(cad_tools, "SectionSummaryDialog", _ConfigOnlyDialog)
     monkeypatch.setattr(cad_tools, "_safe_qt_parent", lambda value: value)
@@ -725,7 +758,7 @@ def test_export_combined_dxf_uses_xxpipe_profile_branch_and_current_snapshot(mon
 
     panel = _build_panel()
     panel.calculated_nodes = stale_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel.channel_level_combo = _ComboStub("支管")
 
     monkeypatch.setattr(cad_tools, "SectionSummaryDialog", _ConfigOnlyDialog)
@@ -818,7 +851,7 @@ def test_export_combined_dxf_prefers_tail_split_before_xxpipe_route_export_in_xx
 
     panel = _build_panel(name="赛金", structure_type="有压管道")
     panel.calculated_nodes = list(mixed_nodes)
-    panel._build_nodes_from_table = lambda: list(mixed_nodes)
+    panel._build_nodes_from_table = lambda **_: list(mixed_nodes)
     panel.channel_level_combo = _ComboStub("支渠")
 
     monkeypatch.setattr(cad_tools, "SectionSummaryDialog", _ConfigOnlyDialog)
@@ -924,7 +957,7 @@ def test_resolve_xxpipe_export_source_nodes_returns_filtered_route_nodes_in_xxqu
     ]
     panel = _build_panel(name="赛金", structure_type="有压管道")
     panel.calculated_nodes = list(mixed_nodes)
-    panel._build_nodes_from_table = lambda: list(mixed_nodes)
+    panel._build_nodes_from_table = lambda **_: list(mixed_nodes)
     panel.channel_level_combo = _ComboStub("支渠")
     panel._prepare_pressure_pipe_dialog_context = lambda nodes, settings=None, show_xxpipe_warning=False: {
         "xxpipe_route_mode": True,
@@ -1279,7 +1312,7 @@ def test_export_combined_dxf_tail_split_allows_strict_mixed_route_with_tunnel_ga
     panel = _build_panel(name="蒲家湾", structure_type="有压管道")
     panel.channel_level_combo = _ComboStub("支管")
     panel.calculated_nodes = _make_strict_mixed_tail_nodes()
-    panel._build_nodes_from_table = lambda: list(panel.calculated_nodes)
+    panel._build_nodes_from_table = lambda **_: list(panel.calculated_nodes)
     panel._prepare_pressure_pipe_dialog_context = lambda nodes, settings=None, show_xxpipe_warning=False: {
         "xxpipe_route_mode": True,
         "route_import_targets": {
@@ -1369,7 +1402,7 @@ def test_export_combined_dxf_tail_split_shows_detailed_gap_for_strict_mixed_rout
     panel = _build_panel(name="蒲家湾", structure_type="有压管道")
     panel.channel_level_combo = _ComboStub("支管")
     panel.calculated_nodes = _make_strict_mixed_tail_nodes()
-    panel._build_nodes_from_table = lambda: list(panel.calculated_nodes)
+    panel._build_nodes_from_table = lambda **_: list(panel.calculated_nodes)
     panel._prepare_pressure_pipe_dialog_context = lambda nodes, settings=None, show_xxpipe_warning=False: {
         "xxpipe_route_mode": True,
         "route_import_targets": {
@@ -1590,7 +1623,7 @@ def test_export_combined_dxf_keeps_using_full_route_profile_when_segment_cache_o
     )
 
     panel.calculated_nodes = current_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel._build_settings = lambda: _Settings()
     panel._text_export_settings = {}
     panel._custom_pressurized_pipe_params = {}
@@ -1701,7 +1734,7 @@ def test_export_combined_dxf_uses_route_profile_when_boundary_segment_misses_row
     )
 
     panel.calculated_nodes = current_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel._build_settings = lambda: _Settings()
     panel._text_export_settings = {}
     panel._custom_pressurized_pipe_params = {}
@@ -1825,7 +1858,7 @@ def test_export_combined_dxf_uses_same_station_identity_candidates_when_route_id
     ]
 
     panel.calculated_nodes = current_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel._build_settings = lambda: _Settings()
     panel._text_export_settings = {}
     panel._custom_pressurized_pipe_params = {}
@@ -1939,7 +1972,7 @@ def test_export_combined_dxf_keeps_route_profile_for_cross_flow_boundary_row(mon
     )
 
     panel.calculated_nodes = current_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel._build_settings = lambda: _Settings()
     panel._text_export_settings = {}
     panel._custom_pressurized_pipe_params = {}
@@ -2039,7 +2072,7 @@ def test_export_combined_dxf_falls_back_to_route_profile_when_segment_misses_bou
     )
 
     panel.calculated_nodes = current_nodes
-    panel._build_nodes_from_table = lambda: current_nodes
+    panel._build_nodes_from_table = lambda **_: current_nodes
     panel._build_settings = lambda: _Settings()
     panel._text_export_settings = {}
     panel._custom_pressurized_pipe_params = {}
@@ -2111,7 +2144,8 @@ def test_translate_xxpipe_export_error_distinguishes_identity_mismatch_from_miss
     assert "还没有导入" not in translated
 
 
-def test_export_combined_dxf_allows_relaxed_xxqu_blank_centerline_and_shows_guidance(monkeypatch):
+def test_export_combined_dxf_allows_relaxed_xxqu_blank_centerline_and_shows_guidance(monkeypatch, confirmation_and_receipt):
+    notices, receipts = confirmation_and_receipt
     docs = _patch_common(monkeypatch)
     panel = _build_panel(name="南干支线", structure_type="有压管道")
     panel.channel_level_combo = _ComboStub("支渠")
@@ -2172,4 +2206,4 @@ def test_export_combined_dxf_allows_relaxed_xxqu_blank_centerline_and_shows_guid
 
     assert docs["doc"].saved_path == "C:/tmp/combined_test.dxf"
     assert not errors
-    assert any("导入纵断面轴线DXF" in args[2] for args in infos)
+    assert "导入纵断面轴线DXF" in receipts[-1][1]

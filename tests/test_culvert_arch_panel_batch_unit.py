@@ -38,6 +38,9 @@ class _CulvertDummy:
 
     _build_arch_result_text = CulvertPanel._build_arch_result_text
     _build_culvert_result_text = CulvertPanel._build_culvert_result_text
+    _draw_case_section = CulvertPanel._draw_case_section
+    _draw_rect = CulvertPanel._draw_rect
+    _draw_arch = CulvertPanel._draw_arch
 
     def __init__(self):
         self._all_results = []
@@ -47,7 +50,6 @@ class _CulvertDummy:
         self._word_export_purpose = ""
         self._word_export_refs = []
         self._word_export_scope = "all"
-        self.section_fig = Figure()
 
 
 class _FakeTable:

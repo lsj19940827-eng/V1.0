@@ -7,6 +7,33 @@ import copy
 import math
 from typing import Any
 
+_FIELD_LABELS = {
+    "workbench_inputs": "工作台输入", "inputs": "工作台输入",
+    "networks": "线路", "pits": "基坑", "assets": "建筑物",
+    "excluded": "未计对象", "diagnostics": "诊断记录", "section": "断面参数",
+    "independent": "独立算量", "network": "全线算量", "construction": "施工参数",
+    "coordinate_reference": "坐标基准", "terrain": "地形", "settings": "计算设置",
+    "last_result": "上次计算成果", "ui_state": "界面设置", "accuracy": "计算精度",
+    "profile_step": "断面间距", "floor_elevation": "坑底高程",
+    "station_start": "起桩", "station_end": "终桩",
+}
+
+
+def _non_finite_field(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return ""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            location = _non_finite_field(child)
+            if location is not None:
+                return "／".join(filter(None, (_FIELD_LABELS.get(key), location)))
+    elif isinstance(value, list):
+        for index, child in enumerate(value, 1):
+            location = _non_finite_field(child)
+            if location is not None:
+                return "／".join(filter(None, (f"第{index}项", location)))
+    return None
+
 
 def source_channel_name(water_panel: dict[str, Any]) -> str:
     settings = water_panel.get("project_settings") or {}
@@ -136,7 +163,7 @@ def validate_independent_modes(data: dict[str, Any]) -> None:
 def normalize_earthwork_payload(payload: dict[str, Any], *, copy_input: bool = True) -> dict[str, Any]:
     """在工程恢复前校验，旧原型仅保留为未验证历史数据。"""
     if not isinstance(payload, dict):
-        raise ValueError("挖填工程量数据必须是对象")
+        raise ValueError("工程量计算数据格式有误，请打开完整的工程文件")
     data = copy.deepcopy(payload) if copy_input else payload
     if not data:
         return data
@@ -155,11 +182,15 @@ def normalize_earthwork_payload(payload: dict[str, Any], *, copy_input: bool = T
         if not isinstance(data.get("project_id"),str) or not data["project_id"]:
             raise ValueError("断面工作台工程必须具有稳定工程身份")
         inputs=data.get("workbench_inputs",data.get("inputs"))
-        if not isinstance(inputs,dict):raise ValueError("断面工作台 inputs 必须为对象")
+        if not isinstance(inputs,dict):raise ValueError("断面工作台的输入资料格式有误")
         for key in ("networks","pits","excluded","diagnostics"):
             values=inputs.get(key,[])
             if not isinstance(values,list) or any(not isinstance(v,dict) for v in values):
-                raise ValueError(f"断面工作台 {key} 必须为对象列表")
+                raise ValueError(f"断面工作台的{_FIELD_LABELS[key]}列表格式有误")
+        for network in inputs.get("networks", []):
+            records = network.get("assets", [])
+            if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+                raise ValueError("断面工作台的线路建筑物列表格式有误")
         identifiers=[asset.get("asset_id") for network in inputs.get("networks",[]) for asset in network.get("assets",[])]+[pit.get("asset_id",pit.get("pit_id")) for pit in inputs.get("pits",[])]
         if any(not value for value in identifiers) or len(set(identifiers))!=len(identifiers):
             raise ValueError("断面工作台对象身份必须完整且唯一")
@@ -175,28 +206,13 @@ def normalize_earthwork_payload(payload: dict[str, Any], *, copy_input: bool = T
         validate_independent_modes(independent)
     for key in ("coordinate_reference", "terrain", "settings", "last_result", "ui_state"):
         if data.get(key) is not None and not isinstance(data[key], dict):
-            raise ValueError(f"挖填数据 {key} 必须是对象或空值")
+            raise ValueError(f"工程量计算的{_FIELD_LABELS[key]}格式有误")
     assets = data.get("assets", [])
     if not isinstance(assets, list) or any(not isinstance(item, dict) for item in assets):
-        raise ValueError("挖填数据 assets 必须是由对象组成的列表")
+        raise ValueError("工程量计算的建筑物列表格式有误")
     asset_ids = [item.get("asset_id") for item in assets if item.get("asset_id")]
     if len(set(asset_ids)) != len(asset_ids):
         raise ValueError("挖填建筑物标识重复，不能确定模型与数量的归属")
-
-    def non_finite_path(value: Any) -> str | None:
-        if isinstance(value, float) and not math.isfinite(value):
-            return ""
-        if isinstance(value, dict):
-            for key, child in value.items():
-                suffix = non_finite_path(child)
-                if suffix is not None:
-                    return f".{key}{suffix}"
-        elif isinstance(value, list):
-            for index, child in enumerate(value):
-                suffix = non_finite_path(child)
-                if suffix is not None:
-                    return f"[{index}]{suffix}"
-        return None
 
     from 土石方计算.services.construction_rules import normalize_construction_inputs
     migrations = normalize_construction_inputs(data)
@@ -209,7 +225,8 @@ def normalize_earthwork_payload(payload: dict[str, Any], *, copy_input: bool = T
         if any(item.get("code") == "circular_culvert_restore_terrain_v1" for item in migrations):
             reasons.append("圆管涵（明渠-圆形）已按回填至原地面修正")
         data["stale_result_reason"] = "；".join(reasons) + "，请重新计算"
-    bad_path = non_finite_path(data)
+    bad_path = _non_finite_field(data)
     if bad_path is not None:
-        raise ValueError(f"挖填数据 earthwork_panel{bad_path} 含非有限数值")
+        location = f"（{bad_path}）" if bad_path else ""
+        raise ValueError(f"工程量计算{location}含非有限数值，请核对后重新保存")
     return data

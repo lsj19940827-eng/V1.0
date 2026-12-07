@@ -223,6 +223,9 @@ class _FakeButton:
         self.style_sheet = ""
         self.properties = {}
 
+    def setVisible(self, visible):
+        self.visible = visible
+
     def setEnabled(self, enabled):
         self.enabled = bool(enabled)
 
@@ -1492,7 +1495,7 @@ def test_refresh_pressure_pipe_water_hammer_controls_requires_table3_water_level
     WaterProfilePanel._refresh_pressure_pipe_water_hammer_controls(panel)
 
     assert panel.btn_pressure_pipe_water_hammer.enabled is False
-    assert "执行计算" in panel.btn_pressure_pipe_water_hammer.tooltip
+    assert "计算水面线" in panel.btn_pressure_pipe_water_hammer.tooltip
 
 
 @isolated_imports

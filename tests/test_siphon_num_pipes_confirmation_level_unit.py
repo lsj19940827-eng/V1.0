@@ -222,6 +222,7 @@ def test_num_pipes_unconfirmed_warns_but_not_blocked_and_auto_confirms(monkeypat
     panel.plan_feature_points = _make_two_plan_points()
     panel.inc_cb.setChecked(False)
     panel._turn_n_user_confirmed = True
+    panel.edit_v.setText("2.0")
     panel._v_user_confirmed = True
     panel._num_pipes_user_confirmed = False
     panel.spin_num_pipes.setValue(2)
@@ -301,6 +302,7 @@ def test_turn_radius_r_override_keeps_n_confirmed(monkeypatch):
     monkeypatch.setattr(siphon_panel_mod, "create_web_view", lambda parent=None: _FakeWebEngineView(parent))
 
     panel = siphon_panel_mod.SiphonPanel(show_case_management=False, disable_autosave_load=True)
+    panel.edit_v.setText("2.0")
     panel._turn_n_user_confirmed = False
     panel.edit_turn_R.setText("5.00")
 

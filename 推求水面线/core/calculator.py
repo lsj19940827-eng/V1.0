@@ -1726,7 +1726,8 @@ class WaterProfileCalculator:
         h_c = 0.0
         try:
             from 明渠设计 import quick_calculate_circular as _circ_calc
-            circ_res = _circ_calc(Q=Q, n=n, slope_inv=slope_inv, v_min=0.1, v_max=100.0)
+            from velocity_limits import UNLIMITED_VELOCITY
+            circ_res = _circ_calc(Q=Q, n=n, slope_inv=slope_inv, v_min=0.1, v_max=UNLIMITED_VELOCITY)
             if circ_res.get('success'):
                 D_c = circ_res.get('D_design') or circ_res.get('D', 0.0)
                 h_c = circ_res.get('y_d') or circ_res.get('h_design', 0.0)

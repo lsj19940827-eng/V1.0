@@ -135,6 +135,7 @@ class _FakeTableWidget:
     last_instance = None
 
     def __init__(self, rows, columns):
+        self.cellDoubleClicked = _FakeSignal()
         self.rows = rows
         self.columns = columns
         self.headers = []

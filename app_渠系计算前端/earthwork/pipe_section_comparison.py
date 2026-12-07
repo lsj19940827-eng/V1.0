@@ -5,7 +5,7 @@ import numpy as np
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QPushButton, QStackedWidget, QTabBar, QToolButton, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from 土石方计算.services.section_scheme_catalog import section_scheme_catalog_path
@@ -15,7 +15,7 @@ from .pipe_standard_drawing_details import pipe_standard_drawing_source, pipe_st
 from .section_scheme_view import SectionSchemeView
 
 
-STANDARD_DRAWING_TITLE = "亭子口二期标准横断面图"
+STANDARD_DRAWING_TITLE = "标准横断面图对照"
 
 
 def _drawing_focus(renderer, bounds):
@@ -133,6 +133,7 @@ class _PipeParameterSectionView(ParameterSectionView):
 
 class PipeSectionComparison(QWidget):
     model_enlargement_requested = Signal()
+    station_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -156,7 +157,8 @@ class PipeSectionComparison(QWidget):
         self.tabs.setExpanding(False)
         self.tabs.setProperty("ewRole", "segmented")
         self.tabs.addTab("参数化断面")
-        self.tabs.addTab(STANDARD_DRAWING_TITLE)
+        self.tabs.addTab("实测桩号断面")
+        self.tabs.addTab("原图对照")
         header.addWidget(self.tabs)
         header.addStretch(1)
         self.model_terrain_case = QComboBox()
@@ -165,18 +167,48 @@ class PipeSectionComparison(QWidget):
         self.model_terrain_case.currentIndexChanged.connect(self.terrain_case.setCurrentIndex)
         self.terrain_case.currentIndexChanged.connect(self.model_terrain_case.setCurrentIndex)
         header.addWidget(self.model_terrain_case)
+        for label, factor in (("−", 1 / 1.2), ("＋", 1.2)):
+            button = QToolButton()
+            button.setText(label)
+            button.clicked.connect(lambda checked=False, scale=factor: self.panes.currentWidget().zoom(scale))
+            header.addWidget(button)
+        fit = QToolButton()
+        fit.setText("适合窗口")
+        fit.clicked.connect(lambda: self.panes.currentWidget().fit_to_window())
+        header.addWidget(fit)
         self.enlarge_button = QPushButton()
         self.enlarge_button.setObjectName("enlargePipeSection")
         self.enlarge_button.clicked.connect(self._enlarge_current)
         header.addWidget(self.enlarge_button)
         layout.addLayout(header)
+        self.measured = SectionSchemeView()
+        self.station_key = None
+        self.station_tools = QWidget()
+        tools = QHBoxLayout(self.station_tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.addWidget(QLabel("查看桩号"))
+        self.station = QLineEdit()
+        self.station.setMaximumWidth(140)
+        self.station.setAccessibleName("查看桩号")
+        tools.addWidget(self.station)
+        locate = QPushButton("定位")
+        locate.clicked.connect(lambda: self.station_requested.emit())
+        self.station.returnPressed.connect(self.station_requested.emit)
+        tools.addWidget(locate)
+        tools.addStretch(1)
+        layout.addWidget(self.station_tools)
         self.panes = QStackedWidget()
-        for title, view in (("参数化断面", self.model), (STANDARD_DRAWING_TITLE, self.source)):
+        for title, view in (("参数化断面", self.model), ("实测桩号断面", self.measured), (STANDARD_DRAWING_TITLE, self.source)):
             view.setAccessibleName(title)
             view.setToolTip("滚轮缩放，拖动平移")
             view.setMinimumSize(155, 215)
             self.panes.addWidget(view)
         layout.addWidget(self.panes, 1)
+        self.quantity_estimate = QLabel()
+        self.quantity_estimate.setWordWrap(True)
+        self.quantity_estimate.setAccessibleName("每延米材料试算")
+        self.model.quantities_changed.connect(self.quantity_estimate.setText)
+        layout.addWidget(self.quantity_estimate)
         self.tabs.currentChanged.connect(self._switch_preview)
         self._switch_preview(0)
 
@@ -184,13 +216,31 @@ class PipeSectionComparison(QWidget):
         if self.panes.currentIndex() != index:
             self.panes.setCurrentIndex(index)
         model = self.panes.currentWidget() is self.model
+        measured = self.panes.currentWidget() is self.measured
+        self.station_tools.setVisible(measured)
+        self.quantity_estimate.setVisible(model)
+        if measured and self.station_key is not None and self.sender() is self.tabs:
+            self.station_requested.emit()
         self.model_terrain_case.setVisible(model and self.terrain_case.count() > 1)
-        self.enlarge_button.setText("放大编辑" if model else "放大图纸")
-        self.enlarge_button.setVisible(model or bool(self.source.source_path))
+        self.enlarge_button.setText("放大编辑" if model else "放大" if measured else "放大图纸")
+        self.enlarge_button.setVisible(model or measured or bool(self.source.source_path))
 
     def _enlarge_current(self):
         if self.panes.currentWidget() is self.model:
             self.model_enlargement_requested.emit()
+        elif self.panes.currentWidget() is self.measured:
+            record = self.measured.section_record
+            if not record:
+                return
+            dialog = QDialog(self.window(), Qt.Window)
+            dialog.setAttribute(Qt.WA_DeleteOnClose)
+            dialog.setWindowTitle("实测桩号断面 · " + self.station.text())
+            layout = QVBoxLayout(dialog)
+            enlarged = SectionSchemeView()
+            layout.addWidget(enlarged)
+            enlarged.set_section(record)
+            dialog.resize(900, 650)
+            dialog.show()
         else:
             self._open_source()
 
@@ -198,9 +248,6 @@ class PipeSectionComparison(QWidget):
         previous = (self.terrain_case.currentData()
                     if scheme.get("scheme_id") == self._source_scheme.get("scheme_id") else None)
         self._source_scheme, self._input_files = scheme, input_files
-        title = STANDARD_DRAWING_TITLE if scheme.get("drawing_id") in {None, "tzk"} else "断面图纸"
-        self.tabs.setTabText(1, title)
-        self.source.setAccessibleName(title)
         with QSignalBlocker(self.terrain_case), QSignalBlocker(self.model_terrain_case):
             self.terrain_case.clear()
             for case, label in pipe_standard_drawing_variants(scheme):
@@ -213,12 +260,21 @@ class PipeSectionComparison(QWidget):
     def _refresh_source(self):
         case = self.terrain_case.currentData()
         scheme = self._source_scheme
+        title = STANDARD_DRAWING_TITLE
         reference = pipe_standard_drawing_source(scheme, case)
         self._source_request = (scheme, reference, section_scheme_catalog_path().parent, self._input_files)
         if reference:
             self.source.show_scheme_drawing(*self._source_request)
+            saved = next((item for item in self._input_files if item.get("role") == "section_scheme_preview"
+                          and item.get("scheme_id") == scheme.get("scheme_id")
+                          and item.get("source_preview") == reference), None)
+            if saved and self.source.source_path:
+                from pathlib import Path
+                title = saved.get("filename") or saved.get("display_name") or Path(self.source.source_path).name
         else:
             self.source.show_message("该断面暂无图纸。")
+        self.tabs.setTabToolTip(2, title)
+        self.source.setAccessibleName(title)
         self._switch_preview(self.tabs.currentIndex())
         self.model.set_pipe_terrain_case(case)
 
@@ -276,7 +332,13 @@ class PipeSectionComparison(QWidget):
         width = min(limit_width, max(480, round((limit_height - 58) * aspect)))
         height = min(limit_height, max(390, round(width / max(aspect, .1)) + 58))
         dialog.resize(width, height)
-        dialog.open()
+        dialog.show()
+
+    def set_station_scope(self, key, initial_station):
+        if key != self.station_key:
+            self.station_key = key
+            self.station.setText(initial_station)
+            self.measured.show_message("定位桩号以查看实测断面。")
 
     def set_model(self, asset, scheme, pending=()):
         self.model.set_section_parameters(asset, scheme, pending)

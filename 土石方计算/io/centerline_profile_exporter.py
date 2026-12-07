@@ -77,7 +77,10 @@ def validate_centerline_profile(profile):
 
 
 def _design_label(point):
-    return str(point.get("design_label") or _REFERENCES.get(point.get("design_reference"), "已有设计高程"))
+    label = str(point.get("design_label") or _REFERENCES.get(point.get("design_reference"), "已有设计高程"))
+    if point.get("design_is_test") and label.endswith("（TEST）"):
+        return label.removesuffix("（TEST）") + "（试算草稿）"
+    return label
 
 
 def _runs(profile, role):
@@ -172,10 +175,10 @@ def _file_hash(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _station(value):
-    sign = "-" if value < 0 else ""
-    value = abs(value)
-    return f"{sign}{int(value // 1000)}+{value % 1000:07.3f}"
+def _station(value, profile):
+    from ..services.section_scheme_bindings import format_station
+    prefix = profile.get("station_prefix") or (profile.get("metadata") or {}).get("station_prefix") or "K"
+    return format_station(value, prefix, fixed_precision=True)
 
 
 def _nice_step(span, count=7):
@@ -247,7 +250,7 @@ def save_centerline_profile_dxf(profile, path, horizontal_scale=1000, vertical_s
     for station in ticks:
         msp.add_line((station, 0), (station, -text_height), dxfattribs={"layer": "坐标刻度"})
         if station in (start, end) or all(abs(station - other) >= text_height * 8 for other in (start, end, *label_stations)):
-            text(_station(station), station, -text_height * 2.4, center=True)
+            text(_station(station, profile), station, -text_height * 2.4, center=True)
             label_stations.append(station)
     z = datum
     while z <= top + tick_z * 1e-7:
@@ -255,13 +258,13 @@ def save_centerline_profile_dxf(profile, path, horizontal_scale=1000, vertical_s
         msp.add_line((start, y), (end, y), dxfattribs={"layer": "坐标刻度"})
         text(f"{z:g}", start - text_height, y, right=True)
         z += tick_z
-    text("高程(m)", start - margin, graph_height + text_height * 2)
-    text("桩号(m)", end, -text_height * 4)
+    text("高程（m）", start - margin, graph_height + text_height * 2)
+    text("桩号（m）", end, -text_height * 4)
     title_y = graph_height + text_height * 7
     metadata = profile.get("metadata", {})
     test_only = bool(metadata.get("test_only") or any(point.get("design_is_test") for point in profile["points"]))
-    text(("TEST " if test_only else "") + str(profile.get("route_name") or "当前线路") + " 中心轴线纵断面", start, title_y, height=text_height * 1.5)
-    text(f"起止桩号 {_station(start)} ～ {_station(end)}；横向 1:{hs:g}；竖向 1:{vs:g}", start, title_y - text_height * 2.5)
+    text(("试算草稿 " if test_only else "") + str(profile.get("route_name") or "当前线路") + " 中心轴线纵断面", start, title_y, height=text_height * 1.5)
+    text(f"起止桩号 {_station(start, profile)} ～ {_station(end, profile)}；横向 1:{hs:g}；竖向 1:{vs:g}", start, title_y - text_height * 2.5)
     for gap in profile.get("missing_ranges", []):
         a, b = float(gap["station_start"]), float(gap["station_end"])
         y = graph_height + text_height
@@ -304,10 +307,18 @@ _CSV_HEADERS = ["桩号(m)", "X(m)", "Y(m)", "天然地面高程(m)", "设计高
 _CSV_KEYS = ["station", "x", "y", "ground_elevation", "design_elevation", "design_reference", "design_label", "asset_id", "ground_run_id", "design_run_id"]
 
 
+def _export_point_value(point, key):
+    value = point.get(key)
+    if key == "design_label" and value:
+        return _design_label(point)
+    return value
+
+
 def save_centerline_profile_csv(profile, path):
     validate_centerline_profile(profile)
     target, temporary = _staging(path)
-    expected = [["" if p.get(key) is None else str(p[key]) for key in _CSV_KEYS] for p in profile["points"]]
+    expected = [["" if p.get(key) is None else str(_export_point_value(p, key)) for key in _CSV_KEYS]
+                for p in profile["points"]]
     try:
         with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream)
@@ -332,7 +343,7 @@ _XLSX_ROWS_PER_SHEET = 1_048_575
 
 
 def _elevation_row(point):
-    values = tuple(point.get(key) for key in _XLSX_KEYS)
+    values = tuple(_export_point_value(point, key) for key in _XLSX_KEYS)
     reference = values[5]
     return (*values[:5], _REFERENCES.get(reference, reference), values[6])
 

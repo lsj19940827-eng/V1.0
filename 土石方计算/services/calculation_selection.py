@@ -2,7 +2,7 @@
 from copy import deepcopy
 import math
 
-from .drawing_bindings import _slice
+from .asset_field_paths import _slice
 
 
 def _key(network, asset):

@@ -98,11 +98,13 @@ def _snapshot_pipe_widths(panel):
     }
 
 
-def test_default_panel_immediately_shows_realtime_d_value(monkeypatch):
-    """首次打开面板时，D 应立即显示实时设计值与理论值。"""
+def test_blank_velocity_waits_for_input_then_shows_realtime_d_value(monkeypatch):
+    """输入流速后即时给出设计管径与理论管径。"""
     panel = _build_panel(monkeypatch)
+    assert not panel.edit_v.text() and panel.lbl_D_theory.text() == "D = --"
+    panel.edit_v.setText("2.0")
 
-    _flush_ui()
+    _flush_ui(delay_ms=250)
 
     assert panel.lbl_D_theory.text() == "D设计 = 2.6000 m\n（D理论 = 2.5231 m）"
     assert panel.lbl_D_theory.wordWrap() is True
@@ -113,6 +115,7 @@ def test_default_panel_immediately_shows_realtime_d_value(monkeypatch):
 def test_multi_pipe_d_label_includes_theory_design_and_single_pipe_flow(monkeypatch):
     """多管并联时，D 标签应同时显示理论值、设计值和每管流量。"""
     panel = _build_panel(monkeypatch)
+    panel.edit_v.setText("2.0")
 
     panel.spin_num_pipes.setValue(2)
     _flush_ui(delay_ms=250)
@@ -128,6 +131,7 @@ def test_multi_pipe_d_label_includes_theory_design_and_single_pipe_flow(monkeypa
 def test_multi_pipe_unconfirmed_d_label_protects_m3s_from_wrapping(monkeypatch):
     """多管未确认时，m³/s 单位应带防换行标记。"""
     panel = _build_panel(monkeypatch)
+    panel.edit_v.setText("2.0")
 
     panel.spin_num_pipes.setValue(2)
     _flush_ui(delay_ms=250)
@@ -142,6 +146,7 @@ def test_multi_pipe_unconfirmed_d_label_protects_m3s_from_wrapping(monkeypatch):
 def test_multi_pipe_d_label_keeps_second_line_width_in_near_threshold_window(monkeypatch):
     """窄窗口下左栏也应保住 D 第二行的完整显示宽度。"""
     panel = _build_panel(monkeypatch)
+    panel.edit_v.setText("2.0")
     panel.resize(1400, 520)
     panel.show()
     _flush_ui(delay_ms=200)
@@ -166,6 +171,7 @@ def test_multi_pipe_d_label_keeps_second_line_width_in_near_threshold_window(mon
 def test_pipe_base_width_stays_stable_when_num_pipes_toggles(monkeypatch):
     """N 在 1 和 2 之间切换时，参数区宽度不应再跟着抖动。"""
     panel = _build_panel(monkeypatch)
+    panel.edit_v.setText("2.0")
     panel.resize(1400, 520)
     panel.show()
     _flush_ui(delay_ms=200)
@@ -192,6 +198,7 @@ def test_pipe_base_width_stays_stable_when_num_pipes_toggles(monkeypatch):
 def test_pipe_base_width_stays_stable_when_override_toggles_in_multi_pipe_mode(monkeypatch):
     """多管场景切换指定管径时，参数区宽度不应继续变宽。"""
     panel = _build_panel(monkeypatch)
+    panel.edit_v.setText("2.0")
     panel.resize(1400, 520)
     panel.show()
     _flush_ui(delay_ms=200)

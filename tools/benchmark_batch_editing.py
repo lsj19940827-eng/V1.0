@@ -60,7 +60,6 @@ def child(args):
             app_module.MainWindow._init_runtime_services = services
             app_module._create_siphon_panel = siphon_factory
             target = app_module.MainWindow(StartupContext(
-                webengine_mode='standard', webengine_probe_result=None,
                 update_checks_enabled=False, is_frozen_runtime=False,
             ))
             app.processEvents()

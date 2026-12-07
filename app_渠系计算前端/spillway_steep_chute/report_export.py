@@ -34,7 +34,7 @@ FORMULA_HEADERS = ["计算项目", "公式或校核说明", "本次代入", "计
 def _word_meta(meta: Any = None) -> Any:
     source = meta if meta is not None else load_meta()
     defaults = {
-        "project_name": "", "design_stage": "施工图", "product_level": "三级", "record_number": "",
+        "project_name": "", "design_stage": "施工详图设计", "product_level": "三级", "record_number": "",
         "specialty": "水工", "calculator": "", "checker": "", "reviewer": "", "approver": "",
         "volume_current": "", "volume_total": "", "basic_info": "", "mandatory_clause": "无", "extra_references": [],
     }

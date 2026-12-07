@@ -6,6 +6,8 @@ import math
 import re
 
 from .contracts import ConstructionInputError
+from .quantity_terms import route_display_name, quantity_message
+from .section_scheme_bindings import format_station
 
 
 class TerrainSourceChanged(ConstructionInputError):
@@ -25,9 +27,30 @@ _REASONS = {
     "material_conflict": "实际材料占位冲突",
     "material_overlap_unresolved": "弯管材料部分重叠的空间归属尚不能精确解析",
     "unsupported_coupled_pipe_curve": "算法尚不支持水平圆弧与真实竖向圆弧耦合的管面剖切",
-    "unsupported_pipe_curvature_radius": "算法不支持管面跨越水平曲率中心",
+    "unsupported_pipe_curvature_radius": "弯道转弯半径小于管道外半径，断面会自交，请核对平弯半径或管径。",
     "missing_profile": "缺少完整真实设计纵断面",
 }
+
+_GEOMETRY_REASONS = {
+    "ring self-intersection": "请核对该断面的轮廓交点。",
+    "self-intersection": "请核对该断面的轮廓交点。",
+    "hole lies outside shell": "请核对超出外轮廓的内孔。",
+    "holes are nested": "请核对互相嵌套的内孔。",
+    "nested shells": "请核对互相嵌套的外轮廓。",
+    "interior is disconnected": "请核对断面内部被分隔的位置。",
+    "disconnected interior": "请核对断面内部被分隔的位置。",
+    "duplicate rings": "请核对重复的闭合轮廓。",
+    "too few points in geometry component": "请补齐轮廓上的不同顶点。",
+    "too few points": "请补齐轮廓上的不同顶点。",
+    "repeated point": "请核对轮廓上的重复顶点。",
+    "invalid coordinate": "请核对轮廓顶点坐标。",
+    "ring is not closed": "请闭合断面轮廓。",
+    "topology validation error": "请核对该断面的几何轮廓。",
+}
+_GEOMETRY_REASON = re.compile(
+    r"(?P<reason>" + "|".join(map(re.escape, _GEOMETRY_REASONS)) + r")\b(?:\s*\[[^\]]*\])?",
+    re.IGNORECASE,
+)
 
 
 def _number(value):
@@ -61,7 +84,7 @@ def _restore_location(row, assets, prefix, basis):
         return
     row[prefix+"original_asset_id"] = asset.get("original_asset_id", asset["asset_id"])
     row[prefix+"asset_name"] = asset.get("name") or row[prefix+"original_asset_id"]
-    for key in ("route_id", "route_name", "source_identity"):
+    for key in ("route_id", "route_name", "station_prefix", "source_identity"):
         if asset.get(key) is not None:
             row[prefix+key] = deepcopy(asset[key])
     offset = _number(asset.get("station_offset", 0.))
@@ -85,20 +108,27 @@ def _location(row, prefix=""):
     if identifier == "GLOBAL":
         return "全线"
     label = str(row.get(prefix+"asset_name") or identifier or "工程")
-    route = row.get(prefix+"route_name") or row.get(prefix+"route_id")
+    route = row.get(prefix+"route_name") or route_display_name(row.get(prefix+"route_id"))
     if route:
-        label += f"（线路 {route}）"
+        label += f"（{route}）" if str(route).startswith("线路") else f"（线路 {route}）"
     station = _number(row.get(prefix+"station"))
     start, end = (_number(row.get(prefix+k)) for k in ("station_start", "station_end"))
-    marker = "内部K" if row.get(prefix+"station_basis") == "internal_unresolved" else "K"
+    unresolved = row.get(prefix+"station_basis") == "internal_unresolved"
+    marker = "桩号 " if unresolved else row.get(prefix+"station_prefix") or "K"
+    def chainage(value):
+        return format_station(value, marker, fixed_precision=True) + ("（待核对前缀）" if unresolved else "")
     if station is not None:
-        label += f" {marker}{station:.6f}"
+        label += " " + chainage(station)
     elif start is not None and end is not None:
-        label += f" {marker}{start:.6f}～{marker}{end:.6f}"
+        label += f" {chainage(start)}～{chainage(end)}"
     side = row.get(prefix+"side")
     if side:
-        label += "（"+{"left": "桩前侧", "right": "桩后侧"}.get(side, str(side))+"）"
+        label += "（"+{"left": "桩前侧", "right": "桩后侧", "left/right": "桩号前后两侧"}.get(side, str(side))+"）"
     return label
+
+
+def _geometry_message(detail):
+    return _GEOMETRY_REASON.sub(lambda match: _GEOMETRY_REASONS[match["reason"].lower()], detail)
 
 
 def _body(row, code, fallback):
@@ -111,8 +141,9 @@ def _body(row, code, fallback):
     message = row.get("message") or _REASONS.get(code) or fallback
     # A wrapped exact-section exception can include its internal K prefix.
     # The location above replaces it; the untouched full text remains evidence.
-    match = re.match(r"^.*?\sK[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*[:：]\s*(.*)$", str(message), re.S)
-    return match.group(1) if match else str(message)
+    match = re.match(r"^.*?\sK[+-]?(?:\d+\+)?(?:\d+(?:\.\d*)?|\.\d+)\s*[:：]\s*(.*)$", str(message), re.S)
+    detail = match.group(1) if match else str(message)
+    return quantity_message(_geometry_message(detail))
 
 
 def restore_workbench_diagnostics(diagnostics, prepared_assets, *, coordinate_basis="internal",
@@ -178,5 +209,7 @@ def restore_workbench_error(error, prepared_assets, *, coordinate_basis="interna
         texts = list(dict.fromkeys(item["message"] for item in restored))
         reason = _REASONS.get(getattr(error, "code", None))
         error.args = ((reason+"；" if reason else "")+"；".join(texts[:3]),)
+    elif (detail := _geometry_message(error.backend_message)) != error.backend_message:
+        error.args = (detail,)
     error.workbench_diagnostics_restored = True
     return error

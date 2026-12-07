@@ -7,7 +7,7 @@ from typing import List
 @dataclass
 class ReportMeta:
     project_name: str = ""
-    design_stage: str = "施工图"
+    design_stage: str = "施工详图设计"
     product_level: str = "三级"
     record_number: str = ""
     specialty: str = "水工"
@@ -21,3 +21,9 @@ class ReportMeta:
     mandatory_clause: str = "无"
     extra_references: List[str] = field(default_factory=list)
 
+
+    calc_purposes: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.design_stage == "施工图":
+            self.design_stage = "施工详图设计"

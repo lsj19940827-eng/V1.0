@@ -182,8 +182,8 @@ def test_pipe_completion_labels_stay_separate_when_selected_edited_and_resized(v
         "final_cover_depth": "管外顶至完成面 3 m",
         "bank_top_width_left": "左平台 0.2 m",
         "bank_top_width_right": "右平台 0.6 m",
-        "bank_slope_left": "左填坡 1∶1",
-        "bank_slope_right": "右填坡 1∶1.25",
+        "bank_slope_left": "左填坡 1:1",
+        "bank_slope_right": "右填坡 1:1.25",
     }
     received = []
     comparison.parameterRequested.connect(received.append)
@@ -202,7 +202,7 @@ def test_pipe_completion_labels_stay_separate_when_selected_edited_and_resized(v
 
     construction.update(final_cover_depth=3.4, bank_top_width_left=0., bank_slope_right=2.)
     expected.update(final_cover_depth="管外顶至完成面 3.4 m", bank_top_width_left="左平台 0 m",
-                    bank_slope_right="右填坡 1∶2")
+                    bank_slope_right="右填坡 1:2")
     comparison.set_section_parameters(asset, scheme)
     comparison.resize(260, 190)
     QApplication.processEvents()
@@ -253,7 +253,7 @@ def test_pipe_drawing_case_updates_surface_and_outline(view):
     layer = comparison.geometry_model.pipe_backfill
     assert layer.regions["embankment"].area > 0
     labels = {item.text() for item in comparison.scene().items() if isinstance(item, QGraphicsSimpleTextItem)}
-    assert {"新增填筑", "土石回填（人工夯填）", "土石填筑（机械夯填）", "填坡 1∶2"} <= labels
+    assert {"新增填筑", "土石回填（人工夯实）", "土石填筑（机械夯填）", "填坡 1:2"} <= labels
     assert comparison.focusParameter(PIPE_BACKFILL_HEIGHT_PATH)
     assert comparison._details[PIPE_BACKFILL_HEIGHT_PATH][1] == "管顶＋0.5 m"
     comparison.set_pipe_terrain_case("cut")
@@ -300,6 +300,38 @@ def test_box_channel_and_multitube(view):
     assert view.focusParameter("section.pipe_spacing")
 
 
+def test_gate_dimension_click_keeps_the_complete_drawing_after_switching(view):
+    view.set_section_parameters(pipe())
+    view.show_message("请选择断面")
+    view.set_gate_section(dict(inner_width=3., inner_height=2., base_thickness=.4,
+                               wall_thickness_left=.3, wall_thickness_right=.35))
+    selected = []
+    view.parameterRequested.connect(selected.append)
+    for field in ("base_thickness", "wall_thickness_left", "wall_thickness_right"):
+        path = "section." + field
+        label = next(i for i in view.scene().items() if isinstance(i, QGraphicsSimpleTextItem) and i.data(0) == path)
+        QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=view.mapFromScene(label.sceneBoundingRect().center()))
+        assert selected[-1] == path
+        assert view.sceneRect().contains(view.scene().itemsBoundingRect())
+        assert not view._text_only
+
+
+@pytest.mark.parametrize("component", ["pipe_seat", "pipe_encasement"])
+def test_linear_quantities_include_separate_concrete_regions(view, component):
+    asset = pipe()
+    if component == "pipe_encasement":
+        del asset["construction"]["pipe_seat"]
+        asset["construction"]["encasement"] = dict(side_thickness=.3, bottom_thickness=.2, top_thickness=.2)
+    summaries = []
+    view.quantities_changed.connect(summaries.append)
+    view.set_section_parameters(asset)
+    actual = view.geometry_model.structure["component_regions"][component]["geometry"].area
+    assert actual > 0
+    assert f"结构砼 {actual:.3f} m³/m" in summaries[-1]
+    view.show_message("请选择断面")
+    assert summaries[-1] == ""
+
+
 def test_unequal_encasement_is_complete_and_tracks_actual_edges(view):
     asset = pipe()
     c = asset["construction"]
@@ -326,6 +358,15 @@ def test_curved_sections_ignore_historical_rectangular_width_and_redraw_after_me
     assert view.geometry_model.structure["net_void"].bounds == pytest.approx((-1.,0.,1.,2.))
     assert view.focusParameter("section.inner_diameter")
     assert not any(isinstance(item,QGraphicsSimpleTextItem) and "净宽 8" in item.text() for item in view.scene().items())
+
+
+def test_missing_aqueduct_dimensions_keep_instruction_at_reading_size(view):
+    view.resize(1100, 600)
+    view.set_section_parameters({"section_type": "aqueduct_u", "section": {"wall_thickness": .15}})
+    assert 0.95 < view.transform().m11() <= 1
+    view.resize(1280, 720)
+    QApplication.processEvents()
+    assert 0.95 < view.transform().m11() <= 1
 
 
 def test_shared_b1_selects_drawn_thickness_and_separate_side_keeps_its_dimension(view):
@@ -393,4 +434,52 @@ def test_siphon_a_sand_cradle_clicks_the_adopted_base_thickness(view):
     asset["construction"]["bedding_thickness"] = .07
     view.set_section_parameters(asset, scheme)
     assert view._details[path][0] == endpoints
-    assert view._details["construction.bedding_thickness"][0][1] == pytest.approx(endpoints[1])
+    assert view._details["construction.bedding_thickness"][0][1][1] == pytest.approx(endpoints[1][1])
+
+
+def test_pipe_b_diameter_and_bedding_labels_clear_the_pipe_and_follow_edits(view):
+    from 土石方计算.services.section_scheme_bindings import draft_section_scheme_fields
+    from 土石方计算.services.section_scheme_catalog import load_section_schemes
+
+    scheme = next(s for s in load_section_schemes() if s["scheme_id"] == "tzk_pipe_b")
+    source = {"section_type": "circular_culvert", "kind": "pipe", "workbench_geometry": True,
+              "section": {"nominal_diameter_m": .7, "outer_diameter": .7, "earthwork_envelope_only": True},
+              "construction": {"working_space_left": .6, "working_space_right": .6,
+                               "excavation_slope_left": 1., "excavation_slope_right": 1.}}
+    path = "construction.pipe_seat.base_thickness"
+    asset, _ = draft_section_scheme_fields(source, scheme, {path: .2})
+    comparison = ParameterSectionView(show_pipe_trench=True)
+    comparison.resize(650, 420)
+    comparison.show()
+    try:
+        comparison.set_section_parameters(asset, scheme)
+        structure = comparison.geometry_model.structure
+        crown_y = comparison._point(0, structure["outer"].bounds[3]).y()
+        bedding_left = comparison._point(structure["materials"]["bedding"].bounds[0], 0).x()
+        labels = {item.text(): item for item in comparison.scene().items()
+                  if isinstance(item, QGraphicsSimpleTextItem) and item.isVisible()}
+        assert labels["Ø 0.7 m"].sceneBoundingRect().bottom() < crown_y
+        assert labels["基底厚度 0.2 m"].sceneBoundingRect().right() < bedding_left
+        endpoints, _ = comparison._details[path]
+        assert endpoints[1][1] == pytest.approx(structure["outer"].bounds[1])
+        assert endpoints[1][1] - endpoints[0][1] == pytest.approx(.2)
+        comparison.focusParameter("section.outer_diameter")
+        selected_diameter, = [item for item in comparison.scene().items()
+                              if isinstance(item, QGraphicsSimpleTextItem) and item.text() == "外径 0.7 m"]
+        assert selected_diameter.sceneBoundingRect().bottom() < crown_y
+        comparison.focusParameter("")
+
+        received = []
+        comparison.parameterRequested.connect(received.append)
+        QTest.mouseClick(comparison.viewport(), Qt.LeftButton,
+                         pos=comparison.mapFromScene(labels["基底厚度 0.2 m"].sceneBoundingRect().center()))
+        assert received == [path]
+        asset["construction"]["pipe_seat"]["base_thickness"] = .25
+        comparison.set_section_parameters(asset, scheme)
+        comparison.resize(320, 250)
+        QApplication.processEvents()
+        visible_thickness, = [item for item in comparison.scene().items() if isinstance(item, QGraphicsSimpleTextItem)
+                              and item.text() == "基底厚度 0.25 m" and item.isVisible()]
+        assert comparison.viewport().rect().contains(comparison.mapFromScene(visible_thickness.sceneBoundingRect()).boundingRect())
+    finally:
+        comparison.close()

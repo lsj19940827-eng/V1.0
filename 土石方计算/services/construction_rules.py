@@ -69,6 +69,10 @@ def normalized_construction(section_type, construction):
 
 def effective_construction(asset):
     result = normalized_construction(asset.get("section_type"), asset.get("construction"))
+    if asset.get("section_type") in {"u_channel", "trapezoidal_channel"}:
+        for field in ("working_space_left", "working_space_right"):
+            if result.get(field) is None:
+                result[field] = 0.0
     if is_circular_culvert(asset) and result.get("target_mode") in {None, "union_terrain"}:
         result["target_mode"] = "restore_terrain"
     if asset.get("replacement_parameter_modes"):

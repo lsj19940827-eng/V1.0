@@ -141,3 +141,18 @@ def test_unknown_package_attribute_still_raises_attribute_error():
         assert not any(name.split('.', 1)[0] in {'pandas', 'openpyxl'}
                        for name in sys.modules)
     """)
+
+
+def test_missing_excel_components_show_user_facing_message():
+    _run_isolated("""
+        sys.modules['pandas'] = None
+        sys.modules['openpyxl'] = None
+        from 推求水面线.utils import ExcelIO
+        try:
+            ExcelIO()
+        except ImportError as error:
+            assert '缺少 Excel 读写组件' in str(error)
+            assert not any(word in str(error) for word in ('pandas', 'openpyxl', 'pip', 'No module'))
+        else:
+            raise AssertionError('缺少组件时应提示无法读写')
+    """)

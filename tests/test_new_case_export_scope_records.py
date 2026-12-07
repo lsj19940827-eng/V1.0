@@ -14,8 +14,11 @@ QA = ROOT / 'outputs' / 'section_workbench_drawings_20261014'
 
 
 def controller_module():
+    controller = QA / 'export_new_channel_case.py'
+    if not controller.is_file():
+        pytest.skip('需要本地历史工程导出验收归档')
     sys.path.insert(0, str(QA))
-    spec = importlib.util.spec_from_file_location('scoped_export_controller_test', QA / 'export_new_channel_case.py')
+    spec = importlib.util.spec_from_file_location('scoped_export_controller_test', controller)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

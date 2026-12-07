@@ -95,14 +95,21 @@ def save_formal_case(probe, app, version, output):
     flow = next(value for value in (12.345, 23.456, 34.567) if value not in initial_flows.values())
     executable = app / "CanalHydraulicCalc.exe"
     executable_sha256 = gate.release_snapshot.sha256_file(str(executable))
-    process = subprocess.Popen([str(executable)], cwd=app)
+    startup_mode = "default"
+    environment = None
+    if version == "1.3.0" and os.environ.get("CANAL_RELEASE_ACCEPTANCE_V130_SINGLE_PROCESS") == "1":
+        # V1.3.0 documents this launch mode in its WebEngine startup diagnosis.
+        # Apply it only to the old application used to save the case.
+        startup_mode = "webengine-single-process"
+        environment = dict(os.environ, CANAL_QTWEBENGINE_FORCE_SINGLE_PROCESS="1")
+    process = subprocess.Popen([str(executable)], cwd=app, env=environment)
     try:
         start = time.monotonic()
         title = None
-        observed_titles = set()
-        while time.monotonic() - start < 45 and process.poll() is None:
+        observed_windows = set()
+        while time.monotonic() - start < 120 and process.poll() is None:
             for window in probe.windows(probe.descendants(process.pid)):
-                observed_titles.add(window["title"])
+                observed_windows.add((window["title"], window["responsive"]))
                 if f"V{version}" in window["title"] and window["responsive"]:
                     if "opened" in _operate(window["hwnd"], "open", flow, output):
                         title = window["title"]
@@ -112,7 +119,7 @@ def save_formal_case(probe, app, version, output):
             time.sleep(0.5)
         if not title:
             with (output / "case-ui.log").open("a", encoding="utf-8") as stream:
-                stream.write(f"启动期间观察到的窗口：{sorted(observed_titles)}\n")
+                stream.write(f"启动期间观察到的窗口和响应状态：{sorted(observed_windows)}\n")
             raise gate.AcceptanceError(f"未能打开 V{version} 倒虹吸设计，日志：{output / 'case-ui.log'}")
 
         start = time.monotonic()
@@ -145,6 +152,7 @@ def save_formal_case(probe, app, version, output):
                     "source_version": version,
                     "executable_sha256": executable_sha256,
                     "window_title": title,
+                    "startup_mode": startup_mode,
                     "path": path.relative_to(app).as_posix(),
                     "before_flow": initial_flows[path],
                     "saved_flow": flow,

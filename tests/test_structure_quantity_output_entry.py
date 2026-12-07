@@ -28,7 +28,7 @@ def test_delivery_includes_saved_classification_and_binds_its_actual_bytes(terra
     book = load_workbook(book_path, read_only=True, data_only=True)
     try:
         summary = list(book["结构分类汇总"].values)
-        assert summary[0][:3] == ("结构分类", "区段数", "计量长度m")
+        assert summary[0][:3] == ("结构分类", "区段数", "计量长度（m）")
         assert summary[1][0] == "明渠-矩形"
         assert summary[1][3] == pytest.approx(payload["excavation_volume"])
     finally:

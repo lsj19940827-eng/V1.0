@@ -18,11 +18,11 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QFrame, QStackedWidget, QSizePolicy, QMenu, QProgressBar, QPushButton, QToolButton
 )
-from PySide6.QtCore import Qt, QSize, QTimer, QSettings
+from PySide6.QtCore import Qt, QSize, QTimer, QSettings, QEventLoop
 from PySide6.QtGui import QIcon, QAction
 
 from qfluentwidgets import (
-    PushButton, FluentIcon, Theme, InfoBar, InfoBarPosition
+    PushButton, FluentIcon, Theme
 )
 
 from app_渠系计算前端.panel_registry import PanelDescriptor, PanelRegistry
@@ -34,7 +34,6 @@ from app_渠系计算前端.styles import (
 from app_渠系计算前端.report_meta import ProjectSettingsDialog
 from app_渠系计算前端.project_manager import ProjectManager
 from app_渠系计算前端.startup_context import StartupContext
-from app_渠系计算前端.webengine_diagnostics import EMERGENCY_SINGLE_PROCESS_ENV
 from app_渠系计算前端.debug_utils import debug_print
 from app_渠系计算前端.bootstrap import _resolve_app_icon_path
 
@@ -43,6 +42,7 @@ _MODULE_TOOLTIPS = {
     "aqueduct": "U形/矩形渡槽",
     "tunnel": "圆形/圆拱直墙/马蹄形",
     "culvert": "矩形/圆拱直墙型暗涵",
+    "earthwork": "土石方、衬砌结构与建筑物工程量计算",
     "siphon": "倒虹吸管水力计算",
     "pressure_pipe": "有压管道水力计算",
     "water_profile": "断面批量计算 + 水面线推求",
@@ -134,7 +134,7 @@ class NavButton(QToolButton):
         self._collapsed = False
         self.setCheckable(True)
         self.setAutoExclusive(True)
-        self.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.setIconSize(QSize(18, 18))
         self._selected = False
         self.setFixedHeight(42)
@@ -149,7 +149,7 @@ class NavButton(QToolButton):
 
     def set_collapsed(self, collapsed):
         self._collapsed = collapsed
-        self.setToolButtonStyle(Qt.ToolButtonIconOnly if collapsed else Qt.ToolButtonTextOnly)
+        self.setToolButtonStyle(Qt.ToolButtonIconOnly if collapsed else Qt.ToolButtonTextBesideIcon)
         self._update_style()
 
     def _update_style(self):
@@ -177,13 +177,14 @@ class NavButton(QToolButton):
 class MainWindow(QMainWindow):
     """渠系建筑物水力计算系统 —— 主窗口"""
 
-    def __init__(self, startup_context: StartupContext):
+    def __init__(self, startup_context: StartupContext, *, defer_initial_panel=False):
         super().__init__()
         self.startup_context = startup_context
         self._base_title = f"渠系建筑物水力计算系统 V{APP_VERSION}"
         self.setWindowTitle(self._base_title)
         self._cached_update_info = None
         self._silent_checker = None
+        self._close_pending = False
         self._update_prompt_shown = False
         self._pending_force_full_package_once = False
         self._nav_buttons = []
@@ -238,11 +239,10 @@ class MainWindow(QMainWindow):
         _startup_trace("shortcuts_ready")
 
         # 默认选中第一个
-        self._switch_to(0)
-        _startup_trace("initial_panel_selected")
+        if not defer_initial_panel:
+            self._switch_to(0)
         self.statusBar().showMessage(f"就绪 | 渠系建筑物水力计算系统 V{APP_VERSION}")
 
-        self._notify_optional_runtime_degradations()
         _startup_trace("main_window_constructor_ready")
 
     def __getattr__(self, name):
@@ -332,7 +332,7 @@ class MainWindow(QMainWindow):
             ),
             PanelDescriptor(
                 key="earthwork",
-                title="挖填工程量",
+                title="工程量计算",
                 nav_order=8,
                 attr_name="earthwork_panel",
                 factory=lambda: _create_earthwork_panel(
@@ -440,7 +440,7 @@ class MainWindow(QMainWindow):
         nav_lay.addWidget(sep_proj)
         nav_lay.addSpacing(4)
 
-        self.btn_project = QPushButton(FluentIcon.FOLDER.icon(Theme.LIGHT), "项目管理")
+        self.btn_project = QPushButton(FluentIcon.FOLDER.icon(Theme.LIGHT), "项目管理 ▾")
         self.btn_project.setToolTip("项目文件：新建/打开/保存整个工程")
         self.btn_project.setFixedHeight(36)
         self.btn_project.setStyleSheet(f"""
@@ -489,6 +489,7 @@ class MainWindow(QMainWindow):
 
         self.project_menu.addAction(self.act_new)
         self.project_menu.addAction(self.act_open)
+        self.project_menu.addAction("恢复自动备份…", lambda: self.project_manager.recover_backup())
         self.project_menu.addSeparator()
         self.project_menu.addAction(self.act_save)
         self.project_menu.addAction(self.act_save_as)
@@ -499,6 +500,10 @@ class MainWindow(QMainWindow):
         # 注：_update_recent_menu() 延迟到 _init_project_manager() 之后调用
 
         self.btn_project.setMenu(self.project_menu)
+        self.btn_save = QPushButton(FluentIcon.SAVE.icon(Theme.LIGHT), "保存")
+        self.btn_save.setToolTip("保存项目（Ctrl+S）")
+        self.btn_save.clicked.connect(self.act_save.trigger)
+        nav_lay.addWidget(self.btn_save)
         nav_lay.addWidget(self.btn_project)
         nav_lay.addSpacing(4)
 
@@ -508,7 +513,7 @@ class MainWindow(QMainWindow):
         sep2.setStyleSheet(f"color:{BD};")
         nav_lay.addWidget(sep2)
         nav_lay.addSpacing(4)
-        btn_proj_settings = QPushButton(FluentIcon.SETTING.icon(Theme.LIGHT), "项目设置")
+        btn_proj_settings = QPushButton(FluentIcon.SETTING.icon(Theme.LIGHT), "计算书信息")
         btn_proj_settings.setToolTip("设置工程名称、人员、基本资料等计算书信息")
         btn_proj_settings.setFixedHeight(36)
         btn_proj_settings.clicked.connect(self._open_project_settings)
@@ -526,17 +531,18 @@ class MainWindow(QMainWindow):
 
         # 检查更新按钮
         btn_update = QPushButton(FluentIcon.SYNC.icon(Theme.LIGHT), "检查更新")
+        self.btn_update = btn_update
         btn_update.setToolTip("检查是否有新版本可用")
         btn_update.setFixedHeight(36)
         btn_update.clicked.connect(self._open_update_dialog)
         btn_update.setStyleSheet(f"""
             QPushButton {{
-                background: #FFF3E0; color: #E65100;
-                border: 1px solid #FFE0B2; border-radius: 6px;
+                background: #F6F8FA; color: #53667A;
+                border: 1px solid #DEE5EA; border-radius: 6px;
                 font-size: 12px; font-weight: bold;
                 text-align: center; padding: 0 8px;
             }}
-            QPushButton:hover {{ background: #FFE0B2; }}
+            QPushButton:hover {{ background: #E8EEF2; }}
         """)
         nav_lay.addWidget(btn_update)
         nav_lay.addSpacing(4)
@@ -550,7 +556,7 @@ class MainWindow(QMainWindow):
         self._nav_brand_widgets = (logo_lbl, brand_info, author_lbl)
         self._nav_brand_layout = brand_lay
         self._nav_utility_buttons = [(btn, btn.text()) for btn in
-                                     (self.btn_project, btn_proj_settings, btn_update)]
+                                     (self.btn_save, self.btn_project, btn_proj_settings, btn_update)]
         self.nav_toggle.clicked.connect(self._toggle_navigation)
         self._set_navigation_collapsed(self._nav_settings.value("ui/navigationCollapsed", False, type=bool))
         main_lay.addWidget(nav_panel)
@@ -568,12 +574,10 @@ class MainWindow(QMainWindow):
             self._panel_placeholders[descriptor.key] = placeholder
             self.stack.addWidget(placeholder)
 
-        if descriptors:
-            self._panel_registry.get(descriptors[0].key)
-
     def _toggle_navigation(self):
         self._set_navigation_collapsed(not self._nav_collapsed)
-        self._nav_settings.setValue("ui/navigationCollapsed", self._nav_collapsed)
+        if getattr(self, "_navigation_before_earthwork", None) is None:
+            self._nav_settings.setValue("ui/navigationCollapsed", self._nav_collapsed)
 
     def _set_navigation_collapsed(self, collapsed):
         self._nav_collapsed = collapsed
@@ -587,7 +591,7 @@ class MainWindow(QMainWindow):
         for button in self._nav_buttons:
             button.set_collapsed(collapsed)
         for button, title in self._nav_utility_buttons:
-            button.setText("" if collapsed else title)
+            button.setText("" if collapsed else (button.property("currentLabel") or title))
             button.setAccessibleName(title)
         action = "展开主导航" if collapsed else "收起主导航"
         self.nav_toggle.setIcon((FluentIcon.PAGE_RIGHT if collapsed else FluentIcon.PAGE_LEFT).icon())
@@ -680,6 +684,11 @@ class MainWindow(QMainWindow):
 
     def _on_dirty_changed(self, is_dirty: bool):
         """脏状态变化时更新窗口标题"""
+        text = "● 保存" if is_dirty else "保存"
+        self.btn_save.setProperty("currentLabel", text)
+        self.btn_save.setStyleSheet("color:#aa5700;" if is_dirty else "")
+        self.btn_save.setText("" if self._nav_collapsed else text)
+        self.btn_save.setToolTip("有未保存的修改（Ctrl+S）" if is_dirty else "保存项目（Ctrl+S）")
         self._update_window_title()
 
     def _on_status_message(self, message: str):
@@ -718,46 +727,6 @@ class MainWindow(QMainWindow):
     def _open_project_settings(self):
         dlg = ProjectSettingsDialog(self)
         dlg.exec()
-
-    def _notify_optional_runtime_degradations(self):
-        """提醒当前会话是否启用了 WebEngine 兼容模式。"""
-        if self.startup_context.webengine_mode != "single-process":
-            return
-        probe_result = self.startup_context.webengine_probe_result
-        auto_fallback = bool(
-            probe_result is not None
-            and probe_result.failure_kind == "ipc-access-denied"
-        )
-        if auto_fallback:
-            status_message = "系统已自动启用 Qt WebEngine 兼容模式。"
-            info_title = "已自动启用 WebEngine 兼容模式"
-            info_content = (
-                "检测到 Windows 拒绝了网页组件的多进程通信，"
-                "程序已自动切换为可用的兼容模式。"
-            )
-        else:
-            status_message = "当前会话已手动启用 Qt WebEngine 应急单进程模式。"
-            info_title = "已手动启用 WebEngine 应急模式"
-            info_content = (
-                "当前会话通过环境开关启用了 Qt WebEngine 单进程模式。"
-                f"如标准模式恢复，请移除环境变量 {EMERGENCY_SINGLE_PROCESS_ENV}。"
-            )
-        self.statusBar().showMessage(
-            status_message,
-            12000,
-        )
-        try:
-            InfoBar.warning(
-                title=info_title,
-                content=info_content,
-                orient=Qt.Horizontal,
-                isClosable=True,
-                position=InfoBarPosition.TOP_RIGHT,
-                duration=12000,
-                parent=self,
-            )
-        except Exception:
-            pass
 
     def prepare_update_prompt(self, *, force_full_package_once: bool = False):
         """Mark that this session should immediately open the update dialog."""
@@ -802,11 +771,13 @@ class MainWindow(QMainWindow):
         if self._update_prompt_shown:
             return
         self._update_prompt_shown = True
-        self.statusBar().showMessage(
-            f"发现新版本 V{info.latest_version}，已打开更新窗口。",
-            10000,
-        )
-        QTimer.singleShot(500, self._open_update_dialog)
+        label = f"可更新 V{info.latest_version}"
+        self.btn_update.setProperty("currentLabel", label)
+        self.btn_update.setText("" if self._nav_collapsed else label)
+        self.btn_update.setToolTip(label)
+        self.btn_update.setStyleSheet("color:#1565c0; font-weight:bold;")
+        if info.is_forced:
+            QTimer.singleShot(500, self, self._open_update_dialog)
 
     def closeEvent(self, event):
         """关闭窗口前检查项目保存，保存倒虹吸面板状态"""
@@ -816,7 +787,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'project_manager'):
             debug_print("[DEBUG] project_manager exists, calling check_save_on_close")
             self.project_manager.cancel_project_open()
-            if not self.project_manager.check_save_on_close():
+            if not self._close_pending and not self.project_manager.check_save_on_close():
                 debug_print("[DEBUG] User cancelled close, ignoring event")
                 event.ignore()
                 return
@@ -824,7 +795,11 @@ class MainWindow(QMainWindow):
             debug_print("[DEBUG] No project_manager found")
 
         if hasattr(self, 'project_manager') and not self.project_manager.finish_background_tasks():
-            self.statusBar().showMessage("正在结束后台任务，请稍后再关闭。", 5000)
+            self.statusBar().showMessage("正在结束后台任务，完成后将自动关闭。")
+            if not self._close_pending:
+                self._close_pending = True
+                self.setEnabled(False)
+            QTimer.singleShot(250, self, self.close)
             event.ignore()
             return
 
@@ -851,28 +826,40 @@ class MainWindow(QMainWindow):
         index = next(i for i, descriptor in enumerate(self._panel_registry.descriptors) if descriptor.key == "earthwork")
         panel = self._panel_registry.get("earthwork")
         if panel.runner.isRunning():
-            self.statusBar().showMessage("挖填任务正在运行，完成后可带入最新水面线成果。", 6000)
-            return
-        if not panel._guard(panel.import_current_project):
+            self.statusBar().showMessage("工程量计算任务正在运行，完成后可带入最新水面线成果。", 6000)
             return
         self._switch_to(index)
-        self.statusBar().showMessage("已带入当前水面线成果，可在挖填工程量中查看。", 8000)
+        if not panel.runner.isRunning():
+            panel._guard(lambda: panel.import_current_project_async(notify=True))
 
     def _switch_to(self, index: int):
         """切换到指定模块"""
-        if index >= self.stack.count():
+        if not 0 <= index < self.stack.count():
             return
         descriptors = self._panel_registry.descriptors
         if index < len(descriptors):
-            panel = self._panel_registry.get(descriptors[index].key)
+            key = descriptors[index].key
+            loading = self._panel_registry.get_existing(key) is None
+            if loading:
+                for i, btn in enumerate(self._nav_buttons):
+                    btn.set_selected(i == index)
+                QApplication.setOverrideCursor(Qt.WaitCursor)
+                QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            try:
+                panel = self._panel_registry.get(key)
+            finally:
+                if loading:
+                    QApplication.restoreOverrideCursor()
             self.stack.setCurrentWidget(panel)
-            if descriptors[index].key == "earthwork":
-                panel.show_project_and_terrain()
-                if not panel._all_assets():
-                    water = self._panel_registry.get_existing("water_profile")
-                    if (water is not None and getattr(water, "calculated_nodes", None)
-                            and getattr(water, "_section_sync_ready", False) and not water.is_calculation_running()):
-                        panel._guard(panel.import_current_project)
+            if key == "earthwork":
+                if getattr(self, "_navigation_before_earthwork", None) is None:
+                    self._navigation_before_earthwork = self._nav_collapsed
+                    self._set_navigation_collapsed(True)
+                water = self._panel_registry.get_existing("water_profile")
+                panel.check_upstream_design(water, lambda: self._switch_to(self._panel_stack_indexes["water_profile"]))
+            elif getattr(self, "_navigation_before_earthwork", None) is not None:
+                self._set_navigation_collapsed(self._navigation_before_earthwork)
+                self._navigation_before_earthwork = None
         else:
             self.stack.setCurrentIndex(index)
         for i, btn in enumerate(self._nav_buttons):

@@ -19,7 +19,8 @@ def app():
 @pytest.fixture
 def warnings(monkeypatch):
     messages=[]
-    monkeypatch.setattr(QMessageBox,"warning",lambda *args:messages.append(args[-1]))
+    from qfluentwidgets import InfoBar
+    monkeypatch.setattr(InfoBar,"warning",lambda title, content, **kwargs: messages.append(content))
     return messages
 
 
@@ -75,18 +76,25 @@ def test_layer_mode_requires_user_values_and_reopens_with_vertical_thickness(app
     finally:close(dialog,app)
 
 
-def test_existing_staged_slope_is_retained_and_blocks_layer_mode(app,warnings):
+def test_layer_mode_archives_and_restores_stages_after_reopening(app,warnings):
     asset=channel();stage=[{"height":2.,"slope":1.,"berm_width":.5}]
     asset["construction"]["excavation_stages_left"]=stage
     dialog=AssetParameterDialog(asset)
     try:
         set_layered(dialog)
-        assert dialog.layer_mode.currentData()=="none"
-        assert "先" in warnings[-1] and "原分级数据已保留" in warnings[-1]
-        assert dialog.stages["excavation_stages_left"]==stage
+        assert dialog.layer_mode.currentData()=="surface_thickness"
         dialog.accept()
         assert dialog.result()==QDialog.Accepted
-        assert dialog.asset["construction"]["excavation_stages_left"]==stage
+        construction = dialog.asset["construction"]
+        assert "excavation_stages_left" not in construction
+        assert construction["saved_excavation_stages"]["excavation_stages_left"] == stage
+        reopened = AssetParameterDialog(dialog.asset)
+        try:
+            reopened.layer_mode.setCurrentIndex(reopened.layer_mode.findData("none"))
+            reopened.accept()
+            assert reopened.asset["construction"]["excavation_stages_left"] == stage
+            assert "saved_excavation_stages" not in reopened.asset["construction"]
+        finally:close(reopened,app)
     finally:close(dialog,app)
 
 
@@ -151,9 +159,10 @@ def test_full_line_layer_copy_with_staged_recipient_is_atomic(app,warnings,monke
         set_layered(dialog);dialog.scope.setCurrentIndex(dialog.scope.findData("all"));dialog.accept();return dialog.result()
     monkeypatch.setattr(AssetParameterDialog,"exec",edit)
     try:
-        with pytest.raises(ValueError,match="已有开挖分级"):
-            panel.edit_parameters()
-        assert panel._inputs==before
+        panel.edit_parameters()
+        copied = panel._inputs["networks"][0]["assets"][1]["construction"]
+        assert "excavation_stages_right" not in copied
+        assert copied["saved_excavation_stages"]["excavation_stages_right"] == before["networks"][0]["assets"][1]["construction"]["excavation_stages_right"]
     finally:close(panel,app)
 
 

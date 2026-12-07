@@ -148,19 +148,19 @@ def _dimension_updates(asset, updates):
         outer_path = prefix + ".outer_diameter"
         material_path = prefix + "." + MATERIAL_OUTER
         restore_formula = outer_path in edits and edits[outer_path] is None
+        manual_path = prefix + ".manual_construction_outer_m"
+        if restore_formula:
+            edits[manual_path] = None
+        elif outer_path in edits:
+            edits[manual_path] = edits[outer_path]
         if dn_path in edits or wall_path in edits or restore_formula:
-            if outer_path in edits and not restore_formula:
-                raise ConstructionInputError("施工外径与公称直径、壁厚请分别保存。")
             edits[dn_path] = _number(edits.get(dn_path, sizes["nominal_diameter_m"]), "公称直径", positive=True)
             edits[wall_path] = _number(edits.get(wall_path, sizes[CONSTRUCTION_WALL]), "施工壁厚")
             if sizes[MATERIAL_OUTER] is not None:
                 edits[material_path] = sizes[MATERIAL_OUTER]
-            if any(outer_path in (asset.get(key) or {}) for key in
+            if outer_path not in edits and any(outer_path in (asset.get(key) or {}) for key in
                    ("drawing_user_overrides", "section_scheme_user_overrides")):
                 edits[outer_path] = None
-        elif outer_path in edits and _get(asset, wall_path) is not None:
-            edits[wall_path] = None
-            edits[material_path] = None
     return edits
 
 

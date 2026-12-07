@@ -215,7 +215,7 @@ class ExcelTerrainReader:
                     import xlrd
                 except ImportError as exc:
                     raise ImportError(
-                        "未安装 xlrd 库，请执行: pip install xlrd"
+                        "当前安装包缺少旧版 Excel（.xls）读取组件，请转换为 .xlsx 或重新安装完整版。"
                     ) from exc
                 self._wb = xlrd.open_workbook(self._path)
             else:
@@ -223,7 +223,7 @@ class ExcelTerrainReader:
                     import openpyxl
                 except ImportError as exc:
                     raise ImportError(
-                        "未安装 openpyxl 库，请执行: pip install openpyxl"
+                        "当前安装包缺少 Excel 读取组件，请重新安装完整版或联系技术支持。"
                     ) from exc
                 self._wb = openpyxl.load_workbook(
                     self._path, read_only=True, data_only=True

@@ -131,6 +131,13 @@ class PipeSpecialSegmentsWidget(QWidget):
         self._before_commit = before_commit
         self._inline_editor = None
         self._make_ui()
+        self.draft_changed.connect(self._refresh_discard_action)
+
+    def _refresh_discard_action(self):
+        if self.pages.currentIndex() == 1:
+            dirty = self._draft_owner in self._unapplied_owners()
+            self.cancel_button.setText("放弃修改" if dirty else "返回清单")
+            set_role(self.cancel_button, "ghostDanger" if dirty else "secondary")
 
     def _make_ui(self):
         outer = QVBoxLayout(self)
@@ -169,7 +176,6 @@ class PipeSpecialSegmentsWidget(QWidget):
         self.empty_hint.setAlignment(Qt.AlignCenter)
         set_role(self.empty_hint, "subtitle")
         box.addWidget(self.empty_hint)
-        box.addWidget(self.add_button, 0, Qt.AlignHCenter)
         self.scheme_totals = _label()
         self.scheme_totals.hide()
         box.addWidget(self.scheme_totals)
@@ -196,8 +202,8 @@ class PipeSpecialSegmentsWidget(QWidget):
         self.table.setColumnHidden(3, True)
         self.table.cellDoubleClicked.connect(lambda *_: self._edit())
         self.table.itemSelectionChanged.connect(self._selection)
-        box.addWidget(self.table)
         bar = QHBoxLayout()
+        bar.addWidget(self.add_button)
         bar.addStretch()
         self.edit_button = _button("编辑", self._edit)
         self.edit_button.setAccessibleName("编辑所选特殊施工段")
@@ -206,6 +212,7 @@ class PipeSpecialSegmentsWidget(QWidget):
         bar.addWidget(self.edit_button)
         bar.addWidget(self.remove_button)
         box.addLayout(bar)
+        box.addWidget(self.table)
         box.addStretch(2)
         self.pages.addWidget(listing)
 
@@ -217,6 +224,7 @@ class PipeSpecialSegmentsWidget(QWidget):
         self.comparison.setMinimumHeight(220)
         self.comparison.model.parameterRequested.connect(self._focus_comparison_parameter)
         self.comparison.model_enlargement_requested.connect(self._open_model_editor)
+        self.quantity_estimate = self.comparison.quantity_estimate
         pair.addWidget(self.comparison, 1)
         self.scroll = set_role(QScrollArea(), "editorScroll")
         self.scroll.setFrameShape(QFrame.NoFrame)
@@ -232,32 +240,25 @@ class PipeSpecialSegmentsWidget(QWidget):
         form_box.setSpacing(6)
         self.general_context = _label()
         form_box.addWidget(self.general_context)
-        form_box.addWidget(_label("特殊段施工做法"))
-        self.schemes = QComboBox()
-        self.schemes.setAccessibleName("施工做法")
-        self.schemes.currentIndexChanged.connect(self._scheme_changed)
-        form_box.addWidget(self.schemes)
-        self.parameter_summary = _label()
-        self.parameter_summary.setStyleSheet("color:#435F77;")
-        form_box.addWidget(self.parameter_summary)
-        self.parameter_host = QWidget()
-        self.parameter_form = QVBoxLayout(self.parameter_host)
-        self.parameter_form.setContentsMargins(0, 0, 0, 0)
-        self.parameter_host.hide()
-        form_box.addWidget(self.parameter_host)
         modes = QHBoxLayout()
         group = QButtonGroup(self)
         self.modes = {}
         for mode, text in (("station", "起止桩号"), ("length", "总长度"), ("ratio", "占比")):
             button = QPushButton(text)
             button.setCheckable(True)
+            button.setAttribute(Qt.WA_AlwaysShowToolTips, True)
             set_role(button, "segmented")
             button.clicked.connect(lambda _, m=mode: self._choose_mode(m))
             group.addButton(button)
             modes.addWidget(button)
             self.modes[mode] = button
         modes.addStretch()
+        form_box.addWidget(_label("计量方式"))
         form_box.addLayout(modes)
+        self.scope_effect = _label()
+        form_box.addWidget(self.scope_effect)
+        self.clear_scope = _button("清空范围以切换计量方式", self._clear_scope_values)
+        form_box.addWidget(self.clear_scope)
         scope_choice = QHBoxLayout()
         self.spec_label = _label("施工规格")
         self.spec_label.setBuddy(self.spec)
@@ -291,6 +292,19 @@ class PipeSpecialSegmentsWidget(QWidget):
         self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.summary.hide()
         form_box.addWidget(self.summary)
+        form_box.addWidget(_label("特殊段施工做法"))
+        self.schemes = QComboBox()
+        self.schemes.setAccessibleName("施工做法")
+        self.schemes.currentIndexChanged.connect(self._scheme_changed)
+        form_box.addWidget(self.schemes)
+        self.parameter_summary = _label()
+        self.parameter_summary.setStyleSheet("color:#435F77;")
+        form_box.addWidget(self.parameter_summary)
+        self.parameter_host = QWidget()
+        self.parameter_form = QVBoxLayout(self.parameter_host)
+        self.parameter_form.setContentsMargins(0, 0, 0, 0)
+        self.parameter_host.hide()
+        form_box.addWidget(self.parameter_host)
         self.error = _label()
         self.error.setStyleSheet("color:#A03E25;")
         self.error.hide()
@@ -300,11 +314,12 @@ class PipeSpecialSegmentsWidget(QWidget):
         self.editor_actions.setObjectName("pipeSegmentActions")
         controls = QHBoxLayout(self.editor_actions)
         controls.setContentsMargins(8, 0, 8, 7)
-        controls.addStretch()
         self.cancel_button = _button("放弃修改", self.cancel)
         self.save_button = _button("应用修改", self.save)
         set_role(self.save_button, "primary")
+        set_role(self.cancel_button, "ghostDanger")
         controls.addWidget(self.cancel_button)
+        controls.addStretch()
         self.save_button.setMinimumHeight(30)
         self.cancel_button.setMinimumHeight(30)
         controls.addWidget(self.save_button)
@@ -335,7 +350,11 @@ class PipeSpecialSegmentsWidget(QWidget):
             self.scope_labels[key].setBuddy(edit)
         form.addLayout(self.station_grid)
         self.add_station_row_button = _button("添加一行", self._add_station_row)
-        form.addWidget(self.add_station_row_button, 0, Qt.AlignLeft)
+        station_actions = QHBoxLayout()
+        station_actions.addWidget(self.add_station_row_button)
+        station_actions.addWidget(_button("填入全段起止", self._fill_whole_span))
+        station_actions.addStretch()
+        form.addLayout(station_actions)
         self.scope_inputs.addWidget(page)
 
     def _append_station_inputs(self):
@@ -383,13 +402,14 @@ class PipeSpecialSegmentsWidget(QWidget):
                     with QSignalBlocker(edit):
                         edit.setText(row[key])
                 station = part["station_start"] + fraction * (part["station_end"] - part["station_start"])
-                edit.setPlaceholderText("如 " + format_station(station, self._prefix))
+                edit.setPlaceholderText("如 " + format_station(station, self._prefix, fixed_precision=True))
         self.scope_inputs.updateGeometry()
 
     def _update_page_visibility(self, index):
         editing = index == 1
         self.add_button.setVisible(not editing)
         self.editor_actions.setVisible(editing)
+        self._refresh_discard_action()
         show_scope = editing and self.spec.count() > 1 and (self._draft() or {}).get("mode") != "station"
         self.spec_label.setVisible(show_scope)
         self.spec.setVisible(show_scope)
@@ -413,7 +433,7 @@ class PipeSpecialSegmentsWidget(QWidget):
                 diameter = section.get("outer_diameter", section.get("inner_diameter"))
                 label = self._range_text(group)
                 if diameter:
-                    label = f"φ{_text(diameter)} m　{label}"
+                    label = f"Ø{_text(diameter)} m　{label}"
                 self.spec.addItem(label, group["group_id"])
             index = self.spec.findData(wanted)
             if index < 0 and hint:
@@ -460,6 +480,9 @@ class PipeSpecialSegmentsWidget(QWidget):
         return [dict(route_id=k[0], asset_id=k[1], draft=deepcopy(v)) for k,v in self._drafts.items()]
 
     def reset_context(self):
+        from qfluentwidgets import InfoBar
+        for bar in self.findChildren(InfoBar):
+            bar.close()
         self.invalidate_material_groups()
         self._generating.clear()
         self._close_inline_editor()
@@ -615,7 +638,7 @@ class PipeSpecialSegmentsWidget(QWidget):
         if group.get("source_groups"):
             start = group["parts"][0]["station_start"]
             end = max(part["station_end"] for part in group["parts"])
-            return f"{format_station(start, self._prefix)} ～ {format_station(end, self._prefix)}"
+            return f"{format_station(start, self._prefix, fixed_precision=True)} ～ {format_station(end, self._prefix, fixed_precision=True)}"
         intervals = []
         for part in group["parts"]:
             a,b = part["station_start"],part["station_end"]
@@ -623,13 +646,29 @@ class PipeSpecialSegmentsWidget(QWidget):
                 intervals[-1][1] = b
             else:
                 intervals.append([a,b])
-        return "、".join(f"{format_station(a,self._prefix)} ～ {format_station(b,self._prefix)}" for a,b in intervals)
+        return "、".join(f"{format_station(a,self._prefix, fixed_precision=True)} ～ {format_station(b,self._prefix, fixed_precision=True)}" for a,b in intervals)
 
     def _station_scope(self):
         draft = self._draft()
         ranges = [(row["start"], row["end"]) for row in _station_rows(draft)]
         return positioned_pipe_ranges(self._inputs, self._mode_groups("station"), ranges, prefix=self._prefix,
                                       editing=draft.get("editing"), editing_group=draft.get("editing_group"))
+
+    def _scope_error_edit(self, message):
+        mode = (self._draft() or {}).get("mode")
+        if mode != "station":
+            return self.edits.get(mode)
+        rows = re.findall(r"第\s*(\d+)\s*行", message)
+        index = int(rows[-1]) - 1 if rows else 0
+        if not 0 <= index < len(self.station_edits):
+            return None
+        fields = self.station_edits[index]
+        for key, edit in fields.items():
+            try:
+                parse_station(edit.text(), prefix=self._prefix)
+            except ValueError:
+                return edit
+        return fields["end" if "终点" in message else "start"]
 
     def _station_reference(self):
         for row in _station_rows(self._draft()):
@@ -686,12 +725,8 @@ class PipeSpecialSegmentsWidget(QWidget):
             return
         if self.pages.currentIndex() == 1 and self._draft() and not self._draft().get("editing"):
             draft = self._draft()
-            index = self.spec.currentIndex()
-            with QSignalBlocker(self.spec):
-                self.spec.setCurrentIndex(self.spec.findData(draft["group"]))
-                if not self.finish_inline_edit():
-                    return
-                self.spec.setCurrentIndex(index)
+            self._close_inline_editor()
+            draft.pop("parameter_form", None)
             self._draft().update(group=self._group()["group_id"], overrides={})
             self._editor()
             self.draft_changed.emit()
@@ -720,19 +755,19 @@ class PipeSpecialSegmentsWidget(QWidget):
         for i, r in enumerate(self._records):
             scope_hint = ""
             if r["mode"] == "station":
-                scope = f"{format_station(r['start'], self._prefix)} ～ {format_station(r['end'], self._prefix)}"
+                scope = f"{format_station(r['start'], self._prefix, fixed_precision=True)} ～ {format_station(r['end'], self._prefix, fixed_precision=True)}"
                 if r["soil_only"]:
-                    scope += " · 原土方断面"
+                    scope += " · 保留原管沟土方"
             else:
                 source = next(group for group in self._groups if group["group_id"] == r["group_id"])
                 if self._route_level:
-                    scope = ("按占比" if r["mode"] == "ratio" else "按总长度") + " · 位置待定"
+                    scope = "按占比折算（不指定桩号）" if r["mode"] == "ratio" else "按总长度折算（不指定桩号）"
                     scope_hint = self._range_text(source)
                 else:
                     ratio_basis = ("占全长" if source.get("source_groups") or len(self._member_identities) == 1
                                    else "占管段轴长")
                     scope = (f"{ratio_basis} {_text(r['percent'])}%" if r["mode"] == "ratio"
-                             else "按总长度") + " · 位置待定"
+                             else "按总长度折算") + "（不指定桩号）"
                     if len(self._mode_groups("length")) > 1:
                         scope = self._range_text(source) + " · " + scope
             pending = self._cover_is_generating()
@@ -744,7 +779,9 @@ class PipeSpecialSegmentsWidget(QWidget):
                 elif j == 1 and scope_hint:
                     item.setToolTip(f"材料适用范围 {scope_hint}")
                 self.table.setItem(i, j, item)
-        if group and not self._route_level:
+        if not self._route_level and self._cover_is_generating():
+            self.general.setText("正在生成覆土管轴")
+        elif group and not self._route_level:
             guide = self._general_section_text(group["general_asset"]) + "。仅在局部做法有变化时添加特殊施工段。"
             if group["object_axis_length_m"] is not None:
                 guide += f"　{_GENERAL_LENGTH_LABEL} {_text(self._remaining())} m"
@@ -847,7 +884,7 @@ class PipeSpecialSegmentsWidget(QWidget):
             "length":str(r["length"]) if r["mode"]=="length" else "",
             "ratio":ratio_text}
         if r["mode"] == "station":
-            draft["station_rows"] = [{key: format_station(r[key], self._prefix) for key in _STATION_FIELDS}]
+            draft["station_rows"] = [{key: format_station(r[key], self._prefix, fixed_precision=True) for key in _STATION_FIELDS}]
         if local_ratio:
             draft["legacy_ratio"] = {"display": ratio_text, "percent": r["percent"]}
         if self._route_level:
@@ -930,11 +967,23 @@ class PipeSpecialSegmentsWidget(QWidget):
             if unchanged:
                 draft["original_edit"] = self._edit_signature(draft)
 
+    def _clear_scope_values(self):
+        draft = self._draft()
+        if not draft:
+            return
+        draft.update(station_rows=[_blank_station_row()], length="", ratio="")
+        draft.pop("legacy_ratio", None)
+        self._editor()
+        self.draft_changed.emit()
+
     def _refresh_scope_modes(self):
         draft = self._draft()
         mode = draft["mode"]
         has_input = any(_scope_values(draft))
+        self.clear_scope.setVisible(has_input)
+        self.scope_effect.setText("按实际桩段调整土方与构造材料。" if mode == "station" else "土方沿用一般施工段，构造材料按长度折算。")
         for name, button in self.modes.items():
+            button.setToolTip("清空当前范围后可切换计量方式" if has_input and name != mode else "等待覆土纵断面生成" if name != "station" and self._cover_is_generating() else "")
             button.setEnabled((name == mode or not has_input) and (name == "station" or not self._cover_is_generating()))
         if mode == "station":
             self.station_remove_buttons[0].setEnabled(len(self.station_edits) > 1 or has_input)
@@ -961,12 +1010,8 @@ class PipeSpecialSegmentsWidget(QWidget):
 
     def _scheme_changed(self, *_):
         if not self._loading and self._draft():
-            index = self.schemes.currentIndex()
-            with QSignalBlocker(self.schemes):
-                self.schemes.setCurrentIndex(self.schemes.findData(self._draft().get("scheme")))
-                if not self.finish_inline_edit():
-                    return
-                self.schemes.setCurrentIndex(index)
+            self._close_inline_editor()
+            self._draft().pop("parameter_form", None)
             self._draft().update(scheme=self.schemes.currentData(), overrides={})
             self._draft().pop("overrides_by_group", None)
             self.error.clear()
@@ -991,6 +1036,14 @@ class PipeSpecialSegmentsWidget(QWidget):
         rows[index] = {**rows[index], key: value}
         self._change_station_rows(rows, resize=False)
 
+    def _fill_whole_span(self):
+        parts = [part for group in self._mode_groups("station") for part in group["parts"]]
+        if parts:
+            start = min(part["station_start"] for part in parts)
+            end = max(part["station_end"] for part in parts)
+            self._change_station_rows([{"start": format_station(start, self._prefix, fixed_precision=True),
+                                        "end": format_station(end, self._prefix, fixed_precision=True)}], resize=True)
+
     def _add_station_row(self):
         rows = [*_station_rows(self._draft()), _blank_station_row()]
         if self._change_station_rows(rows, resize=True):
@@ -999,12 +1052,29 @@ class PipeSpecialSegmentsWidget(QWidget):
             QTimer.singleShot(0, start, lambda: self.scroll.ensureWidgetVisible(self.add_station_row_button))
 
     def _remove_station_row(self, index):
+        history = getattr(self, "edit_history", None)
+        before = history.snapshot() if history else None
         rows = list(_station_rows(self._draft()))
-        rows.pop(index)
+        removed = rows.pop(index)
         if not rows:
             rows.append(_blank_station_row())
         if self._change_station_rows(rows, resize=True):
             self.station_edits[min(index, len(rows) - 1)]["start"].setFocus()
+            span = " ～ ".join(str(value) for value in removed.values() if value)
+            if history:
+                history.record("删除桩号区间 " + (span or str(index + 1)), before)
+                return
+            owner, draft = self._draft_owner, self._draft()
+            def restore():
+                if owner != self._draft_owner or self._draft() is not draft:
+                    return False
+                current = list(_station_rows(draft))
+                if current == [_blank_station_row()]:
+                    current.clear()
+                current.insert(min(index, len(current)), removed)
+                return self._change_station_rows(current, resize=True)
+            from .undo_feedback import offer_undo
+            offer_undo(self, "已删除桩号区间 " + (span or str(index + 1)), restore)
 
     def _change_station_rows(self, rows, *, resize):
         draft = self._draft()
@@ -1037,14 +1107,16 @@ class PipeSpecialSegmentsWidget(QWidget):
 
     def _format_original_station(self, original, index, key):
         if original.get("mode") == "station" and index == 0:
-            return format_station(original[key], self._prefix)
+            return format_station(original[key], self._prefix, fixed_precision=True)
         return ""
 
     def _refresh_summary(self):
         group, d = self._group(), self._draft()
         original = self._original_scope_record
         for index, fields in enumerate(self.station_edits):
+            self.station_remove_buttons[index].setVisible(len(self.station_edits) > 1 or any(edit.text().strip() for edit in fields.values()))
             for key, edit in fields.items():
+                set_state(edit, "ewInvalid", False)
                 before = self._format_original_station(original, index, key)
                 set_state(edit, "ewDirty", edit.text().strip() != before)
         for mode, key in (("length", "length"), ("ratio", "percent")):
@@ -1075,8 +1147,8 @@ class PipeSpecialSegmentsWidget(QWidget):
                 try:
                     spans, gaps = self._station_scope()
                     self._preview_members = {(span.group["route_id"], span.group["asset_id"]) for span in spans}
-                    intervals = [f"{format_station(span.start, self._prefix)} ～ "
-                                 f"{format_station(span.end, self._prefix)}" for span in spans]
+                    intervals = [f"{format_station(span.start, self._prefix, fixed_precision=True)} ～ "
+                                 f"{format_station(span.end, self._prefix, fixed_precision=True)}" for span in spans]
                     heading = "实际明挖范围"
                     if len(spans) > 1:
                         heading += f"　·　{len(spans)} 段"
@@ -1089,14 +1161,16 @@ class PipeSpecialSegmentsWidget(QWidget):
                     if len(spans) > 1:
                         intervals = [f"{interval}　·　{_text(metres) + ' m' if metres is not None else '管轴长待补'}"
                                      for interval, metres in zip(intervals, lengths)]
-                    skipped = [f"已自动跳过 {format_station(left, self._prefix)} ～ "
-                               f"{format_station(right, self._prefix)} {method}段"
+                    skipped = [f"已自动跳过 {format_station(left, self._prefix, fixed_precision=True)} ～ "
+                               f"{format_station(right, self._prefix, fixed_precision=True)} {method}段"
                                for left, right, method in skipped_trenchless_details(
                                    self._inputs, self._mode_groups("station"), gaps)]
                     summary = "\n".join([heading, *intervals, *skipped])
                     scope_valid = True
                 except ValueError as error:
                     summary = str(error)
+                    if field := self._scope_error_edit(summary):
+                        set_state(field, "ewInvalid", True)
         else:
             multiple_members = not self._route_level and len(self._member_identities) > 1 and not group.get("source_groups")
             axis = "所选管段轴长" if multiple_members else "整条管轴"
@@ -1123,6 +1197,11 @@ class PipeSpecialSegmentsWidget(QWidget):
                 pass
             if length is not None and length > 0 and denominator is not None:
                 remainder = self._remaining(d.get("editing")) - length
+                if remainder < -1e-8:
+                    scope_valid = False
+                    available = self._remaining(d.get("editing"))
+                    cap = f"{100*available/denominator:.3f}%" if mode == "ratio" and denominator else f"{available:.3f} m"
+                    summary += f"　·　当前可用上限 {cap}"
                 if remainder >= -1e-8:
                     summary += f"　·　{_GENERAL_LENGTH_LABEL} {_text(max(0., remainder))} m"
             summary += "\n挖填沿用现有施工断面和实际地形。构造材料按长度折算。"
@@ -1256,7 +1335,24 @@ class PipeSpecialSegmentsWidget(QWidget):
             dialog.station_mode_button.setEnabled(self.modes["station"].isEnabledTo(self))
         dialog.finished.connect(lambda decision: self._finish_parameters(dialog, draft, decision, enlarged=enlarged))
         if enlarged:
-            dialog.open()
+            baseline = deepcopy(draft.get("overrides", {}))
+            opening_mode = draft["mode"]
+            scope = _scope_values(draft)
+            opening_range = scope if all(scope) else None
+            def apply_to_segment(values):
+                if (self._draft() is not draft or self._scheme() is not scheme
+                        or draft.get("overrides", {}) != baseline or draft["mode"] != opening_mode
+                        or (opening_range and _scope_values(draft) != opening_range)
+                        or (self._inline_editor is not None and self._inline_editor.has_changes())):
+                    return "本段参数或施工做法已变化。请关闭并重新放大当前断面。"
+                draft["overrides"] = {**baseline, **values}
+                if self.save():
+                    return ""
+                draft["overrides"] = deepcopy(baseline)
+                return self.error.text() or "请先在主表完善特殊段的计量范围。"
+            dialog.apply_to_segment = apply_to_segment
+            dialog.dirty_check = dialog.has_changes
+            dialog.show()
             if self._first_missing_parameter:
                 dialog.focus_parameter(self._first_missing_parameter)
         else:
@@ -1330,9 +1426,22 @@ class PipeSpecialSegmentsWidget(QWidget):
         self._refresh_parameters(refresh_drawing=False)
 
     def cancel(self):
+        owner = self._draft_owner
+        dirty = owner in self._unapplied_owners()
+        old = deepcopy(self._draft()) if dirty else None
         self._close_inline_editor()
-        self._drafts.pop(self._draft_owner, None)
+        self._drafts.pop(owner, None)
         self._list()
+        if old:
+            from .undo_feedback import offer_undo
+            def restore():
+                if self._draft_owner != owner or self._drafts.get(owner):
+                    return False
+                self._drafts[owner] = old
+                self._editor()
+                self.draft_changed.emit()
+                return True
+            offer_undo(self, "已放弃特殊管段修改", restore, shortcut=False)
         self.draft_changed.emit()
 
     def _accept(self, result, *, focus_station=None):
@@ -1387,11 +1496,18 @@ class PipeSpecialSegmentsWidget(QWidget):
                 )
         except (ValueError, KeyError, TypeError) as exc:
             message=str(exc)
-            for path in scheme.get("required_fields",[]):
+            for path in (scheme or {}).get("required_fields",[]):
                 message=message.replace(path,_parameter_label(path))
             self.error.setText(message)
             self.error.show()
-            self.scroll.ensureWidgetVisible(self.error)
+            field = self._scope_error_edit(message)
+            if field is not None:
+                set_state(field, "ewInvalid", True)
+                self.scroll.ensureWidgetVisible(field)
+                field.setFocus()
+                field.selectAll()
+            else:
+                self.scroll.ensureWidgetVisible(self.error)
             return False
         self._accept(result, focus_station=focus_station)
         return True
@@ -1402,9 +1518,47 @@ class PipeSpecialSegmentsWidget(QWidget):
             return
         try:
             record = self._records[i]
-            result = save_pipe_segment(self._inputs, record["group_id"], editing=record["key"], remove=True)
+            identity = self._identity
+            original = self._inputs
+            result = save_pipe_segment(original, record["group_id"], editing=record["key"], remove=True)
         except (ValueError, KeyError, TypeError) as exc:
             self.notice.setText(str(exc))
             self.notice.show()
             return
+        missing = object()
+        changed = [key for key in original.keys() | result.keys()
+                   if original.get(key, missing) != result.get(key, missing)]
+        before = {key: deepcopy(original[key]) for key in changed if key in original}
+        after = {key: deepcopy(result[key]) for key in changed if key in result}
         self._accept(result)
+
+        def restore():
+            if self._identity != identity or self.pages.currentIndex() != 0:
+                self.notice.setText("请返回原管段清单后恢复该记录。")
+                self.notice.show()
+                return False
+            if all(self._inputs.get(key, missing) == after.get(key, missing) for key in changed):
+                restored = dict(self._inputs)
+                for key in changed:
+                    if key in before:
+                        restored[key] = before[key]
+                    else:
+                        restored.pop(key, None)
+                self._accept(restored)
+                return
+            mode = record["mode"]
+            try:
+                restored = save_pipe_segment(
+                    self._inputs, record["group_id"], mode=mode, scheme=record["scheme"],
+                    start=record.get("start"), end=record.get("end"), overrides=record["overrides"],
+                    quantity=record.get("percent") if mode == "ratio" else record.get("length"),
+                    percent_basis=record.get("percent_basis"),
+                    restored_record_id=record["key"] if mode != "station" else None,
+                )
+            except (ValueError, KeyError, TypeError) as error:
+                self.notice.setText(str(error))
+                self.notice.show()
+                return False
+            self._accept(restored)
+        from .undo_feedback import offer_undo
+        offer_undo(self, "已删除特殊管段 " + str(record.get("name") or record.get("label") or (record["scheme"].get("title") if isinstance(record.get("scheme"), dict) else record.get("scheme")) or f"第 {i+1} 行"), restore)

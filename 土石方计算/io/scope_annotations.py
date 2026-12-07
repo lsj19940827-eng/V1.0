@@ -89,7 +89,7 @@ def _dxf(path, label):
         if len(found) != 1:
             raise ValueError(f"{layout.name}缺少唯一原图脚，不能追加局部验收说明")
         footer = found[0]
-        if "局部TEST：" in footer.plain_text():
+        if any(marker in footer.plain_text() for marker in ("仅所选局部范围：", "局部TEST：")):
             raise ValueError("局部验收图脚已经标注，不能重复追加")
         footers[layout.name] = {"handle": footer.dxf.handle, "text": footer.text,
                                "attributes": deepcopy(footer.dxf.all_existing_dxf_attribs()),
@@ -211,16 +211,16 @@ def _xlsx(path, payload, rows, excluded, description):
                 for row in sheet.iter_rows() for cell in row}
 
     original = {sheet.title: cells(sheet) for sheet in workbook}
-    title = f"局部TEST断面法工程量（{description}）"
+    title = f"断面法工程量（仅所选局部范围，{description}）"
     workbook["工程量汇总"]["A1"] = title
     sheet = workbook.create_sheet("计量范围说明")
-    explanation = str(payload.get("acceptance_scope") or "明确对象局部TEST；未计对象补齐后重新验收，当前不是完整全线验收。")
-    lines = [["范围性质", "局部TEST；非完整全线验收"], ["未计范围", description],
-             ["接受范围说明", explanation], ["输入SHA256", payload.get("input_hash", "")], [],
+    explanation = str(payload.get("acceptance_scope") or "本次仅计所选对象。").replace("局部TEST", "局部试算")
+    lines = [["范围性质", "仅所选局部范围"], ["未计范围", description],
+             ["计量范围说明", explanation], ["输入SHA256", payload.get("input_hash", "")], [],
              ["计量状态", "对象编号", "名称", "起点m", "终点m", "类型", "说明"]]
     for row in rows:
         lines.append(["已计", row["asset_id"], row.get("name", ""), row.get("station_start"),
-                      row.get("station_end"), row.get("section_type", row.get("kind", "")), "实际成果rows纳入范围"])
+                      row.get("station_end"), row.get("section_type", row.get("kind", "")), "已纳入本次工程量"])
     for item in excluded:
         snapshot = item.get("original_asset_snapshot") or {}
         lines.append(["未计", item.get("asset_id", ""), item.get("name", snapshot.get("name", "")),
@@ -287,7 +287,7 @@ def annotate_saved_scope(payload, staged_path, metadata):
         return metadata
     path = Path(staged_path)
     scope, rows, excluded, description = _scope(payload)
-    label = "局部TEST：" + description
+    label = "仅所选局部范围：" + description
     before = _sha(path)
     if path.suffix.lower() == ".dxf":
         invariance = _dxf(path, label)

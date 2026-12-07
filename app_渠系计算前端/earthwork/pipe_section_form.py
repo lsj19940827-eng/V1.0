@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+from app_渠系计算前端.styles import order_dialog_actions
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -82,7 +84,7 @@ def parameter_unit(path):
     if path.endswith(".support_angle"):
         return "（°）"
     if path in SLOPES or path.endswith((".side_slope", ".bank_slope_left", ".bank_slope_right")):
-        return "（1∶n）"
+        return "（1:m）"
     return "（m）"
 
 
@@ -92,8 +94,23 @@ def add_numeric_parameter(form, path, label, value):
     edit.setProperty("parameter_path", path)
     edit.setMaximumWidth(104)
     form.addRow(label + parameter_unit(path), edit)
+    if parameter_unit(path) == "（1:m）":
+        edit.setToolTip("1:m（高:宽），例如 1:1.5 填 1.5。")
     if path.endswith(".nominal_diameter_m"):
         form.addRow(watch_nominal_mm(edit))
+    elif path.endswith((".outer_diameter", ".construction_wall_thickness_m")):
+        wall = path.endswith(".construction_wall_thickness_m")
+        warning = set_role(QLabel("壁厚小于 1 mm，请核对单位。" if wall else "施工外径大于 20 m，请核对单位。"), "warning")
+        warning.setWordWrap(True)
+        form.addRow(warning)
+        def check(text):
+            try:
+                value = float(text)
+            except ValueError:
+                value = 0
+            warning.setVisible(0 < value < 1 if wall else value > 20)
+        edit.textChanged.connect(check)
+        check(edit.text())
     return edit
 
 
@@ -136,6 +153,12 @@ def focus_parameter(fields, path):
     edit = fields.get(path)
     if edit is None:
         return False
+    parent = edit.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QScrollArea):
+            parent.ensureWidgetVisible(edit)
+            break
+        parent = parent.parentWidget()
     edit.setFocus()
     if isinstance(edit, QLineEdit):
         edit.selectAll()
@@ -170,6 +193,7 @@ class PipeSectionEditorDialog(QDialog):
         self.message.setStyleSheet("color:#A32632;")
         self.message.hide()
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        order_dialog_actions(self.buttons, "应用修改")
         self.save_parameters = self.buttons.button(QDialogButtonBox.Save)
         self.save_parameters.setText("应用修改")
         self.save_parameters.setObjectName("saveParameters")
@@ -210,3 +234,11 @@ class PipeSectionEditorDialog(QDialog):
             self.resize(min(1100, available.width() - 40), min(650, available.height() - 50))
         outer.addWidget(self.message)
         outer.addWidget(self.buttons)
+
+    def reject(self):
+        check = getattr(self, "dirty_check", None)
+        if check is not None and self.isVisible() and check():
+            from app_渠系计算前端.styles import file_action_prompt
+            if not file_action_prompt(self, "施工参数有未应用修改", "关闭后将放弃本窗口中的修改。", "放弃修改", "继续编辑").exec():
+                return
+        super().reject()

@@ -44,13 +44,13 @@ def test_production_xlsx_contains_classified_projects_and_earthwork_totals(tmp_p
             assert any(row[3] == pytest.approx(item["quantity"]) for row in summary[1:] if row[1] == item["name"])
         headers, pipe, total = wb["结构分类汇总"].values
         assert dict(zip(headers, pipe)) == {
-            "结构分类": "有压管道", "区段数": 1, "计量长度m": 10.,
-            "天然开挖m³": pytest.approx(measured["excavation_volume"]),
-            "周边回填合计m³": pytest.approx(measured["backfill_volume"]),
-            "土石回填m³": pytest.approx(measured["manual_backfill_volume"]),
-            "土石填筑m³": pytest.approx(measured["mechanical_backfill_volume"]),
-            "新增填筑m³": pytest.approx(measured["embankment_volume"]),
-            "总填方m³": pytest.approx(measured["total_fill_volume"]),
+            "结构分类": "有压管道", "区段数": 1, "计量长度（m）": 10.,
+            "天然开挖（m³）": pytest.approx(measured["excavation_volume"]),
+            "周边回填合计（m³）": pytest.approx(measured["backfill_volume"]),
+            "土石回填（m³）": pytest.approx(measured["manual_backfill_volume"]),
+            "土石填筑（m³）": pytest.approx(measured["mechanical_backfill_volume"]),
+            "新增填筑（m³）": pytest.approx(measured["embankment_volume"]),
+            "总填方（m³）": pytest.approx(measured["total_fill_volume"]),
         }
         assert total[0] == "全线合计" and total[1:] == pipe[1:]
         text = "\n".join(str(value) for sheet in wb for row in sheet.values for value in row if value is not None)
@@ -75,10 +75,10 @@ def test_partial_backfill_split_preserves_missing_values_and_measured_zero(tmp_p
         assert all(row[2] not in {"土石回填", "土石填筑"} for row in details if row[0] == "隧洞段")
         headers, *rows = wb["结构分类汇总"].values
         values = {row[0]: dict(zip(headers, row)) for row in rows}
-        assert values["隧洞"]["土石回填m³"] is None
-        assert values["隧洞"]["土石填筑m³"] is None
-        assert values["全线合计"]["周边回填合计m³"] == 18.
-        assert values["全线合计"]["新增填筑m³"] == 3.
+        assert values["隧洞"]["土石回填（m³）"] is None
+        assert values["隧洞"]["土石填筑（m³）"] is None
+        assert values["全线合计"]["周边回填合计（m³）"] == 18.
+        assert values["全线合计"]["新增填筑（m³）"] == 3.
     finally:
         wb.close()
 
@@ -105,8 +105,8 @@ def test_connection_workbook_labels_estimated_culvert_and_its_source(tmp_path):
         saved = dict(zip(headers, row))
         assert saved["采用断面"] == "圆管涵"
         assert saved["计量状态"] == "估算已计"
-        assert saved["天然开挖 m³"] == 50.
-        assert saved["周边回填 m³"] == 40. and "土石回填 m³" not in saved
+        assert saved["天然开挖（m³）"] == 50.
+        assert saved["周边回填（m³）"] == 40. and "土石回填（m³）" not in saved
         assert "施工包络直径 1.4 m（公称直径 DN）" in saved["处理说明"]
         assert "参考断面 K0+080.000～K0+100.000" in saved["处理说明"]
         assert "按现有内底高程" in saved["处理说明"]
@@ -193,7 +193,7 @@ def test_pending_bore_stays_blank_and_imported_names_stay_text(tmp_path, channel
         assert saved["线路"] == expected_line
         assert saved["建筑物"] == "待补管段"
         assert saved["计量说明"] == "待补资料：缺少有效管径"
-        assert saved["洞挖量m³"] is None
+        assert saved["洞挖量（m³）"] is None
         assert wb["未计对象"]["B2"].value == "范围外隧洞"
     finally:
         wb.close()

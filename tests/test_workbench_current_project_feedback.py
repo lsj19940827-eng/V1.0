@@ -78,6 +78,7 @@ def test_manual_read_reports_pressure_pipe_from_completed_water_profile(ui, noti
 
     for _ in range(2):
         QTest.mouseClick(panel.import_button, Qt.LeftButton)
+        wait_for(app, lambda: not panel.runner.isRunning())
         app.processEvents()
 
     pipe, = [asset for _, asset in panel._all_assets() if asset["kind"] == "pipe"]
@@ -135,6 +136,7 @@ def test_source_actions_lead_with_design_and_continue_after_either_import_order(
         assert panel.workbench_calculate.text() == "检查断面 →"
 
     QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
     app.processEvents()
     assert panel._all_assets()
     assert not panel.import_button.property("sourcePrimary")
@@ -150,22 +152,9 @@ def test_source_actions_lead_with_design_and_continue_after_either_import_order(
     assert panel.workflow_stack.currentWidget() is panel.source_page
     assert panel.workbench_calculate.isVisible()
     assert not panel.preparation_group.isVisible()
-    QTest.mouseClick(panel.workbench_calculate, Qt.LeftButton)
-    assert panel.workflow_stack.currentIndex() == 1
-    assert panel.preparation_group.isVisible()
-    assert panel.preparation_status.text() == "本次可算 1   ·   待补 0   ·   本次不计 0"
-    assert panel.workbench_calculate.text() == "确认算量范围 →"
-    assert not panel.runner.isRunning() and panel._result is None
-
+    assert panel.workbench_calculate.text() == "直接确认并算量 →"
     QTest.mouseClick(panel.workbench_calculate, Qt.LeftButton)
     assert panel.workflow_stack.currentWidget() is panel.results_page
-    assert panel.results_title.text() == "确认算量范围"
-    assert "本次可算 1 个对象" in panel.preflight_count.text()
-    assert panel.calculate_button.isVisible() and panel.calculate_button.isEnabled()
-    assert panel.calculate_button.text() == "开始算量"
-    assert not panel.runner.isRunning() and panel._result is None
-
-    QTest.mouseClick(panel.calculate_button, Qt.LeftButton)
     wait_for(app, lambda: not panel.runner.isRunning(), timeout=30)
     assert panel._valid, panel.messages.toPlainText()
     assert panel._result["sections"] and panel._result["excavation_volume"] > 0
@@ -243,6 +232,7 @@ def test_manual_read_hides_generated_route_and_segment_names(ui, notifications, 
     panel = create(project_provider=lambda: snapshot)
 
     QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
     app.processEvents()
 
     (level, _, content), = notifications
@@ -265,6 +255,7 @@ def test_manual_read_reports_failure_cause(ui, notifications, snapshot, reason):
     panel = create(project_provider=lambda: snapshot)
 
     QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
     app.processEvents()
 
     (level, title, content), = notifications
@@ -286,6 +277,7 @@ def test_manual_read_stays_on_current_page_when_user_keeps_edits(ui, notificatio
     monkeypatch.setattr(panel, "_workspace_has_draft", lambda: True)
 
     QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.runner.isRunning())
     app.processEvents()
 
     assert not notifications

@@ -1,7 +1,7 @@
 """Pipe parameters and explicitly selected batch targets in the preparation overview."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
@@ -20,6 +20,8 @@ from .pipe_profile_sources import profile_source_badge
 from .pipe_section_form import construction_value_text, excavation_side_text, excavation_slope_text, paired_values
 from .readiness_widgets import STATUS_ROLE, StatusPillDelegate
 from .section_preparation import asset_root, building_display_name, route_identity
+from .theme import set_role
+from .theme import set_role
 
 
 def _joined(values):
@@ -53,13 +55,14 @@ def _with_length_values(text, parts, rows, field):
 
 _HEADERS = ("线路", "管段名称", "起止桩号", "管轴长（m）", "纵断面来源", "DN（mm）",
             "壁厚（mm）", "施工外径（m）", "砂垫层基底厚（m）", "开挖坡比（左 / 右）",
-            "砂垫层包角（°）", "工作面宽（左 / 右，m）", "人工夯填至管顶以上（m）", "特殊段数 / 占比", "状态")
+            "砂垫层包角（°）", "工作面宽（左 / 右，m）", "人工夯实至管顶以上（m）", "特殊段数 / 占比", "状态")
 _SPECIAL_COLUMN = _HEADERS.index("特殊段数 / 占比")
 _STATUS_COLUMN = _HEADERS.index("状态")
 
 
 class PipeOverview(QWidget):
     object_requested = Signal(object)
+    section_requested = Signal(object, str)
     batch_requested = Signal(object)
 
     def __init__(self):
@@ -73,13 +76,32 @@ class PipeOverview(QWidget):
         self._status_filter = ""
         self._batch_enabled = False
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 8, 0, 0)
+        layout.setSpacing(8)
         self.table = QTableWidget()
         self.table.setAccessibleName("全线管道参数总览表")
         self.table.setColumnCount(len(_HEADERS))
         self.table.setHorizontalHeaderLabels(_HEADERS)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.moveSection(header.visualIndex(_STATUS_COLUMN), 0)
+        header.setToolTip("双击管段参数可打开对应设置页")
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setStretchLastSection(False)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setMinimumSectionSize(48)
+        self.details_toggle = QCheckBox("显示详细施工参数")
+        self.details_toggle.toggled.connect(self._set_details_visible)
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(12)
+        top_row.addWidget(self.details_toggle)
+        hint = QLabel("双击任一行可直达对应设置页；勾选多段可批量设参。")
+        set_role(hint, "subtitle")
+        top_row.addWidget(hint)
+        top_row.addStretch(1)
+        layout.addLayout(top_row)
         self.select_all = QCheckBox("线路", header.viewport())
+        self.select_all.setStyleSheet("QCheckBox {background:transparent; color:#5B6B7F; padding-left:4px;}")
         self.select_all.setToolTip("选择全部可见管段")
         self.select_all.setAccessibleName("全选可见管段")
         self.select_all.clicked.connect(self.set_all_checked)
@@ -90,25 +112,65 @@ class PipeOverview(QWidget):
         self.table.setItemDelegateForColumn(_STATUS_COLUMN, StatusPillDelegate(self.table))
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideRight)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setAlternatingRowColors(True)
-        self.table.setMinimumHeight(110)
-        self.table.cellDoubleClicked.connect(
-            lambda row, _: self.object_requested.emit(tuple(self.table.item(row, 1).data(Qt.UserRole))))
-        layout.addWidget(self.table)
+        self.table.setMinimumHeight(140)
+        self.table.cellDoubleClicked.connect(self._open_column)
+        self._set_details_visible(False)
+        layout.addWidget(self.table, 1)
         self.batch_bar = QWidget()
         buttons = QHBoxLayout(self.batch_bar)
-        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setContentsMargins(0, 2, 0, 0)
         self.batch = QPushButton("批量设置施工参数")
+        set_role(self.batch, "primary")
         self.batch.clicked.connect(lambda: self.batch_requested.emit(self.checked_keys()))
         self.batch.setEnabled(False)
         self.table.itemChanged.connect(self._selection_changed)
         self.selection_count = QLabel("已选 0 段")
+        set_role(self.selection_count, "subtitle")
         buttons.addWidget(self.selection_count)
         buttons.addStretch(1)
         buttons.addWidget(self.batch)
         self.batch_bar.hide()
         layout.addWidget(self.batch_bar)
+
+    def _set_details_visible(self, visible):
+        for column in (8, 9, 10, 11, 12):
+            self.table.setColumnHidden(column, not visible)
+        if self._rendered is not None:
+            self._fit_columns()
+
+    def _fit_columns(self):
+        header = self.table.horizontalHeader()
+        self.table.resizeColumnsToContents()
+        visible = [col for col in range(self.table.columnCount()) if not self.table.isColumnHidden(col)]
+        for col in visible:
+            header_w = header.sectionSizeHint(col) + 8
+            content_w = self.table.columnWidth(col) + 8
+            width = max(header_w, content_w)
+            if col == 0 and self._batch_enabled:
+                width = max(width, self.select_all.sizeHint().width() + 14)
+            elif col == 1:
+                width = max(width, 100)
+            elif col in (8, 9, 10, 11, 12, 13):
+                width = min(max(width, header_w), 260)
+            self.table.setColumnWidth(col, width)
+        viewport_w = self.table.viewport().width()
+        total_w = sum(self.table.columnWidth(col) for col in visible)
+        if viewport_w > total_w and 1 in visible:
+            self.table.setColumnWidth(1, self.table.columnWidth(1) + (viewport_w - total_w))
+        self._position_select_all()
+
+    def refresh_layout(self):
+        if self._rendered is not None:
+            self._fit_columns()
+        else:
+            self._position_select_all()
 
     def checked_keys(self, *, visible_only=True):
         if not self._batch_enabled:
@@ -120,14 +182,24 @@ class PipeOverview(QWidget):
                 keys.extend(map(tuple, item.data(Qt.UserRole) or ()))
         return tuple(dict.fromkeys(keys))
 
+    def _open_column(self, row, column):
+        item = self.table.item(row, 1)
+        if item is not None:
+            key = tuple(item.data(Qt.UserRole))
+            page = "source" if column == _HEADERS.index("纵断面来源") else "special" if column == _SPECIAL_COLUMN else "general"
+            self.object_requested.emit(key)
+            self.section_requested.emit(key, page)
+
     def _position_select_all(self, *_):
         if not self._batch_enabled:
             self.select_all.hide()
             return
         header = self.table.horizontalHeader()
-        x = header.sectionViewportPosition(0) + 4
-        self.select_all.setGeometry(x, 0, max(0, header.sectionSize(0) - 5), header.height())
-        self.select_all.show()
+        x = header.sectionViewportPosition(0)
+        width = max(0, header.sectionSize(0) - 2)
+        height = header.height() or header.sizeHint().height()
+        self.select_all.setGeometry(x, 0, width, height)
+        self.select_all.setVisible(x + width > 0)
 
     def set_all_checked(self, checked, *, visible_only=True):
         if not self._batch_enabled:
@@ -169,6 +241,11 @@ class PipeOverview(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._populate()
+        QTimer.singleShot(0, self.refresh_layout)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._position_select_all()
 
     def _populate(self):
         if self._pending is None:
@@ -195,6 +272,15 @@ class PipeOverview(QWidget):
         effective = effective_pipe_sections(part for _, part in all_members)
         for (owner, source), part in zip(all_members, effective, strict=True):
             segments.setdefault((route_identity(owner), asset_root(source)), []).append((owner, part))
+        from 土石方计算.services.pipe_construction_objects import pipe_trenchless_records
+        from 土石方计算.services.earthwork_scope import trenchless_exclusions
+        excluded = trenchless_exclusions(inputs)
+        bore_counts = {}
+        for members in objects.values():
+            count = len(pipe_trenchless_records(inputs, members, excluded))
+            if count:
+                for owner, asset in members:
+                    bore_counts[(route_identity(owner), asset_root(asset))] = count
         length_overrides = length_material_batch_overrides(inputs, segments, groups=groups, include_fixed_slopes=True)
         allow_batch = sum(1 for target in segments if target in available) > 1
         self._batch_enabled = allow_batch
@@ -216,7 +302,7 @@ class PipeOverview(QWidget):
             first = next((states[key] for key in keys if key in states), None)
             prefix = members[0][0].get("station_prefix") or "K"
             bounds = (info["station_start"], info["station_end"])
-            span = " ～ ".join(format_station(n, prefix) for n in bounds) if None not in bounds else "待补"
+            span = " ～ ".join(format_station(n, prefix, fixed_precision=True) for n in bounds) if None not in bounds else "待补"
             percent, length = info["special_percent"], info["axis_length_m"]
             special = f"{len(records)} / " + (f"{percent:.1f}%" if percent is not None else "—")
             if pooled:
@@ -228,7 +314,7 @@ class PipeOverview(QWidget):
             overrides = length_overrides.get(target, ())
             slopes = _joined(excavation_slope_text(part) for part in parts)
             spaces = _joined(paired_values(part.get("construction") or {}, "working_space") for part in parts)
-            values = (first.route_name if first else target[0], building_display_name(parts[0]), span,
+            values = (first.route_name if first else target[0], building_display_name(parts[0]) + (f" · 非开挖 {bore_counts[target]} 段" if target in bore_counts else ""), span,
                       f"{length:.3f}" if length is not None else "待生成",
                       _joined(profile_source_badge(part) for part in parts),
                       _size(dimensions, "nominal_diameter_m", 1000),
@@ -254,28 +340,18 @@ class PipeOverview(QWidget):
                     item.setData(Qt.UserRole, target)
                 self.table.setItem(row, column, item)
         self._refresh_statuses(readiness, draft_members)
-        header = self.table.horizontalHeader()
-        header.setMinimumSectionSize(header.sectionSizeHint(1))
-        self.table.resizeColumnsToContents()
-        if allow_batch:
-            self.table.setColumnWidth(0, max(self.table.columnWidth(0), self.select_all.sizeHint().width() + 14))
-        self._position_select_all()
+        self._fit_columns()
         blocker.unblock()
         self._rendered, self._rendered_inputs = snapshot, inputs
         self._rendered_objects = objects
 
     def _refresh_statuses(self, readiness, draft_members):
-        names = {"ready": "可算", "partial": "部分可算", "pending": "待补资料", "excluded": "本次不计"}
+        from .workbench_readiness import object_readiness_badge
         statuses = {}
         for entry in readiness.rows:
-            label = names[entry.status]
-            if entry.status != "excluded":
-                if readiness.design_stale:
-                    label = "待更新水面线成果"
-                elif entry.awaiting_terrain:
-                    label += "，待补地形"
-                if (entry.row.route_id, entry.row.asset_id) in draft_members:
-                    label += "，有未应用修改"
+            label, _ = object_readiness_badge((entry,),design_stale=readiness.design_stale)
+            if entry.status != "excluded" and (entry.row.route_id, entry.row.asset_id) in draft_members:
+                label += "，有未应用修改"
             states = [key for key, spans in (("ready", entry.ready_spans), ("pending", entry.pending_spans),
                                              ("excluded", entry.excluded_spans)) if spans]
             statuses[entry.row.route_id, entry.row.asset_id] = label, states

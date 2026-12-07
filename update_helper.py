@@ -482,16 +482,16 @@ def _update_helper_on_completed(self, result: dict):
     user_message = (result.get("user_message") or "").strip()
     if retry_mode == updater.RETRY_MODE_FULL_PACKAGE:
         self._set_status_text(
-            "当前补丁包无法直接应用，请改用完整安装包继续更新。",
+            "请下载完整安装包继续更新。",
             tone="error",
         )
-        guidance_body = user_message or "当前安装环境与补丁包要求不一致，无法继续补丁安装。"
+        guidance_body = user_message or "当前版本需要使用完整安装包更新。"
         self._show_guidance(
             "请重新下载完整安装包",
             f"{guidance_body}\n下一步：点击下方“重新下载完整安装包”继续安装；如需排查，可先查看日志。",
         )
         self._set_footer_text("下一步：点击“重新下载完整安装包”继续安装；如需排查，可先查看日志。")
-        self.result_stage_label.setText("补丁包不适用，需下载完整安装包")
+        self.result_stage_label.setText("需要下载完整安装包")
     elif error_code == "stale_session_cleanup_failed":
         stale_message = user_message or (
             "检测到上次失败留下的临时更新文件，但当前无法清理。"

@@ -89,13 +89,7 @@ def test_open_saved_design_uses_live_defaults_and_presents_terrain_step(
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel.workflow_stack.currentIndex() == 0 and panel.terrain_figure.axes
     QTest.mouseClick(panel.workbench_calculate, Qt.LeftButton)
-    assert panel.workflow_stack.currentIndex() == 1
-    assert panel.workbench_calculate.text() == "确认算量范围 →"
-    QTest.mouseClick(panel.workbench_calculate, Qt.LeftButton)
     assert panel.workflow_stack.currentIndex() == 2
-    assert panel.result_states.currentWidget() is panel.result_preflight
-    assert panel.calculate_button.isEnabled()
-    QTest.mouseClick(panel.calculate_button, Qt.LeftButton)
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid, panel.messages.toPlainText()
     if has_empty_workbench:

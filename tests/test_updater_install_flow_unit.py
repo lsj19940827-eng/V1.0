@@ -48,7 +48,7 @@ def test_selected_proxy_failure_resumes_direct_without_probing_again(tmp_path, m
     resumed = []
     monkeypatch.setattr(updater, "_DOWNLOAD_PROXIES", [proxy, ""])
 
-    def select(source):
+    def select(source, _cancel_event=None):
         chosen.append(source)
         return proxy + source
 
@@ -76,7 +76,7 @@ def test_selected_proxy_failure_resumes_direct_without_probing_again(tmp_path, m
 def test_download_timeouts_exhaust_each_candidate_once_and_stop(tmp_path, monkeypatch):
     urls = ["https://primary.example/full.zip", "https://mirror.example/full.zip"]
     attempts = []
-    monkeypatch.setattr(updater, "_pick_fastest_url", lambda url: url)
+    monkeypatch.setattr(updater, "_pick_fastest_url", lambda url, _cancel_event=None: url)
     def timeout(url, *_args):
         attempts.append(url)
         raise TimeoutError("故障注入：连接超时")
@@ -91,7 +91,7 @@ def test_proxy_timeout_tries_direct_once_then_stops(tmp_path, monkeypatch):
     proxy = "https://proxy.example/"
     attempts = []
     monkeypatch.setattr(updater, "_DOWNLOAD_PROXIES", [proxy, ""])
-    monkeypatch.setattr(updater, "_pick_fastest_url", lambda _: proxy + url)
+    monkeypatch.setattr(updater, "_pick_fastest_url", lambda *_: proxy + url)
     def timeout(source, *_args):
         attempts.append(source)
         raise TimeoutError("故障注入：代理和直连均超时")
@@ -724,7 +724,7 @@ def test_run_update_session_falls_back_to_full_package_when_patch_mismatched(
     assert result["session"].is_patch is False
     assert (app_dir / "keep.txt").read_text(encoding="utf-8") == "full-content"
     assert (app_dir / "new.txt").read_text(encoding="utf-8") == "from-full"
-    assert any("补丁不适用，正在改用完整安装包" in text for _key, text in stage_events)
+    assert any("正在改用完整安装包" in text for _key, text in stage_events)
     assert any("正在下载完整安装包" in text for _key, text in stage_events)
 
 
@@ -839,10 +839,10 @@ def test_run_update_session_reports_patch_validation_progress(tmp_path, monkeypa
     assert "校验安装环境" in validate_messages
     assert "正在清理上次失败残留" in validate_messages
     assert "正在检查写入权限" in validate_messages
-    assert "正在校验补丁适用性（1/2）" in validate_messages
-    assert "正在校验补丁适用性（2/2）" in validate_messages
-    assert "正在解压补丁包（1/3）" in validate_messages
-    assert "正在解压补丁包（3/3）" in validate_messages
+    assert "正在检查已安装的文件（1/2）" in validate_messages
+    assert "正在检查已安装的文件（2/2）" in validate_messages
+    assert "正在解压更新文件（1/3）" in validate_messages
+    assert "正在解压更新文件（3/3）" in validate_messages
 
 
 def test_run_update_session_reports_patch_hash_progress_inside_large_file(tmp_path, monkeypatch):
@@ -874,7 +874,7 @@ def test_run_update_session_reports_patch_hash_progress_inside_large_file(tmp_pa
     assert result["success"] is True
     validate_messages = [text for key, text in stage_events if key == "validate"]
     assert any(
-        text.startswith("正在校验补丁适用性（1/1，")
+        text.startswith("正在检查已安装的文件（1/1，")
         for text in validate_messages
     )
 

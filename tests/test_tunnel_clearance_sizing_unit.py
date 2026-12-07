@@ -122,6 +122,8 @@ def test_clearance_target_sizing_rechecks_exact_three_decimal_adoption_case():
         ("target_freeboard_pct", 14.9, "净空比例"),
         ("target_freeboard_pct", 100.0, "净空比例"),
         ("Q_increased", 10.0, "加大流量"),
+        ("v_min", float("nan"), "不淤流速"),
+        ("v_max", float("inf"), "不冲流速"),
     ],
 )
 def test_clearance_target_sizing_rejects_invalid_inputs(field, value, message):

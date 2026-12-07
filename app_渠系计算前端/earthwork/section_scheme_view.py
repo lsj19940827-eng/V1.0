@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtSvgWidgets import QGraphicsSvgItem
-from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
+from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QLabel
 
 
 def pipe_cut_note(pipes):
@@ -37,7 +37,7 @@ class SectionSchemeView(QGraphicsView):
 
     COLORS = {"excavation": "#D98A73", "overburden": "#D5AA76", "bedrock": "#B68A91",
               "backfill": "#E4C472", "embankment": "#8EBBD5", "concrete": "#9AA8B3",
-              "bedding": "#C9B4D8", "pipe_wall": "#8798AC", "lining": "#81B9A4",
+              "bedding": "#F3DAA7", "pipe_wall": "#8798AC", "lining": "#81B9A4",
               "outer": "#25394B", "net_void": "#25394B"}
 
     def __init__(self, parent=None):
@@ -55,8 +55,19 @@ class SectionSchemeView(QGraphicsView):
         self.source_path = None
         self._origin_z = 0.0
         self._scale = 100.0
+        self.frame_notice = QLabel(self.viewport())
+        self.frame_notice.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.frame_notice.setStyleSheet("background:rgba(238,245,251,235);color:#284965;padding:3px 8px;border-radius:3px;")
+        self.frame_notice.move(8, 8)
+        self.frame_notice.hide()
+
+    def set_frame_notice(self, text):
+        self.frame_notice.setText(text)
+        self.frame_notice.adjustSize()
+        self.frame_notice.setVisible(bool(text))
 
     def _reset(self):
+        self.frame_notice.hide()
         self.scene().clear()
         self._renderer = None
         self.section_record = None
@@ -161,6 +172,29 @@ class SectionSchemeView(QGraphicsView):
             self._text(label, x1 + 12 / self._scale, (z1 + z2) / 2 + 7 / self._scale)
         else:
             self._text(label, (x1 + x2) / 2, z1 + 14 / self._scale, centered=True)
+
+    def _mechanical_backfill_dimensions(self, section, pipes, left, label_z):
+        from shapely.geometry import shape
+        from 土石方计算.services.network_section_calculator import _vertical_intervals
+
+        geometry = section.get("roles", {}).get("mechanical_backfill", {}).get("geometry")
+        if geometry is None:
+            return
+        region = shape(geometry)
+        color = "#4A6A43"
+        tick = 4 / self._scale
+        for index, pipe in enumerate(pipes, 1):
+            x = pipe.get("outer_top_offset", pipe.get("offset", 0.))
+            intervals = _vertical_intervals(region, x)
+            for lower, upper in intervals:
+                self._line([(x, lower), (x, upper)], color, 1.4)
+                for level in (lower, upper):
+                    self._line([(x - tick, level), (x + tick, level)], color, 1.4)
+            thickness = math.fsum(upper - lower for lower, upper in intervals)
+            pipe_label = f"第{index}根" if len(pipes) > 1 else "管顶"
+            self._text(f"机械夯填厚度（{pipe_label}正上方） {thickness:.3f} m", left, label_z,
+                       color=color, size=11)
+            label_z += 23 / self._scale
 
     def set_gate_section(self, section):
         width, height = section.get("inner_width"), section.get("inner_height")
@@ -325,6 +359,7 @@ class SectionSchemeView(QGraphicsView):
                 legend_z += 25 / self._scale
         if pipes:
             self._text(pipe_cut_note(pipes), left, legend_z + 30 / self._scale, size=11)
+            self._mechanical_backfill_dimensions(section, pipes, left, legend_z + 55 / self._scale)
         # Only actual earthwork edges outside the structural envelope are slopes.
         # Excavation-domain polygons also contain the channel wall and ground
         # fragments: annotating every edge would mislabel them as excavation.

@@ -12,7 +12,6 @@
 """
 
 import os
-import threading
 import time
 
 from PySide6.QtWidgets import (
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtGui import QFont
 
+from updater import DownloadCancellation
 from version import APP_VERSION
 
 
@@ -48,15 +48,18 @@ class CheckUpdateThread(QThread):
 class DownloadThread(QThread):
     """后台下载更新 zip，支持 cancel_event 取消"""
     progress = Signal(int, int)   # (downloaded, total)
-    finished = Signal(str)        # 文件路径
-    error = Signal(str)           # 错误信息
-    cancelled = Signal()          # 用户取消
 
     def __init__(self, url, expected_sha256: str = "", parent=None):
         super().__init__(parent)
         self.url = url
         self.expected_sha256 = expected_sha256
-        self._cancel_event = threading.Event()
+        self.path = None
+        self.error_message = ""
+        self._cancel_event = DownloadCancellation()
+
+    @property
+    def cancel_requested(self) -> bool:
+        return self._cancel_event.is_set()
 
     def cancel(self):
         self._cancel_event.set()
@@ -64,17 +67,16 @@ class DownloadThread(QThread):
     def run(self):
         try:
             from updater import download_update
-            path = download_update(
+            self.path = download_update(
                 self.url,
                 progress_callback=lambda d, t: self.progress.emit(d, t),
                 expected_sha256=self.expected_sha256,
                 cancel_event=self._cancel_event,
             )
-            self.finished.emit(path)
         except InterruptedError:
-            self.cancelled.emit()
+            self._cancel_event.set()
         except Exception as e:
-            self.error.emit(str(e))
+            self.error_message = str(e)
 
 
 # ============================================================
@@ -107,6 +109,7 @@ class UpdateDialog(QDialog):
         self._force_full_package_once = force_full_package_once
         self._check_thread = None
         self._download_thread = None
+        self._close_after_download = False
         self._active_channel = "prod"
         self._dl_start_time = 0.0      # 下载开始时间，用于速度计算
 
@@ -216,24 +219,6 @@ class UpdateDialog(QDialog):
             QPushButton:disabled { background: #B0BEC5; }
         """)
         self._btn_check.clicked.connect(self._on_check)
-        btn_layout.addWidget(self._btn_check)
-
-        self._btn_download = QPushButton("下载并更新")
-        self._btn_download.setFixedHeight(36)
-        self._btn_download.setCursor(Qt.PointingHandCursor)
-        self._btn_download.setVisible(False)
-        self._btn_download.setStyleSheet("""
-            QPushButton {
-                background: #388E3C; color: white;
-                border: none; border-radius: 6px;
-                font-size: 13px; font-weight: bold;
-                padding: 0 24px;
-            }
-            QPushButton:hover { background: #2E7D32; }
-            QPushButton:disabled { background: #A5D6A7; }
-        """)
-        self._btn_download.clicked.connect(self._on_download)
-        btn_layout.addWidget(self._btn_download)
 
         btn_layout.addStretch()
 
@@ -268,6 +253,24 @@ class UpdateDialog(QDialog):
         """)
         self._btn_close.clicked.connect(self.close)
         btn_layout.addWidget(self._btn_close)
+        btn_layout.addWidget(self._btn_check)
+
+        self._btn_download = QPushButton("立即下载更新")
+        self._btn_download.setFixedHeight(36)
+        self._btn_download.setCursor(Qt.PointingHandCursor)
+        self._btn_download.setVisible(False)
+        self._btn_download.setStyleSheet("""
+            QPushButton {
+                background: #388E3C; color: white;
+                border: none; border-radius: 6px;
+                font-size: 13px; font-weight: bold;
+                padding: 0 24px;
+            }
+            QPushButton:hover { background: #2E7D32; }
+            QPushButton:disabled { background: #A5D6A7; }
+        """)
+        self._btn_download.clicked.connect(self._on_download)
+        btn_layout.addWidget(self._btn_download)
 
         layout.addLayout(btn_layout)
 
@@ -313,7 +316,7 @@ class UpdateDialog(QDialog):
     def _download_button_text(self) -> str:
         info = self._update_info
         if not info:
-            return "下载并更新"
+            return "立即下载更新"
         if self._is_downgrade:
             if info.file_size_mb:
                 return f"下载正式版并降级 ({info.file_size_mb:.1f} MB)"
@@ -324,10 +327,10 @@ class UpdateDialog(QDialog):
             and not self._patch_failed
             and info.patch_size_mb
         ):
-            return f"下载增量补丁包 ({info.patch_size_mb:.1f} MB)"
+            return f"立即下载更新（{info.patch_size_mb:.1f} MB）"
         if info.file_size_mb:
-            return f"下载全量包 ({info.file_size_mb:.1f} MB)"
-        return "下载并更新"
+            return f"立即下载更新（{info.file_size_mb:.1f} MB）"
+        return "立即下载更新"
 
     # ---- 检查更新 ----
     def _on_check(self):
@@ -337,8 +340,7 @@ class UpdateDialog(QDialog):
         self._active_channel = "prod"
         self._btn_check.setEnabled(False)
         self._btn_check.setText("正在检查...")
-        channel_name = "正式通道"
-        self._status_label.setText(f"正在连接{channel_name}服务器...")
+        self._status_label.setText("正在连接更新服务器...")
         self._status_label.setStyleSheet("color: #1976D2; font-size: 12px;")
         self._info_text.clear()
         self._btn_download.setVisible(False)
@@ -392,13 +394,13 @@ class UpdateDialog(QDialog):
             ):
                 lines.append(
                     f"<p style='color:#1976D2; margin:2px 0;'>"
-                    f"补丁包：<b>{info.patch_size_mb:.1f} MB</b>"
-                    f"&nbsp;&nbsp;<span style='color:#999;'>（全量包 {info.file_size_mb:.1f} MB）</span></p>"
+                    f"下载大小：<b>{info.patch_size_mb:.1f} MB</b>"
+                    f"</p>"
                 )
-            if self._force_full_package_once and info.file_size_mb:
+            elif self._force_full_package_once and info.file_size_mb:
                 lines.append(
                     f"<p style='color:#E65100; margin:2px 0;'>"
-                    f"本次将直接下载全量包：<b>{info.file_size_mb:.1f} MB</b></p>"
+                    f"本次下载完整安装包：<b>{info.file_size_mb:.1f} MB</b></p>"
                 )
             elif info.file_size_mb:
                 lines.append(
@@ -432,7 +434,7 @@ class UpdateDialog(QDialog):
                 f"<h3 style='margin:0 0 4px 0;'>正式版 V{info.latest_version}</h3>",
                 f"<p style='color:#666; margin:2px 0;'>发布日期：{info.release_date}</p>",
                 "<p style='color:#E65100; margin:6px 0;'>"
-                "当前版本高于正式通道，可选择下载正式版执行降级。</p>",
+                "当前安装的版本较新，可选择安装此正式版。</p>",
             ]
             if info.file_size_mb:
                 lines.append(
@@ -461,7 +463,7 @@ class UpdateDialog(QDialog):
 
     # ---- 下载更新 ----
     def _on_download(self):
-        if not self._update_info or not self._update_info.download_url:
+        if self._download_thread is not None or not self._update_info or not self._update_info.download_url:
             return
 
         info = self._update_info
@@ -480,12 +482,12 @@ class UpdateDialog(QDialog):
             self._is_patch = True
             url = info.patch_urls
             expected_sha256 = info.patch_sha256
-            label = f"正在下载增量补丁包 ({info.patch_size_mb:.1f} MB) ..."
+            label = f"正在下载更新 ({info.patch_size_mb:.1f} MB) ..."
         else:
             self._is_patch = False
             url = info.download_urls
             expected_sha256 = info.download_sha256
-            label = f"正在下载全量包 ({info.file_size_mb:.1f} MB) ..."
+            label = f"正在下载更新 ({info.file_size_mb:.1f} MB) ..."
 
         self._btn_download.setEnabled(False)
         self._btn_download.setText("正在下载...")
@@ -494,20 +496,47 @@ class UpdateDialog(QDialog):
         self._progress_bar.setMaximum(100)
         self._progress_bar.setValue(0)
         self._progress_bar.setFormat("准备中...")
+        self._btn_cancel.setEnabled(True)
+        self._btn_cancel.setText("取消下载")
         self._btn_cancel.setVisible(True)
         self._btn_close.setVisible(False)
         self._status_label.setText(label)
         self._status_label.setStyleSheet("color: #1976D2; font-size: 12px;")
         self._dl_start_time = time.monotonic()
 
-        self._download_thread = DownloadThread(url, expected_sha256, self)
-        self._download_thread.progress.connect(self._on_download_progress)
-        self._download_thread.finished.connect(self._on_download_finished)
-        self._download_thread.error.connect(self._on_download_error)
-        self._download_thread.cancelled.connect(self._on_download_cancelled)
-        self._download_thread.start()
+        self._start_download_thread(url, expected_sha256)
+
+    def _start_download_thread(self, url, expected_sha256: str):
+        thread = DownloadThread(url, expected_sha256, self)
+        self._download_thread = thread
+        thread.progress.connect(self._on_download_progress)
+        thread.finished.connect(self._on_download_stopped)
+        thread.start()
+
+    def _on_download_stopped(self):
+        thread = self._download_thread
+        self._download_thread = None
+        thread.deleteLater()
+        if thread.cancel_requested:
+            if thread.path:
+                # 取消可能发生在文件下载完毕、结果尚未交给界面时。
+                try:
+                    os.remove(thread.path)
+                    os.rmdir(os.path.dirname(thread.path))
+                except OSError:
+                    pass
+            if self._close_after_download:
+                self.reject()
+            else:
+                self._on_download_cancelled()
+        elif thread.path:
+            self._on_download_finished(thread.path)
+        else:
+            self._on_download_error(thread.error_message)
 
     def _on_download_progress(self, downloaded: int, total: int):
+        if self._download_thread is None or self._download_thread.cancel_requested:
+            return
         if total > 0:
             pct = int(downloaded * 100 / total)
             self._progress_bar.setMaximum(100)
@@ -551,18 +580,20 @@ class UpdateDialog(QDialog):
         self._btn_download.setEnabled(True)
         self._btn_download.setStyleSheet("""
             QPushButton {
-                background: #D32F2F; color: white;
+                background: #1976D2; color: white;
                 border: none; border-radius: 6px;
                 font-size: 13px; font-weight: bold;
                 padding: 0 24px;
             }
-            QPushButton:hover { background: #C62828; }
+            QPushButton:hover { background: #125EA8; }
         """)
         self._btn_download.clicked.disconnect()
         self._btn_download.clicked.connect(self._on_install)
 
     def _on_download_cancelled(self):
         """用户点取消后恢复 UI"""
+        self._btn_cancel.setEnabled(True)
+        self._btn_cancel.setText("取消下载")
         self._progress_bar.setVisible(False)
         self._btn_cancel.setVisible(False)
         self._btn_close.setVisible(True)
@@ -574,9 +605,10 @@ class UpdateDialog(QDialog):
 
     def _on_cancel(self):
         """点击取消按钮"""
-        if self._download_thread and self._download_thread.isRunning():
+        if self._download_thread is not None and not self._download_thread.cancel_requested:
             self._btn_cancel.setEnabled(False)
             self._btn_cancel.setText("正在取消...")
+            self._status_label.setText("正在取消下载...")
             self._download_thread.cancel()
 
     def _on_download_error(self, error_msg: str):
@@ -584,25 +616,16 @@ class UpdateDialog(QDialog):
         if self._is_patch and self._update_info and self._update_info.download_url:
             self._is_patch = False
             self._patch_failed = True
-            self._status_label.setText("补丁包下载失败，正在切换到全量包...")
+            self._status_label.setText("下载失败，正在切换完整安装包重试...")
             self._status_label.setStyleSheet("color: #E65100; font-size: 12px;")
             self._progress_bar.setValue(0)
             self._progress_bar.setFormat("准备中...")
             self._dl_start_time = time.monotonic()
             info = self._update_info
             self._btn_download.setText(
-                f"正在下载全量包 ({info.file_size_mb:.1f} MB) ..."
+                f"正在下载更新 ({info.file_size_mb:.1f} MB) ..."
             )
-            self._download_thread = DownloadThread(
-                self._update_info.download_urls,
-                self._update_info.download_sha256,
-                self,
-            )
-            self._download_thread.progress.connect(self._on_download_progress)
-            self._download_thread.finished.connect(self._on_download_finished)
-            self._download_thread.error.connect(self._on_download_error)
-            self._download_thread.cancelled.connect(self._on_download_cancelled)
-            self._download_thread.start()
+            self._start_download_thread(info.download_urls, info.download_sha256)
             return
 
         # 全量包也失败
@@ -620,12 +643,14 @@ class UpdateDialog(QDialog):
         # 下次点重试跳过 patch（已失败）
         self._patch_failed = True
 
-    def closeEvent(self, event):
-        """关闭时若正在下载，先取消再关闭"""
-        if self._download_thread and self._download_thread.isRunning():
-            self._download_thread.cancel()
-            self._download_thread.wait(3000)
-        super().closeEvent(event)
+    def reject(self):
+        """关闭或按 Esc 时取消下载，线程退出后关闭窗口。"""
+        if self._download_thread is not None:
+            self._close_after_download = True
+            self._on_cancel()
+            return
+        self._close_after_download = False
+        super().reject()
 
     def _is_project_dirty(self) -> bool:
         parent = self.parent()
@@ -634,10 +659,10 @@ class UpdateDialog(QDialog):
 
     def _confirm_save_before_install(self) -> bool:
         """询问用户是否先保存项目再继续安装。"""
-        title = "保存后继续安装"
+        title = "保存项目并重启降级" if self._is_downgrade else "保存项目并重启更新"
         content = (
             "检测到当前项目还有未保存修改。\n\n"
-            "是否先保存项目，然后继续安装已经下载好的更新包？"
+            "保存当前项目后，将关闭程序并安装已下载的更新。"
         )
         try:
             from app_渠系计算前端.styles import fluent_question
@@ -647,7 +672,7 @@ class UpdateDialog(QDialog):
                     self,
                     title,
                     content,
-                    yes_text="保存并继续安装",
+                    yes_text=title,
                     no_text="稍后再说",
                 )
             )
@@ -656,7 +681,7 @@ class UpdateDialog(QDialog):
             box.setWindowTitle(title)
             box.setText(content)
             box.setIcon(QMessageBox.Question)
-            save_button = box.addButton("保存并继续安装", QMessageBox.AcceptRole)
+            save_button = box.addButton(title, QMessageBox.AcceptRole)
             box.addButton("稍后再说", QMessageBox.RejectRole)
             box.setDefaultButton(save_button)
             box.exec()
@@ -731,36 +756,13 @@ class UpdateDialog(QDialog):
     def _on_install(self):
         if not self._zip_path:
             return
+        save_confirmation = self._is_project_dirty()
         if not self._validate_before_install():
             return
-
-        if self._is_downgrade:
-            title_text = "确认降级安装"
-            body_text = (
-                "将安装正式版并覆盖当前版本（降级）。\n\n"
-                "请确认已备份项目并保存所有工作，点击「确定」继续。"
-            )
-        else:
-            title_text = "确认安装更新"
-            body_text = "安装更新需要关闭程序，请确保已保存所有工作。\n\n点击「确定」立即关闭并更新。"
-
-        try:
-            from qfluentwidgets import MessageBox as FluentMessageBox
-            w = FluentMessageBox(
-                title_text,
-                body_text,
-                self,
-            )
-            if not w.exec():
-                return
-        except Exception:
-            from PySide6.QtWidgets import QMessageBox
-            ret = QMessageBox.question(
-                self, "确认更新",
-                body_text,
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if ret != QMessageBox.Yes:
+        if not save_confirmation:
+            from app_渠系计算前端.styles import fluent_question
+            action = "重启并降级" if self._is_downgrade else "重启并更新"
+            if not fluent_question(self, action, "关闭当前程序并安装已下载的版本？", action, "取消"):
                 return
 
         from updater import create_update_session, launch_updater_and_exit

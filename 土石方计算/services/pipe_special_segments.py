@@ -152,7 +152,7 @@ def _resolve_positioned_pipe_spans(scope, start, end, prefix):
     if end <= start:
         raise ValueError("终点桩号须大于起点桩号")
     if start < first - _STATION_TOLERANCE or end > last + _STATION_TOLERANCE:
-        interval = f"{format_station(first, prefix)} ～ {format_station(last, prefix)}"
+        interval = f"{format_station(first, prefix, fixed_precision=True)} ～ {format_station(last, prefix, fixed_precision=True)}"
         object_name = "倒虹吸" if all(group["section_type"] == "circular_siphon" for group in groups) else "管道"
         raise ValueError(f"起止桩号须位于当前{object_name}范围 {interval}")
     pieces = [
@@ -181,7 +181,7 @@ def _resolve_positioned_pipe_spans(scope, start, end, prefix):
         for left, right in gaps:
             if not any(trenchless_range_covered(scope.exclusions, owner, left, right, allow_partial=True)
                        for owner in scope.owners.values()):
-                interval = f"{format_station(left, prefix)} ～ {format_station(right, prefix)}"
+                interval = f"{format_station(left, prefix, fixed_precision=True)} ～ {format_station(right, prefix, fixed_precision=True)}"
                 raise ValueError(f"{interval} 未匹配明挖或已知非开挖区段，请核对起止桩号")
     specification = _positioned_specification(spans[0])
     if any(_positioned_specification(span) != specification for span in spans[1:]):
@@ -218,7 +218,7 @@ def _validate_open_cut_row(start, end, non_open_cut, prefix):
         instruction = "所填范围包含", "请按两侧明挖范围分行填写"
         missing = None
     if blocked:
-        intervals = "、".join(f"{format_station(left, prefix)} ～ {format_station(right, prefix)}"
+        intervals = "、".join(f"{format_station(left, prefix, fixed_precision=True)} ～ {format_station(right, prefix, fixed_precision=True)}"
                              for left, right in blocked)
         location, action = instruction
         raise ValueError(f"{location}非开挖区段 {intervals}，{action}")
@@ -325,7 +325,8 @@ def _open_joint_mode(inputs, group, edited, activate_length):
 
 
 def save_pipe_segment(inputs, group_id, *, mode=None, scheme=None, start=None, end=None,
-                      quantity=None, overrides=None, editing=None, remove=False, percent_basis=None):
+                      quantity=None, overrides=None, editing=None, remove=False, percent_basis=None,
+                      restored_record_id=None):
     group = _group(inputs, group_id)
     if not any(is_special_pipe_object(part) for part in group["parts"]):
         raise ValueError("请选择有压管道、圆管涵或倒虹吸")
@@ -359,6 +360,10 @@ def save_pipe_segment(inputs, group_id, *, mode=None, scheme=None, start=None, e
     rows = [deepcopy(row) for row in group["rows"] if row["record_id"] != editing] if group["mode"] == "length" else []
     if unlocated:
         row = {"scheme_id": scheme["scheme_id"], "scheme_snapshot": scheme, "overrides": overrides or {}}
+        if restored_record_id is not None:
+            if any(existing.get("record_id") == restored_record_id for existing in rows):
+                raise ValueError("这条特殊段已恢复")
+            row["record_id"] = restored_record_id
         if old and old["mode"] != "station":
             row["record_id"] = editing
         if mode == "ratio":

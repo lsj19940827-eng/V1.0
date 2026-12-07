@@ -82,9 +82,9 @@ def test_silent_stage_feedback_does_not_invent_percentage_or_completion(ui, monk
     clock[0] += 16
     feedback._tick()
     assert feedback.elapsed_label.text() == "已用 16秒"
-    assert not feedback.waiting_label.isHidden()
-    assert "未返回新进度" in feedback.waiting_label.text()
-    assert feedback.bar.maximum() == 0
+    assert not feedback.message_label.isHidden()
+    assert "2/10 张断面" in feedback.message_label.text()
+    assert feedback.bar.text() == "40%"
     feedback.update_progress("convergence", 1., "本轮完成，正在校核")
     assert feedback.active and feedback.bar.maximum() == 0
     # Delivery is part of the same operation and keeps the elapsed time.
@@ -98,6 +98,7 @@ def test_silent_stage_feedback_does_not_invent_percentage_or_completion(ui, monk
     assert feedback.elapsed_label.text() == "已用 0秒"
     assert feedback.bar.maximum() == 0
     feedback.succeed("文件已保存")
+    assert feedback.elapsed_label.text() == "耗时 0秒"
     assert feedback.bar.value() == 100 and not feedback.active
 
 
@@ -147,6 +148,13 @@ def test_one_click_finishes_only_after_real_saved_delivery_and_readback(ui, terr
     assert "成果保存" in panel.feedback.state_label.text()
     assert "数量已算好" in panel.feedback.message_label.text()
     assert panel.progress.maximum() == 0 and not panel.open_delivery_button.isEnabled()
+    panel.result_tabs.setCurrentIndex(2)
+    panel.station_spin.setValue(103.421)
+    assert panel.query_button.isEnabled()
+    QTest.mouseClick(panel.query_button, Qt.LeftButton)
+    wait_for(app, lambda: not panel.review_runner.isRunning())
+    assert panel._records[0]["station"] == pytest.approx(103.421)
+    assert panel.runner.isRunning() and not panel.import_button.isEnabled()
     gate.set()
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid and not panel.feedback.active
@@ -155,6 +163,12 @@ def test_one_click_finishes_only_after_real_saved_delivery_and_readback(ui, terr
     directory = Path(panel.last_delivery_path)
     assert (directory / "工程量.xlsx").is_file()
     assert (directory / "施工断面.dxf").is_file()
+    from PySide6.QtGui import QDesktopServices
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())) or True)
+    panel.result_files_table.cellDoubleClicked.emit(0, 0)
+    panel.result_files_table.cellWidget(0, 2).click()
+    assert opened == [directory / "工程量.xlsx"] * 2
     manifest = workbench_delivery.read_delivery_manifest(directory)
     assert manifest["status"] == "READY"
     reopened = create()
@@ -162,7 +176,9 @@ def test_one_click_finishes_only_after_real_saved_delivery_and_readback(ui, terr
                         lambda *args: (str(directory / "工程量.xlsx"), ""))
     QTest.mouseClick(reopened.load_button, Qt.LeftButton)
     wait_for(app, lambda: not reopened.runner.isRunning())
-    assert "工程资料读取完成" in reopened.feedback.state_label.text()
+    wait_for(app, lambda: not reopened.map_terrain_runner.isRunning())
+    assert reopened._tin is not None
+    assert "完成" in reopened.feedback.state_label.text()
     assert not reopened.feedback.active and reopened.progress.value() == 100
     assert reopened._valid
     assert reopened._result["excavation_volume"] == panel._result["excavation_volume"]
@@ -186,12 +202,13 @@ def test_export_failure_has_recovery_message_and_keeps_calculated_quantities(ui,
     assert panel.feedback.isVisible()
     assert not panel.feedback.active and panel.progress.value() == 0
     assert "未完成" in panel.feedback.state_label.text()
-    assert "已计算数量保留，可重新导出" in panel.feedback.message_label.text()
+    assert "当前计算结果已保留" in panel.feedback.message_label.text()
+    assert "重新保存" in panel.feedback.message_label.text()
     assert panel.calculate_button.isEnabled()
     assert not panel.last_delivery_path and panel.open_delivery_button is panel.file_delivery_button
     assert "已保存" not in panel.results_settings_note.text()
     assert panel.file_delivery_button.text() == "保存全部成果"
-    assert panel.result_tabs.currentIndex() == 2
+    assert panel.result_tabs.currentIndex() == 3
     assert panel._result_setting_mode == "delivery"
     calculated = panel._result
 
@@ -208,7 +225,7 @@ def test_export_failure_has_recovery_message_and_keeps_calculated_quantities(ui,
     assert panel._result is calculated
     assert (Path(panel.last_delivery_path) / "工程量.xlsx").is_file()
     assert Path(panel.last_delivery_path).parent == target
-    assert panel.result_tabs.currentIndex() == 2
+    assert panel.result_tabs.currentIndex() == 0
     assert panel.file_delivery_button.text() == "打开成果目录"
 
 
@@ -234,13 +251,11 @@ def test_changed_design_points_to_current_source_and_keeps_history(
     app.processEvents()
 
     assert not panel.runner.isRunning() and panel._result is result and not panel._valid
-    assert panel.workflow_stack.currentIndex() == 0 and panel.import_button.isVisible()
-    assert panel.design_stale_label.isVisible() and panel.import_button.property("sourcePrimary")
+    assert panel.workflow_stack.currentIndex() == 2 and panel.upstream_button.isVisible()
+    assert ("同步当前工程" if updated_result_ready else "查看设计资料") in panel.upstream_button.text()
+    assert "读取水面线成果" in panel.messages.toPlainText()
     assert not panel.file_delivery_button.isEnabled()
-    assert not warnings
-    (level, title, message), = notifications
-    assert level == "warning" and title == "设计资料待更新" and "读取水面线成果" in message
-    assert ("已有更新" if updated_result_ready else "完成水面线计算后") in message
+    assert not warnings and not notifications
 
 
 def test_station_input_locates_unique_measured_section_on_same_route(
@@ -262,7 +277,7 @@ def test_station_input_locates_unique_measured_section_on_same_route(
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid
     panel._navigate_workflow(2, prepare=False)
-    panel.result_tabs.setCurrentIndex(1)
+    panel.result_tabs.setCurrentIndex(2)
     panel.table.selectRow(0)
     panel.station_spin.setValue(110.)
     QTest.mouseClick(panel.query_button, Qt.LeftButton)
@@ -296,7 +311,7 @@ def test_unopenable_or_replaced_delivery_keeps_export_available(
     manifest.write_text(json.dumps(matching), encoding="utf8")
     panel.last_delivery_path = str(directory)
     panel._navigate_workflow(2, prepare=False)
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: False)
     QTest.mouseClick(panel.file_delivery_button, Qt.LeftButton)
     assert panel.last_delivery_path == str(directory)
@@ -336,7 +351,7 @@ def test_single_export_saves_another_copy_only_when_the_target_is_occupied(
     monkeypatch.setattr(section_exporter, "export_section_result", check_sharing)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(target), "Excel 文件 (*.xlsx)"))
     panel._navigate_workflow(2, prepare=False)
-    panel.result_tabs.setCurrentIndex(2)
+    panel.result_tabs.setCurrentIndex(3)
     held_file = target.open("rb") if output_occupied and os.name == "nt" else nullcontext()
     with held_file:
         panel.choose_result_export("quantities")
@@ -350,7 +365,7 @@ def test_single_export_saves_another_copy_only_when_the_target_is_occupied(
         assert str(calls[1]) in panel.feedback.message_label.text()
     else:
         assert calls == [target]
-        assert "导出未完成" in panel.feedback.message_label.text()
+        assert "成果文件无法写入" in panel.feedback.message_label.text()
 
 
 def test_one_click_keeps_verified_delivery_when_a_drawing_cannot_be_generated(ui, terrain_file, tmp_path, monkeypatch):
@@ -376,10 +391,12 @@ def test_one_click_keeps_verified_delivery_when_a_drawing_cannot_be_generated(ui
     QTest.mouseClick(panel.calculate_button, Qt.LeftButton)
     wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._valid and not warnings
-    assert panel.result_tabs.currentIndex() == 2
+    assert panel.result_tabs.currentIndex() == 0
+    panel.result_tabs.setCurrentIndex(3)
     assert panel.file_delivery_button.text() == "打开成果目录"
     assert panel.retry_delivery_button.isVisible()
     assert panel.retry_delivery_button.text() == "重新生成完整成果"
+    assert not panel.feedback._success_timer.isActive() and panel.feedback.dismiss.isVisible()
     assert "1 份图纸待补导" in panel.feedback.message_label.text()
     delivery = Path(panel.last_delivery_path)
     manifest = read_delivery_manifest(delivery)
@@ -398,7 +415,7 @@ def test_one_click_keeps_verified_delivery_when_a_drawing_cannot_be_generated(ui
     assert "开口线读回校核失败" in reopened.result_files_table.item(2, 1).text()
 
     monkeypatch.setattr(workbench_drawings, "save_dxf", make_drawing)
-    reopened.result_tabs.setCurrentIndex(2)
+    reopened.result_tabs.setCurrentIndex(3)
     previous_result = reopened._result
     assert reopened.retry_delivery_button.isVisibleTo(reopened.result_tabs)
     QTest.mouseClick(reopened.retry_delivery_button, Qt.LeftButton)

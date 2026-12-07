@@ -50,9 +50,9 @@ def test_channel_secondary_fields_follow_the_last_common_field(ui):
     panel.show()
     _open_object(app, panel, panel._section_preparation().rows[0])
     editor = panel._section_workspace
-    for widget in (editor, editor.workspace_body_scroll.viewport(), editor.parameter_scroll.widget()):
-        assert widget.grab().toImage().pixelColor(1, 1).name() == "#ffffff"
-    form = editor.parameter_scroll.widget().layout()
+    parameter_surface = editor.parameter_scroll.widget()
+    assert parameter_surface.grab().toImage().pixelColor(1, 1).name() == "#ffffff"
+    form = parameter_surface.layout()
     toggle = editor._extra_parameters
     split, _ = form.getWidgetPosition(toggle)
     for path in ("section.base_thickness", "section.wall_thickness_left", "section.wall_thickness_right"):
@@ -77,7 +77,8 @@ def test_pipe_station_row_fits_a_narrow_scrolling_sidebar(ui):
     row = panel._section_preparation().rows[0]
     _open_object(app, panel, row)
     item = panel._preparation_items[row.route_id, row.asset_id]
-    assert item.data(0, _BADGE_ROLE) == "真实纵断面"
+    assert item.data(0, _BADGE_ROLE) == panel.pipe_header.badge.text()
+    assert "真实纵断面" in panel.pipe_span.text()
     assert panel.pipe_general.parameter_scroll.widget().grab().toImage().pixelColor(1, 1).name() == "#ffffff"
     panel.pipe_tabs.setCurrentIndex(2)
     page = panel.pipe_segments
@@ -150,7 +151,7 @@ def test_channel_and_pipe_changes_stay_with_their_owner_on_leaving(ui, monkeypat
     app.processEvents()
     rows = {row.name: row for row in panel._section_preparation().rows}
     baseline = serialize_inputs(panel._inputs)
-    field = "construction.working_space_left"
+    field = "construction.excavation_slope_left"
 
     _open_object(app, panel, rows["明渠-梯形"])
     editor = panel._section_workspace
@@ -159,18 +160,13 @@ def test_channel_and_pipe_changes_stay_with_their_owner_on_leaving(ui, monkeypat
     QTest.keyClicks(channel_width, "0.43")
     assert editor.has_pending_draft()
 
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: pytest.fail("浏览对象不应询问草稿"))
     _open_object(app, panel, rows["有压管道"])
     pipe_width = panel.pipe_general.edits[field]
     pipe_width.selectAll()
     QTest.keyClicks(pipe_width, "0.67")
     assert panel.pipe_general.first_unapplied_edit()
 
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "stay")
-    _open_object(app, panel, rows["定向钻"])
-    assert panel.section_views.currentWidget() is panel.pipe_page
-    assert pipe_width.text() == "0.67"
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "discard")
     _open_object(app, panel, rows["定向钻"])
     assert panel.section_views.currentWidget() is panel.section_object_summary
     _open_object(app, panel, rows["明渠-梯形"])
@@ -178,15 +174,13 @@ def test_channel_and_pipe_changes_stay_with_their_owner_on_leaving(ui, monkeypat
     assert panel._section_workspace._parameter_edits[field].text() == "0.43"
     _open_object(app, panel, rows["有压管道"])
     assert panel.section_views.currentWidget() is panel.pipe_page
-    assert panel.pipe_general.edits[field].text() != "0.67"
-    _type(panel.pipe_general.edits[field], "0.67")
-
-    panel.pipe_general.save_button.click()
+    assert panel.pipe_general.edits[field].text() == "0.67"
+    assert panel._require_applied_workspace(apply_all=True)
     _open_object(app, panel, rows["明渠-梯形"])
     editor = panel._section_workspace
     assert editor._parameter_edits[field].text() == "0.43"
     assert not editor.has_pending_draft()
-    adopted = {asset["name"]: asset["construction"]["working_space_left"]
+    adopted = {asset["name"]: asset["construction"]["excavation_slope_left"]
                for _, asset in panel._all_assets()}
     assert adopted == {"明渠-梯形": .43, "有压管道": .67}
     assert serialize_inputs(panel._inputs)["excluded"] == baseline["excluded"]
@@ -284,7 +278,7 @@ def test_channel_flow_sections_restore_interrupted_draft_and_apply_the_selected_
     assert (first.flow_section, second.flow_section) == ("第1流量段", "第2流量段")
     _open_object(app, panel, first)
     editor = panel._section_workspace
-    path = "construction.working_space_left"
+    path = "construction.excavation_slope_left"
     editor.channel_tabs.setCurrentIndex(1)
     _type(editor._parameter_edits[path], "0.43")
     editor.start_edit.setText("2")
@@ -301,7 +295,7 @@ def test_channel_flow_sections_restore_interrupted_draft_and_apply_the_selected_
     assert editor.apply_button.isEnabled()
     editor.apply_button.click()
     changed = [asset for _, asset in restored._all_assets()
-               if asset["construction"].get("working_space_left") == .43]
+               if asset["construction"].get("excavation_slope_left") == .43]
     assert [(asset["flow_section"], asset["station_start"], asset["station_end"])
             for asset in changed] == [("1", 2., 8.)]
     _open_object(app, restored, second)
@@ -346,8 +340,10 @@ def test_gate_workspace_reference_calculator_and_applied_quantities(ui, monkeypa
     wall.selectAll()
     QTest.keyClick(wall, Qt.Key_Backspace)
     wall.editingFinished.emit()
+    assert wall.text() == "" and not page.apply_button.isEnabled()
+    page.restore_button.click()
     assert wall.text() == "0.54"
-    assert "K0+103 ～ K0+107" in page.span.text()
+    assert "K0+103.000 ～ K0+107.000" in page.span.text()
 
     monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
     _open_object(app, panel, gate_rows["分水闸"])
@@ -355,7 +351,7 @@ def test_gate_workspace_reference_calculator_and_applied_quantities(ui, monkeypa
     assert page.calculator.fields["flow"].text() == "2.0"
     assert page.calculator.fields["roughness"].text() == "0.016"
     assert page.calculator.fields["increase_percent"].text() == "30.0"
-    assert float(page.edits["section.inner_width"].text()) > 0
+    assert page.edits["section.inner_width"].text() == ""
     assert page.edits["section.base_thickness"].text() == "0.465"
     _type(page.calculator.fields["increase_percent"], "35")
     page.calculator.calculate_button.click()
@@ -368,7 +364,8 @@ def test_gate_workspace_reference_calculator_and_applied_quantities(ui, monkeypa
     _open_object(app, panel, gate_rows["进水闸"])
     assert float(page.edits["construction.gate_length"].text()) == 4.
     assert float(page.edits["construction.gate_lining_multiplier"].text()) == 2.
-    assert panel._gate_entry("N", "G1")[1]["construction"]["gate_length"] == 4.
+    assert panel.gate_page.first_draft() == ("N", "G1")
+    assert "gate_length" not in panel._gate_entry("N", "G1")[1]["construction"]
     restored = create()
     restored.from_project_dict(panel.to_project_dict())
     assert restored.section_views.currentWidget() is restored.gate_page
@@ -410,6 +407,7 @@ def test_gate_prefill_follows_water_profile_lining_after_refresh(ui):
     page = panel.gate_page
     assert page.edits["section.base_thickness"].text() == "0.48"
     _type(page.edits["construction.gate_length"], "4")
+    page.same_walls.setChecked(False)
     _type(page.edits["section.wall_thickness_left"], "0.61")
     page.apply_button.click()
 

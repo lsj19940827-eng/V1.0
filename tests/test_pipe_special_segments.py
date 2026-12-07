@@ -295,7 +295,7 @@ def test_editor_draft_context_ratio_save_and_cancel(app):
     assert w.summary.isHidden()
     app.processEvents()
     assert w.comparison.model.isVisible() and not w.comparison.source.isVisible()
-    w.comparison.tabs.setCurrentIndex(1)
+    w.comparison.tabs.setCurrentIndex(2)
     assert w.comparison.source.isVisible() and not w.comparison.model.isVisible()
     w.comparison.tabs.setCurrentIndex(0)
     assert w.edits["start"].height() >= 30 and w.save_button.visibleRegion().boundingRect().height() >= 30
@@ -499,8 +499,12 @@ def test_special_parameterized_section_enlargement_keeps_live_drawing_and_edits(
     app.processEvents()
     assert dialog.view._details[path][1] == "b1 0.48 m" and dialog.view._details[path][1] != before
     dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save).click()
-    assert widget._draft()["overrides"][path] == .48
-    assert embedded._details[path][1] == "b1 0.48 m"
+    assert dialog.isVisible() and dialog.message.text() and not dialog.isModal()
+    widget.edits["length"].setText("10")
+    dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save).click()
+    record, = segment_records(group(widget._inputs))
+    assert record["overrides"][path] == .48 and record["length"] == 10
+    assert not dialog.isVisible()
     widget.close()
 
 
@@ -547,7 +551,7 @@ def test_new_positioned_segment_matches_the_third_open_cut_range_from_chainage(a
     widget.edits["end"].setText("K0+044")
     assert widget._group()["asset_id"] == "after"
     assert set(widget.unapplied_member_keys()) == {members[-1]}
-    assert "K0+042 ～ K0+044" in widget.summary.text()
+    assert "K0+042.000 ～ K0+044.000" in widget.summary.text()
     assert widget.save(), widget.error.text()
     assert [(record["start"], record["end"]) for record in widget._records] == [(42, 44)]
 
@@ -583,9 +587,11 @@ def test_station_rows_preserve_a_later_draft_and_unlock_after_removal(app):
     try:
         widget.set_context(inputs, *identity)
         widget.open_add()
-        assert len(widget.station_edits) == 1
+        assert len(widget.station_edits) == 1 and widget.station_remove_buttons[0].isHidden()
         widget.add_station_row_button.click()
+        assert not widget.station_remove_buttons[0].isHidden()
         widget.station_edits[1]["start"].setText("5")
+        assert widget.station_edits[1]["end"].property("ewInvalid")
         assert not widget.modes["length"].isEnabled() and not widget.modes["ratio"].isEnabled()
         assert widget.first_unapplied_edit() == identity
         widget.station_edits[1]["end"].setText("10")
@@ -626,8 +632,8 @@ def test_station_rows_preserve_a_later_draft_and_unlock_after_removal(app):
 
 
 @pytest.mark.parametrize("field, station, interval", [
-    ("start", "12", "K0+010 ～ K0+020"),
-    ("end", "34", "K0+030 ～ K0+040"),
+    ("start", "12", "K0+010.000 ～ K0+020.000"),
+    ("end", "34", "K0+030.000 ～ K0+040.000"),
 ])
 def test_station_row_accepts_an_endpoint_inside_a_crossing_after_the_other_endpoint_is_filled(app, field, station, interval):
     from app_渠系计算前端.earthwork.pipe_special_segments import PipeSpecialSegmentsWidget
@@ -680,7 +686,7 @@ def test_station_batch_previews_crossings_and_rejects_conflicting_explicit_rows(
         assert re.search(r"第\s*2\s*行", widget.error.text())
 
         second["end"].setText("42")
-        crossing = "K0+030 ～ K0+040"
+        crossing = "K0+030.000 ～ K0+040.000"
         assert f"已自动跳过 {crossing} 顶管段" in widget.summary.text()
         assert set(widget.unapplied_member_keys()) == {("route", "before"), ("route", "middle"), ("route", "after")}
         assert widget.save_button.isEnabled()
@@ -896,7 +902,7 @@ def test_positioned_span_reports_unknown_gap_and_mixed_pipe_size():
     route, parts = mixed_inputs()
     route["assets"] = parts
     inputs = {"networks": [route]}
-    with pytest.raises(ValueError, match="K0\\+010 ～ K0\\+020"):
+    with pytest.raises(ValueError, match=r"K0\+010\.000 ～ K0\+020\.000"):
         positioned_pipe_spans(inputs, list_special_material_groups(inputs), 5., 25.)
     route, parts = mixed_inputs()
     parts[1]["section"].update(inner_diameter=1.2, outer_diameter=1.4)

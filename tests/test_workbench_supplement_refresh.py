@@ -7,7 +7,7 @@ from test_section_workbench_ui import ui
 from tests.test_aqueduct_frame_generation import layout, terrain
 from 土石方计算.services.aqueduct_frames import generate_aqueduct_frames, validate_aqueduct_frame_generation
 from 土石方计算.services.contracts import ConstructionInputError
-from 土石方计算.services.drawing_bindings import _slice
+from 土石方计算.services.asset_field_paths import _slice
 from 土石方计算.services.pipe_dimensions import normalize_pipe_dimensions
 from 土石方计算.services.workbench_calculator import calculate_workbench
 

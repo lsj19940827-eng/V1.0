@@ -8,7 +8,7 @@ import pytest
 
 from app_渠系计算前端.earthwork.project_resources import prepare_project_resources, restore_project_resources, _hash_file
 from app_渠系计算前端.earthwork.project_state import normalize_earthwork_payload
-from app_渠系计算前端.project_codec import ProjectCodec
+from app_渠系计算前端.project_codec import ProjectCodec, ProjectFormatError
 
 
 def sample_project(tmp_path):
@@ -192,3 +192,36 @@ def test_siphon_axis_file_moves_with_draft_and_calculated_snapshot(tmp_path, mon
     assert _hash_file(restored_sources[0]["path"]) == source["sha256"]
     restored_sources[0]["sha256"] = "a" * 64
     assert input_hash(restored["inputs"], terrain) != result["input_hash"]
+
+
+def test_project_normalization_preserves_independent_inputs():
+    saved = {"schema_version": "1.0", "independent": {"schema_version": "1.0",
+             "line_rows": [["0","1","",""], ["","","",""]]}}
+    source = {"version":"2.0", "earthwork_panel":saved, "future_annotation":{"note":"原样"}}
+    before = deepcopy(source)
+    normalized = ProjectCodec.normalize(source)
+    assert source == before
+    assert normalized["earthwork_panel"]["independent"] == saved["independent"]
+    assert ProjectCodec.normalize(normalized) == normalized
+    assert normalized["future_annotation"] == source["future_annotation"]
+@pytest.mark.parametrize("independent", [[], {"schema_version":"9.0"}])
+def test_bad_independent_block_is_rejected_before_project_ui_restore(independent):
+    with pytest.raises(ProjectFormatError):
+        ProjectCodec.normalize({"version":"2.0", "earthwork_panel":{
+            "schema_version":"1.0","assets":[],"independent":independent}})
+
+
+@pytest.mark.parametrize("field,bad_value", [
+    ("section_source","unknown"), ("section_source",None), ("section_source",False),
+    ("use_linear_grades","false"), ("use_linear_grades",1), ("use_linear_grades",None),
+    ("use_site_grades","true"), ("use_site_grades",0), ("use_site_grades",None),
+])
+def test_invalid_saved_modes_are_rejected(field, bad_value):
+    incoming = dict({field:bad_value, "line_rows":[[0,0,0,1],[10,10,0,1]],
+                     "terrain_path":"不应载入.json", "last_result":None})
+    source = {"version":"2.0", "earthwork_panel":{
+        "schema_version":"1.0", "assets":[], "independent":incoming}}
+    untouched = deepcopy(source)
+    with pytest.raises(ProjectFormatError):
+        ProjectCodec.normalize(source)
+    assert source == untouched

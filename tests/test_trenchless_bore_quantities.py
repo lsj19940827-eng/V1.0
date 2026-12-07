@@ -83,9 +83,9 @@ def test_imported_bore_only_project_delivers_without_terrain(tmp_path, monkeypat
         assert "计量说明" not in headers
         bores = {row[1]: dict(zip(headers, row)) for row in rows}
         assert bores["穿路一"]["施工方式"] == "定向钻" and bores["穿路二"]["施工方式"] == "顶管"
-        assert [row["公称直径mm"] for row in bores.values()] == [700, 700]
+        assert [row["公称直径（mm）"] for row in bores.values()] == [700, 700]
         assert {name: row["线路"] for name, row in bores.items()} == {"穿路一": "东支管", "穿路二": "有压管道线路"}
-        assert {name: row["洞挖量m³"] for name, row in bores.items()} == pytest.approx(quantities)
+        assert {name: row["洞挖量（m³）"] for name, row in bores.items()} == pytest.approx(quantities)
     finally:
         workbook.close()
     manifest = read_delivery_manifest(delivery)

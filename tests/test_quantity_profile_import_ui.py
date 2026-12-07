@@ -8,11 +8,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QLabel
 
-from test_section_workbench_ui import ui, inputs, profile_controls
+from test_section_workbench_ui import ui, inputs, profile_controls, import_profile_file, confirm_profile
 from 土石方计算.services.design_profiles import evaluate_profile
 
 
-def write_profile(path, points, units=1):
+def write_profile(path, points, units=6):
     doc = ezdxf.new()
     doc.header["$INSUNITS"] = units
     doc.modelspace().add_lwpolyline(points, format="xyb")
@@ -28,16 +28,19 @@ def test_local_metre_axis_with_inch_header_maps_and_retains_true_arc(ui, tmp_pat
     original = deepcopy(asset["design_profile"])
     source = tmp_path / "local-axis.dxf"
     write_profile(source, [(0., 0., math.tan(math.pi / 24)),
-                           (10., 20. - math.sqrt(300.), 0.)])
+                           (10., 20. - math.sqrt(300.), 0.)], units=1)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(source), ""))
     def interact(dialog):
         table, _, load, confirm = profile_controls(dialog)
         assert dialog.findChild(QComboBox, "profileImportUnits").currentData() == "m"
-        QTest.mouseClick(load, Qt.LeftButton)
+        import_profile_file(load)
+        units = dialog.findChild(QComboBox, "profileImportUnits")
+        assert units.currentData() == "in"
+        units.setCurrentIndex(units.findData("m"))
         assert float(table.item(0, 0).text()) == 100.
         status = dialog.findChild(QLabel, "profileImportStatus").text()
         assert "英寸" in status and "米 (m)" in status and "100m" in status
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        confirm_profile(confirm)
         return dialog.result()
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
@@ -49,28 +52,29 @@ def test_local_metre_axis_with_inch_header_maps_and_retains_true_arc(ui, tmp_pat
     assert not warnings
 
 
-def test_inch_coordinates_convert_to_metres_before_station_matching(ui, tmp_path, monkeypatch):
+@pytest.mark.parametrize("header,code,scale", [(1, "in", .0254), (4, "mm", .001)])
+def test_dxf_header_converts_to_metres_before_station_matching(ui, tmp_path, monkeypatch, header, code, scale):
     app, create, _, warnings = ui
     panel = create()
     panel._inputs = inputs(pipe=True)
     panel._refresh_assets()
     source = tmp_path / "inch-axis.dxf"
-    write_profile(source, [(100. / .0254, 8. / .0254, 0.), (110. / .0254, 8. / .0254, 0.)])
+    write_profile(source, [(100. / scale, 8. / scale, 0.), (110. / scale, 8. / scale, 0.)], units=header)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(source), ""))
     def interact(dialog):
         table, _, load, confirm = profile_controls(dialog)
         units = dialog.findChild(QComboBox, "profileImportUnits")
-        units.setCurrentIndex(units.findData("in"))
-        QTest.mouseClick(load, Qt.LeftButton)
+        import_profile_file(load)
+        assert units.currentData() == code
         assert float(table.item(0, 0).text()) == pytest.approx(100.)
         assert float(table.item(0, 1).text()) == pytest.approx(8.)
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        confirm_profile(confirm)
         return dialog.result()
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
     asset = panel._all_assets()[0][1]
     assert evaluate_profile(asset, 105.)[0] == pytest.approx(8.)
-    assert asset["profile_source_file"]["coordinate_units"] == "in"
+    assert asset["profile_source_file"]["coordinate_units"] == code
     assert not warnings
 
 
@@ -84,8 +88,8 @@ def test_shared_profile_end_rounding_reaches_selected_segment_end(ui, tmp_path, 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(source), ""))
     def interact(dialog):
         _, _, load, confirm = profile_controls(dialog)
-        QTest.mouseClick(load, Qt.LeftButton)
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        import_profile_file(load)
+        confirm_profile(confirm)
         return dialog.result()
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
@@ -118,12 +122,12 @@ def test_full_axis_can_apply_to_three_same_route_parts_and_two_bores(ui, tmp_pat
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(source), ""))
     def interact(dialog):
         _, _, load, confirm = profile_controls(dialog)
-        QTest.mouseClick(load, Qt.LeftButton)
+        import_profile_file(load)
         application = dialog.findChild(QComboBox, "profileImportScope")
         assert application.currentData() == "covered_route" and "3段" in application.currentText()
         application.setCurrentIndex(application.findData(scope))
         assert dialog.findChild(QDoubleSpinBox, "profileImportStationOrigin").value() == 1000.
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        confirm_profile(confirm)
         return dialog.result()
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
@@ -151,10 +155,10 @@ def test_local_excess_tail_uses_visible_origin_and_clips_without_stretching(ui, 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(source), ""))
     def interact(dialog):
         _, _, load, confirm = profile_controls(dialog)
-        QTest.mouseClick(load, Qt.LeftButton)
+        import_profile_file(load)
         origin = dialog.findChild(QDoubleSpinBox, "profileImportStationOrigin")
         assert origin.value() == 100.
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        confirm_profile(confirm)
         return dialog.result()
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
@@ -179,9 +183,9 @@ def test_generic_profile_import_can_align_the_end_without_an_origin_entry(ui, tm
         table, _, load, confirm = profile_controls(dialog)
         mapping = dialog.findChild(QComboBox, "profileImportAlignment")
         mapping.setCurrentIndex(mapping.findData("align_end"))
-        QTest.mouseClick(load, Qt.LeftButton)
+        import_profile_file(load)
         assert float(table.item(0, 0).text()) == 100.
-        QTest.mouseClick(confirm, Qt.LeftButton)
+        confirm_profile(confirm)
         return dialog.result()
 
     monkeypatch.setattr(QDialog, "exec", interact)
@@ -210,10 +214,64 @@ def test_generic_editor_also_limits_siphon_file_import_to_dxf(ui, tmp_path, monk
         table, _, load, _ = profile_controls(dialog)
         rows = table.rowCount()
         assert load.text() == "导入 DXF"
-        QTest.mouseClick(load, Qt.LeftButton)
+        assert "请选择 DXF 纵断面轴线文件" in import_profile_file(load)
         assert table.rowCount() == rows
         return QDialog.Rejected
 
     monkeypatch.setattr(QDialog, "exec", interact)
     panel.import_profile()
-    assert warnings and "请选择 DXF 纵断面轴线文件" in warnings[-1]
+
+
+def test_reread_replaced_dxf_uses_new_units_and_verifies_file_off_ui_thread(ui, tmp_path, monkeypatch):
+    import threading
+    from 土石方计算.io import independent_terrain
+    panel = ui[1]()
+    panel._inputs = inputs(pipe=True)
+    panel._refresh_assets()
+    source = tmp_path / "复测纵线.dxf"
+    write_profile(source, [(0, 8, 0), (10, 9, 0)], units=6)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), ""))
+    verifier_threads = []
+    original_hash = independent_terrain.file_sha256
+    def record_hash(path, cancelled=None):
+        verifier_threads.append(threading.get_ident())
+        return original_hash(path, cancelled=cancelled)
+    def interact(dialog):
+        _, _, load, confirm = profile_controls(dialog)
+        import_profile_file(load)
+        write_profile(source, [(0, 8000, 0), (10000, 9000, 0)], units=4)
+        import_profile_file(load)
+        assert dialog.findChild(QComboBox, "profileImportUnits").currentData() == "mm"
+        monkeypatch.setattr(independent_terrain, "file_sha256", record_hash)
+        confirm_profile(confirm)
+        return dialog.result()
+    monkeypatch.setattr(QDialog, "exec", interact)
+    panel.import_profile()
+    _, asset = panel.selected_asset()
+    assert asset["profile_source_file"]["coordinate_units"] == "mm"
+    assert evaluate_profile(asset, 105.)[0] == pytest.approx(8.5)
+    assert len(verifier_threads) == 1 and verifier_threads[0] != threading.get_ident()
+
+
+def test_profile_control_table_preserves_submillimetre_station_behind_route_label(ui, monkeypatch):
+    from 土石方计算.services.design_profiles import normalize_design_profile
+    panel = ui[1]()
+    panel._inputs = inputs(pipe=True)
+    route = panel._inputs["networks"][0]
+    route["station_prefix"] = "支"
+    asset = route["assets"][0]
+    asset["design_profile"] = normalize_design_profile(
+        [{"station": 100., "elevation": 8.}, {"station": 104.123456, "elevation": 8.2},
+         {"station": 110., "elevation": 8.}], reference="pipe_axis")
+    panel._refresh_assets()
+    def interact(dialog):
+        table, _, _, confirm = profile_controls(dialog)
+        assert table.item(1, 0).text() == "支0+104.123"
+        assert dialog.findChild(QDoubleSpinBox, "profileImportStationOrigin").text() == "支0+100.000"
+        table.item(1, 1).setText("8.3")
+        confirm_profile(confirm)
+        return dialog.result()
+    monkeypatch.setattr(QDialog, "exec", interact)
+    panel.import_profile()
+    assert asset["design_profile"]["elements"][0]["station_end"] == 104.123456
+    assert evaluate_profile(asset, 104.123456)[0] == pytest.approx(8.3)

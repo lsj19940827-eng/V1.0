@@ -14,6 +14,7 @@ import math
 import re
 import copy
 import html as html_mod
+from io import BytesIO
 
 _pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_pkg_root, "calc_渠系计算算法内核"))
@@ -25,6 +26,8 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 from PySide6.QtCore import Qt, Signal, QEvent
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_upper_text, velocity_range_text
+from app_渠系计算前端.hydraulic_panel_actions import HydraulicActionBar, successful_results, mark_numeric_fields
 from app_渠系计算前端.webview_compat import create_web_view, scroll_view_to_anchor
 
 from qfluentwidgets import (
@@ -122,6 +125,7 @@ from app_渠系计算前端.increase_input_helper import (
 )
 from app_渠系计算前端.section_plotting import SectionPlotOptions, draw_section
 from app_渠系计算前端.section_plot_layout import (
+    choose_section_grid_layout,
     clear_section_plot_state,
     configure_section_grid_canvas,
     connect_section_tab_refresh,
@@ -253,7 +257,8 @@ class CulvertPanel(QWidget):
         inp_w = QWidget()
         self._build_input(inp_w)
         scroll.setWidget(inp_w)
-        splitter.addWidget(scroll)
+        sidebar = self.action_bar.attach(scroll)
+        splitter.addWidget(sidebar)
 
         out_w = QWidget()
         self._build_output(out_w)
@@ -261,7 +266,8 @@ class CulvertPanel(QWidget):
         # 设置 stretch factor：输出区域优先扩展
         splitter.setStretchFactor(0, 0)  # 输入区域不主动扩展
         splitter.setStretchFactor(1, 1)  # 输出区域优先扩展
-        apply_design_input_sidebar_policy(scroll, splitter)
+        apply_design_input_sidebar_policy(scroll)
+        apply_design_input_sidebar_policy(sidebar, splitter)
 
     def _build_input(self, parent):
         lay = QVBoxLayout(parent)
@@ -360,10 +366,10 @@ class CulvertPanel(QWidget):
 
         fl.addWidget(self._slbl("【流速参数】"))
         self.vmin_edit = self._field(fl, "不淤流速 (m/s):", "0.1")
-        self.vmax_edit = self._field(fl, "不冲流速 (m/s):", "100.0")
-        fl.addWidget(self._hint("(一般情况下保持默认数值即可)"))
+        self.vmax_edit = self._field(fl, "不冲流速 (m/s):", "")
+        self.vmax_edit.setPlaceholderText("留空不限，按衬砌材料填写")
 
-        self.inc_cb = CheckBox("考虑加大流量比例系数")
+        self.inc_cb = CheckBox("考虑加大流量")
         self.inc_cb.setChecked(True)
         self.inc_cb.stateChanged.connect(self._on_inc_toggle)
         fl.addWidget(self.inc_cb)
@@ -394,7 +400,7 @@ class CulvertPanel(QWidget):
         fl.addWidget(self.inc_hint)
 
         fl.addWidget(self._sep())
-        self._optional_title = self._slbl("【可选参数】")
+        self._optional_title = self._slbl("【断面几何参数】")
         fl.addWidget(self._optional_title)
         self.bh_lbl, self.bh_edit = self._field2(fl, "指定宽深比 β:", "")
         self.hb_lbl, self.hb_edit = self._field2(fl, "指定高宽比 H/B:", "")
@@ -438,16 +444,14 @@ class CulvertPanel(QWidget):
         self.detail_cb.setChecked(True)
         fl.addWidget(self.detail_cb)
 
-        br = QHBoxLayout()
         self._calc_btn = PrimaryPushButton("计算"); self._calc_btn.setCursor(Qt.PointingHandCursor); self._calc_btn.clicked.connect(self._calculate)
-        clb = PushButton("清空"); clb.setCursor(Qt.PointingHandCursor); clb.clicked.connect(self._clear)
-        br.addWidget(self._calc_btn); br.addWidget(clb); fl.addLayout(br)
+        clb = PushButton("清空结果"); clb.setCursor(Qt.PointingHandCursor); clb.clicked.connect(self._clear)
 
-        er = QHBoxLayout()
+
         ec = PushButton("导出DXF"); ec.clicked.connect(self._export_dxf)
         ew = PushButton("导出Word"); ew.clicked.connect(self._export_word)
-        er.addWidget(ec); er.addWidget(ew)
-        fl.addLayout(er)
+        mark_numeric_fields(self.B_edit, self.H_edit, self.bh_edit, self.hb_edit, self.arch_B_edit, self.arch_H_straight_edit)
+        self.action_bar = HydraulicActionBar(self._calc_btn, clb, (ec, ew))
 
         lay.addWidget(grp)
         lay.addStretch()
@@ -689,7 +693,7 @@ class CulvertPanel(QWidget):
             'section_type': _CULVERT_RECT,
             'theta_deg': '180',
             'Q': '5.0', 'n': '0.014', 'slope_inv': '2000',
-            'v_min': '0.1', 'v_max': '100.0',
+            'v_min': '0.1', 'v_max': '',
             'inc_checked': True, 'inc_pct': '', 'inc_mode': INCREASE_MODE_PERCENT, 'inc_q_text': '',
             'detail_checked': True,
             'bh': '', 'hb': '', 'B': '', 'H': '',
@@ -742,7 +746,7 @@ class CulvertPanel(QWidget):
         self.n_edit.setText(c.get('n', '0.014'))
         self.slope_edit.setText(c.get('slope_inv', '2000'))
         self.vmin_edit.setText(c.get('v_min', '0.1'))
-        self.vmax_edit.setText(c.get('v_max', '100.0'))
+        self.vmax_edit.setText(c.get('v_max', ''))
         self.inc_cb.setChecked(c.get('inc_checked', True))
         self.inc_edit.setText(c.get('inc_pct', ''))
         self.inc_q_edit.setText(c.get('inc_q_text', ''))
@@ -876,7 +880,11 @@ class CulvertPanel(QWidget):
             self._cases[idx]['custom_label'] = new_name
             self._rebuild_case_tags()
 
+    def _refresh_result_actions(self):
+        self.action_bar.update_state(bool(self._all_results), not self._results_dirty and successful_results(self._all_results))
+
     def _update_calc_btn_text(self):
+        self._refresh_result_actions()
         n = len(self._cases)
         if n <= 1:
             self._calc_btn.setText("计算")
@@ -940,6 +948,7 @@ class CulvertPanel(QWidget):
             return
         if self._has_rendered_results or self._all_results:
             self._results_dirty = True
+            self._refresh_result_actions()
             if not hasattr(self, "_stale_result_case_indexes"):
                 self._stale_result_case_indexes = set()
             if all_cases:
@@ -961,6 +970,7 @@ class CulvertPanel(QWidget):
         self._stale_result_case_indexes = set()
         self._all_results_stale = False
         self._has_rendered_results = bool(self._all_results)
+        self._refresh_result_actions()
 
     def _configure_comparison_table(self, table):
         """设置工况对比表的通用交互样式。"""
@@ -1172,18 +1182,19 @@ class CulvertPanel(QWidget):
                 v = float(t)
             except ValueError:
                 raise ValueError(f"工况{case_num}: {label}输入无效")
+            if not math.isfinite(v):
+                raise ValueError(f"工况{case_num}：{label}须填写有限数值")
             if must_positive and v <= 0:
                 raise ValueError(f"工况{case_num}: {label}必须大于0")
             return v
 
         def _fv_opt(key):
-            t = (case.get(key, '') or '').strip()
-            if not t:
+            if not str(case.get(key, "") or "").strip():
                 return None
-            try:
-                return float(t)
-            except ValueError:
-                return None
+            labels = {"B": "底宽 B", "b": "底宽 B", "D": "直径 D", "R": "半径 R",
+                      "ratio": "深宽比", "beta": "宽深比", "bh": "宽深比", "hb": "高宽比",
+                      "arch_B": "底宽 B", "chamfer_angle": "倒角角度", "chamfer_len": "倒角长度"}
+            return _fv(key, labels.get(key, key), must_positive=False)
 
         def _fv_opt_labeled(key, label, must_nonnegative=False):
             """解析可选数字字段，非空但非法时给出明确提示。"""
@@ -1194,6 +1205,8 @@ class CulvertPanel(QWidget):
                 value = float(t)
             except ValueError as exc:
                 raise ValueError(f"工况{case_num}: {label}输入无效") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"工况{case_num}：{label}须填写有限数值")
             if must_nonnegative and value < 0:
                 raise ValueError(f"工况{case_num}: {label}不能为负数")
             return value
@@ -1202,7 +1215,7 @@ class CulvertPanel(QWidget):
         n = _fv('n', '糙率 n')
         slope_inv = _fv('slope_inv', '水力坡降倒数')
         v_min = _fv('v_min', '不淤流速', must_positive=False)
-        v_max = _fv('v_max', '不冲流速', must_positive=False)
+        v_max = _fv('v_max', '不冲流速', must_positive=False) if str(case.get("v_max", "") or "").strip() else UNLIMITED_VELOCITY
 
         if v_min >= v_max:
             raise ValueError(f"工况{case_num}: 不淤流速必须小于不冲流速")
@@ -1332,6 +1345,7 @@ class CulvertPanel(QWidget):
 
         # 显示结果
         self._display_all_results()
+        self.notebook.setCurrentIndex(0)
         self.data_changed.emit()
 
     def _show_error(self, title, msg):
@@ -1657,7 +1671,7 @@ class CulvertPanel(QWidget):
             o.append(f"     = {v_min} m/s")
             o.append("")
             o.append(f"  5. 不冲流速:")
-            o.append(f"     = {v_max} m/s")
+            o.append(f"     = {velocity_upper_text(v_max)}")
             o.append("")
 
             o.append("【断面尺寸】")
@@ -1707,7 +1721,7 @@ class CulvertPanel(QWidget):
         o.append(f"     = {v_min} m/s")
         o.append("")
         o.append(f"  5. 不冲流速:")
-        o.append(f"     = {v_max} m/s")
+        o.append(f"     = {velocity_upper_text(v_max)}")
         o.append("")
 
         o.append("【二、断面尺寸】")
@@ -1795,7 +1809,7 @@ class CulvertPanel(QWidget):
 
         o.append(f"【{section_num_verify}、设计验证】")
         o.append("")
-        o.append(f"  流速验证: {v_min} ≤ {V_d:.3f} ≤ {v_max} → {'通过 ✓' if vel_ok else '未通过 ✗'}")
+        o.append(f"  流速验证: {velocity_range_text(v_min, v_max, subject=f'{V_d:.3f}')} → {'通过 ✓' if vel_ok else '未通过 ✗'}")
         o.append(f"  净空验证: {'通过 ✓' if fb_ok else '需注意 ✗'}")
         return "\n".join(o)
 
@@ -1873,7 +1887,7 @@ class CulvertPanel(QWidget):
             o.append(f"     = {v_min} m/s")
             o.append("")
             o.append(f"  5. 不冲流速:")
-            o.append(f"     = {v_max} m/s")
+            o.append(f"     = {velocity_upper_text(v_max)}")
             o.append("")
 
             o.append("【断面尺寸】")
@@ -1940,7 +1954,7 @@ class CulvertPanel(QWidget):
             o.append(f"     = {v_min} m/s")
             o.append("")
             o.append(f"  5. 不冲流速:")
-            o.append(f"     = {v_max} m/s")
+            o.append(f"     = {velocity_upper_text(v_max)}")
             o.append("")
 
             o.append("【二、断面尺寸】")
@@ -2157,7 +2171,7 @@ class CulvertPanel(QWidget):
             o.append(f"【{section_num_sum}、综合验证】")
             o.append("")
             o.append(f"  1. 流速验证:")
-            o.append(f"     范围要求: {v_min} ≤ V ≤ {v_max} m/s")
+            o.append(f"     范围要求: {velocity_range_text(v_min, v_max)}")
             o.append(f"     设计流速: V = {V_d:.3f} m/s")
             o.append(f"     结果: {'通过 ✓' if vel_ok else '未通过 ✗'}")
             o.append("")
@@ -2216,6 +2230,7 @@ class CulvertPanel(QWidget):
     # 清空 / 导出
     # ================================================================
     def _clear(self):
+        InfoBar.success("已清空", "计算结果已清空。", parent=self._info_parent(), duration=1800)
         self._save_current_case()
         self._all_results = []
         self._results_dirty = False
@@ -2242,7 +2257,6 @@ class CulvertPanel(QWidget):
                 filepath = self._export_single_dxf_entry(current_entry)
                 if not filepath:
                     return
-                InfoBar.success("导出成功", f"DXF已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
                 ask_open_file(filepath, self._info_parent())
             except ImportError as e:
                 InfoBar.error("缺少依赖", str(e), parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
@@ -2267,14 +2281,11 @@ class CulvertPanel(QWidget):
                 filepath = self._export_combined_dxf_entries(valid_entries, dialog_result.scale_denom)
             if not filepath:
                 return
-            InfoBar.success(
-                "导出成功",
-                f"{format_export_result_message(len(valid_entries), invalid_entries)}\n文件：{filepath}",
-                parent=self._info_parent(),
-                duration=5000,
-                position=InfoBarPosition.TOP,
+            ask_open_file(
+                filepath,
+                self._info_parent(),
+                details=format_export_result_message(len(valid_entries), invalid_entries),
             )
-            ask_open_file(filepath, self._info_parent())
         except ImportError as e:
             InfoBar.error("缺少依赖", str(e), parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
         except PermissionError:
@@ -2379,7 +2390,6 @@ class CulvertPanel(QWidget):
             )
             content = content.replace('{{NORM_TABLE_11_2_5}}', _txt_table)
             with open(filepath, 'w', encoding='utf-8') as f: f.write(content)
-            InfoBar.success("导出成功", f"报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名文件（如记事本等），然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -2387,10 +2397,11 @@ class CulvertPanel(QWidget):
             InfoBar.error("导出失败", str(e), parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
 
     def _export_word(self):
+        if self._results_dirty or not successful_results(self._all_results):
+            InfoBar.warning("请先计算", "计算完成后即可导出当前参数的计算书。", parent=self._info_parent())
+            return
         if not WORD_EXPORT_AVAILABLE:
-            InfoBar.warning("缺少依赖", "需要: pip install python-docx latex2mathml lxml", parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP); return
-        if not self._all_results:
-            InfoBar.warning("提示", "请先计算。", parent=self._info_parent(), duration=3000, position=InfoBarPosition.TOP); return
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Word 导出组件，请重新安装完整版。", parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP); return
         meta = load_meta()
         channel_name = getattr(self, 'input_params', {}).get('channel_name', '')
         section_name = _culvert_full_name(getattr(self, 'input_params', {}).get('section_type', _CULVERT_RECT))
@@ -2407,11 +2418,11 @@ class CulvertPanel(QWidget):
         self._word_export_purpose = dlg.get_calc_purpose()
         self._word_export_refs = dlg.get_references()
         self._word_export_scope = dlg.get_export_scope() if n_cases > 1 else 'all'
-        filepath, _ = QFileDialog.getSaveFileName(self, "保存Word报告", "", "Word文档 (*.docx);;所有文件 (*.*)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self, "保存计算书", "暗涵水力计算书.docx", "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath: return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "请关闭同名Word文档后重试。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -2522,16 +2533,22 @@ class CulvertPanel(QWidget):
                 skip_keyword = f"{_culvert_full_name(params.get('section_type', _CULVERT_RECT))}水力计算结果"
                 doc_render_calc_text_eng(doc, calc_text, skip_title_keyword=skip_keyword)
 
-        # 7. 断面图
-        try:
-            import tempfile
-            tmp = os.path.join(tempfile.gettempdir(), '_culvert_section.png')
-            self.section_fig.savefig(tmp, dpi=150, bbox_inches='tight')
+        # 7. 断面图与正文使用同一组工况，不依赖当前画布和滚动位置。
+        plotted = [entry for entry in export_results if entry[2].get('success')]
+        if plotted:
+            grid = choose_section_grid_layout(len(plotted))
+            figure = Figure(figsize=(6 * grid.columns, 4.5 * grid.rows), layout='constrained')
+            for position, (case_idx, params, result) in enumerate(plotted, start=1):
+                axis = figure.add_subplot(grid.rows, grid.columns, position)
+                flow = params['Q']
+                title = f"工况{case_idx + 1} Q={flow:.2f}"
+                self._draw_case_section(axis, params, result, result['h_design'], result['V_design'], flow, title)
+                CulvertPanel._draw_increased_waterline(axis, params, result)
             doc_add_eng_h(doc, '7、断面图')
-            doc_add_figure(doc, tmp, width_cm=14)
-            os.remove(tmp)
-        except Exception:
-            pass
+            with BytesIO() as image:
+                figure.savefig(image, format='png', dpi=150, bbox_inches='tight')
+                image.seek(0)
+                doc_add_figure(doc, image, width_cm=14)
         doc.save(filepath)
 
     # ================================================================
@@ -2609,3 +2626,5 @@ class CulvertPanel(QWidget):
                 self.notebook.setCurrentIndex(idx)
         if self._all_results and hasattr(self, 'notebook'):
             schedule_section_plot_restore_refresh(self)
+        if hasattr(self, "action_bar"):
+            self._refresh_result_actions()

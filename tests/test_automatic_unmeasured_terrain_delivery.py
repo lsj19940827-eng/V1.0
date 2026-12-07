@@ -77,6 +77,8 @@ def test_gap_and_suspension_are_distinct_on_one_route(tmp_path, monkeypatch):
             ("悬空区段", "automatic_unsupported_pipe_ranges"),
         ]:
             rows = list(book[name].values)
+            assert rows[0][2:5] == ("起桩（m）", "终桩（m）", "长度（m）")
+            assert all(book[name].cell(2, col).number_format.endswith(".000") for col in (3, 4, 5))
             assert rows[1][:2] == ("试验线路", "试验管段")
             assert rows[-1][4] == pytest.approx(payload[field]["total_length_m"])
     finally:

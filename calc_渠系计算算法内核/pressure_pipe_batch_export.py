@@ -581,7 +581,7 @@ def export_batch(snapshot: BatchCalculationSnapshot, options: BatchExportOptions
             result.merged_pdf = merged_path
             result.logs.append(f"合并PDF: {merged_path}")
         except ImportError:
-            result.logs.append("警告: pypdf 未安装，跳过PDF合并")
+            result.logs.append("警告: 当前安装包缺少 PDF 合并组件，已跳过 PDF 合并")
         except Exception as e:
             result.logs.append(f"合并PDF失败: {e}")
     elif not config.output_merged_pdf:

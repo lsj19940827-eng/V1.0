@@ -41,7 +41,7 @@ class DxfParser:
         try:
             import ezdxf
         except ImportError:
-            return [], 0.0, "错误：未安装ezdxf库，请运行 pip install ezdxf"
+            return [], 0.0, "当前安装包缺少 DXF 解析组件，请重新安装完整版或联系技术支持。"
         
         try:
             doc = ezdxf.readfile(file_path)
@@ -576,7 +576,7 @@ class DxfParser:
         try:
             import ezdxf
         except ImportError:
-            return None, None, "错误：未安装ezdxf库，请运行 pip install ezdxf"
+            return None, None, "当前安装包缺少 DXF 解析组件，请重新安装完整版或联系技术支持。"
 
         try:
             doc = ezdxf.readfile(file_path)
@@ -1013,7 +1013,7 @@ class DxfParser:
         try:
             import ezdxf
         except ImportError:
-            return [], [], "错误：未安装ezdxf库，请运行 pip install ezdxf"
+            return [], [], "当前安装包缺少 DXF 解析组件，请重新安装完整版或联系技术支持。"
         
         try:
             doc = ezdxf.readfile(file_path)
@@ -1520,7 +1520,7 @@ class DxfParser:
         try:
             import ezdxf
         except ImportError:
-            return False, "未安装ezdxf库"
+            return False, "当前安装包缺少 DXF 解析组件，请重新安装完整版或联系技术支持。"
         
         try:
             doc = ezdxf.readfile(file_path)

@@ -4,10 +4,10 @@ from __future__ import annotations
 import math
 from copy import deepcopy
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
-    QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from 土石方计算.services.construction_rules import pipe_seat_support_angle
@@ -27,7 +27,8 @@ from .pipe_section_comparison import PipeSectionComparison
 from .theme import set_role, set_state
 from .pipe_section_form import (
     LEFT as _LEFT, RIGHT as _RIGHT, SLOPES as _SLOPES,
-    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, excavation_slope_text, focus_parameter, section_label,
+    PipeSectionEditorDialog, add_form_value, add_numeric_parameter, excavation_slope_text, focus_parameter,
+    parameter_unit, section_label,
 )
 
 
@@ -39,8 +40,9 @@ _PIPE_SIZES = (_DN, _WALL)
 _COUNT = "section.pipe_count"
 _SPACING = "section.pipe_spacing"
 _FINISH = "construction.target_mode"
+_FINISH_DEPTH = "construction.final_cover_depth"
 _FINISH_FIELDS = {
-    "construction.final_cover_depth": "管外顶至完成面",
+    _FINISH_DEPTH: "管外顶至完成面高度",
     "construction.bank_top_width_left": "左侧平台宽度",
     "construction.bank_top_width_right": "右侧平台宽度",
     "construction.bank_slope_left": "左填筑坡比",
@@ -69,7 +71,7 @@ def _scope_label(group):
             spans[-1] = prefix, spans[-1][1], end
         else:
             spans.append((prefix, start, end))
-    return "、".join(f"{format_station(start, prefix)} ～ {format_station(end, prefix)}" for prefix, start, end in spans)
+    return "、".join(f"{format_station(start, prefix, fixed_precision=True)} ～ {format_station(end, prefix, fixed_precision=True)}" for prefix, start, end in spans)
 
 
 def _draft_key(members, group):
@@ -104,7 +106,7 @@ def _editable_fields(part):
         side = path.rpartition("_")[2]
         if not excavation_slope_mode(part, side):
             fields[path] = label
-    fields[PIPE_BACKFILL_HEIGHT_PATH] = "人工夯填至管顶以上"
+    fields[PIPE_BACKFILL_HEIGHT_PATH] = "人工夯实至管顶以上"
     fields.update({_COUNT: "管数", _SPACING: "管间净距", _FINISH: "完成面方式"})
     fields.update((path, label) for path, label in _FINISH_FIELDS.items()
                   if ".bank_slope_" not in path or not _get(part, path.replace("bank_slope_", "bank_stages_")))
@@ -199,6 +201,7 @@ class PipeGeneralSectionWidget(QWidget):
         self.error.setStyleSheet("color:#A32632;")
         self.error.hide()
         details.addWidget(self.error)
+        self.quantity_estimate = self.comparison.quantity_estimate
         actions = QHBoxLayout()
         self.cancel_button = QPushButton("放弃修改")
         self.cancel_button.clicked.connect(self._cancel)
@@ -206,8 +209,9 @@ class PipeGeneralSectionWidget(QWidget):
         set_role(self.save_button, "primary")
         self.save_button.setToolTip("将修改应用到所列一般施工段范围。")
         self.save_button.clicked.connect(self._save)
-        actions.addStretch(1)
+        set_role(self.cancel_button, "ghostDanger")
         actions.addWidget(self.cancel_button)
+        actions.addStretch(1)
         actions.addWidget(self.save_button)
         details.addStretch(1)
         row.addWidget(self.parameter_scroll)
@@ -269,7 +273,7 @@ class PipeGeneralSectionWidget(QWidget):
         self.empty.setVisible(group is None)
         self.body.setVisible(group is not None)
         self.save_button.setVisible(group is not None)
-        self.cancel_button.setVisible(group is not None)
+        self.cancel_button.hide()
         if group is None:
             return
         self.comparison.set_source(group["scheme"], self._inputs.get("input_files", ()))
@@ -283,7 +287,7 @@ class PipeGeneralSectionWidget(QWidget):
         if diameters is None:
             diameters = self._diameters
         for edit, dimension in zip(diameters.values(), construction_pipe_dimension_values(part)):
-            edit.setPlaceholderText(_dimension_text(dimension["outer_diameter"]))
+            self._update_diameter_label(edit, dimension["outer_diameter"])
         scheme = group["scheme"]
         pending = [path for path, decision in section_parameter_decisions(part, scheme).items()
                    if decision["required"] and decision["missing"]]
@@ -301,12 +305,14 @@ class PipeGeneralSectionWidget(QWidget):
             for field in _PIPE_SIZES:
                 self._original_values[prefix + field] = dimension[field[1:]]
             outside = prefix + _OD
-            manual = dimension["has_legacy_outer_diameter"] or any(
+            manual = _get(part, prefix + ".manual_construction_outer_m") is not None or (
+                dimension["has_legacy_outer_diameter"] and dimension["material_outer_diameter_m"] is None
+            ) or any(
                 (part.get(key) or {}).get(outside) is not None
                 for key in ("drawing_user_overrides", "section_scheme_user_overrides")
             ) and _get(part, prefix + _WALL) is None
             self._original_values[outside] = dimension["outer_diameter"] if manual else None
-        self.edits, self._diameters, self._finish_expander = self._build_parameter_fields(self.edit_form, group, draft)
+        self.edits, self._diameters = self._build_parameter_fields(self.edit_form, group, draft)
         self._watch_form(self.edits, self._on_edit)
         self._on_edit(publish=False)
 
@@ -315,18 +321,34 @@ class PipeGeneralSectionWidget(QWidget):
         add_form_value(form, "断面方案", _scheme_title(group["scheme"]))
         fields = {}
         diameters = {}
-        ordered = sorted(self._edit_labels.items(), key=lambda row: not row[0].endswith(_PIPE_SIZES))
-        first_outside = _pipe_fields(part)[0][0] + _OD
-        form.addRow(section_label("管体尺寸（mm）"))
-        for path, label in ordered:
+        form.addRow(section_label("管径尺寸"))
+        for path, label in self._edit_labels.items():
             if path in {_COUNT, _SPACING, _FINISH} or path in _FINISH_FIELDS:
                 continue
-            if path == first_outside:
-                form.addRow(section_label("沟槽与构造（m）"))
+            if path == _LEFT:
+                form.addRow(section_label("沟槽与构造"))
             fields[path] = add_numeric_parameter(form, path, label, values.get(path, self._original_text(path)))
+            fields[path].installEventFilter(self)
             if path.endswith(_OD):
-                fields[path].setToolTip("填写已知施工外径。改动公称直径或施工壁厚时，可重新按公式确定外径。")
-                diameters[path.removesuffix(_OD)] = fields[path]
+                outside = fields[path]
+                outside_caption = form.labelForField(outside)
+                outside_caption.setProperty("baseCaption", outside_caption.text())
+                outside.setProperty("caption", outside_caption)
+                toggle = QCheckBox("手动指定外径")
+                toggle.setChecked(bool(outside.text()))
+                outside.setReadOnly(not toggle.isChecked())
+                outside.setToolTip("自动外径 = 公称直径 + 2 × 施工壁厚。取消手动指定可恢复推算。")
+                form.addRow(toggle)
+                def set_manual(checked, edit=outside):
+                    edit.setReadOnly(not checked)
+                    if checked:
+                        edit.setText(edit.placeholderText().replace("—", ""))
+                        edit.setFocus()
+                        edit.selectAll()
+                    else:
+                        edit.clear()
+                toggle.toggled.connect(set_manual)
+                diameters[path.removesuffix(_OD)] = outside
 
         if any(excavation_slope_mode(part, side) for side in ("left", "right")):
             add_form_value(form, "开挖坡比（左 / 右）", excavation_slope_text(part))
@@ -353,11 +375,7 @@ class PipeGeneralSectionWidget(QWidget):
         multi.toggled.connect(set_multi)
         show_multi(multi.isChecked())
 
-        expander = QToolButton()
-        expander.setText("回填完成面")
-        expander.setCheckable(True)
-        expander.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        form.addRow(expander)
+        form.addRow(section_label("回填完成面"))
         finish = fields[_FINISH] = QComboBox()
         finish.setAccessibleName(self._edit_labels[_FINISH])
         finish.setToolTip("按指定完成面整形时，以完成面和实际地形计算挖填。")
@@ -368,11 +386,19 @@ class PipeGeneralSectionWidget(QWidget):
             finish.addItem("仅补填至指定完成面" if existing == "cover_above_terrain" else "沿用当前完成面", existing)
         finish.setCurrentIndex(max(0, finish.findData(values.get(_FINISH, existing))))
         form.addRow(self._edit_labels[_FINISH], finish)
+        terrain_note = QLabel("机械夯填厚度随地形计算")
+        terrain_note.setWordWrap(True)
+        form.addRow(terrain_note)
         finish_fields = [path for path in _FINISH_FIELDS if path in self._edit_labels]
         for path in finish_fields:
             field = fields[path] = add_numeric_parameter(form, path, self._edit_labels[path],
                                                          values.get(path, self._original_text(path)))
-            if ".bank_top_width_" in path:
+            if path == _FINISH_DEPTH:
+                field.setMinimumWidth(64)
+                field.setPlaceholderText("输入高度")
+                field.setToolTip("从管外顶量至回填完成面的竖向高度。")
+                field.installEventFilter(self)
+            elif ".bank_top_width_" in path:
                 field.setToolTip("从该侧管道外缘到填筑平台边缘的水平宽度。")
         staged_sides = "、".join(label for side, label in (("left", "左侧"), ("right", "右侧"))
                                if _get(part, "construction.bank_stages_" + side))
@@ -381,21 +407,50 @@ class PipeGeneralSectionWidget(QWidget):
             staged.setWordWrap(True)
             form.addRow(staged)
 
+        pairs = [(path, path[:-4] + "right") for path in fields
+                 if path.endswith("_left") and path[:-4] + "right" in fields]
+        symmetric = QCheckBox("左右对称")
+        symmetric.setChecked(all(fields[left].text() == fields[right].text() for left, right in pairs))
+        if pairs:
+            form.insertRow(form.getWidgetPosition(fields[pairs[0][0]])[0], symmetric)
+        for left, right in pairs:
+            fields[left].textEdited.connect(lambda text, dest=right: fields[dest].setText(text) if symmetric.isChecked() else None)
+
         def show_finish(*_):
-            expanded = expander.isChecked()
-            expander.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
-            form.setRowVisible(finish, expanded)
-            details = expanded and finish.currentData() in _COVER_MODES
+            mode = finish.currentData()
+            form.setRowVisible(terrain_note, mode == "restore_terrain")
+            details = mode in _COVER_MODES
             for path in finish_fields:
-                form.setRowVisible(fields[path], details)
+                form.setRowVisible(fields[path], details and not (symmetric.isChecked() and path.endswith("_right")))
             if staged is not None:
                 form.setRowVisible(staged, details)
 
-        expander.setChecked(any(path in values for path in [_FINISH, *finish_fields]))
-        expander.toggled.connect(show_finish)
+            for left, right in pairs:
+                if right not in finish_fields:
+                    form.setRowVisible(fields[right], not symmetric.isChecked())
+                label = form.labelForField(fields[left])
+                if isinstance(label, QLabel):
+                    title = self._edit_labels[left] + parameter_unit(left)
+                    label.setText((title.replace("左侧", "每侧").replace("左", "") if symmetric.isChecked() else title) + "  " + str(label.property("sourceBadge") or ""))
+        def toggle_symmetry(enabled):
+            if enabled:
+                for left, right in pairs:
+                    fields[right].setText(fields[left].text())
+            show_finish()
+        from .field_applicability import parameter_badge
+        for path, field in fields.items():
+            caption = form.labelForField(field)
+            if path != _FINISH_DEPTH and isinstance(caption, QLabel):
+                badge, color = parameter_badge(part, path, self._original_values.get(path))
+                caption.setProperty("sourceBadge", badge)
+                caption.setProperty("sourceColor", color)
+                caption.setText(caption.text() + "  " + badge)
+                caption.setStyleSheet(f"color:{color}")
+        symmetric.toggled.connect(toggle_symmetry)
+
         finish.currentIndexChanged.connect(show_finish)
         show_finish()
-        return fields, diameters, expander
+        return fields, diameters
 
     @staticmethod
     def _original_value(part, path):
@@ -433,22 +488,23 @@ class PipeGeneralSectionWidget(QWidget):
         fields = self.edits if edits is None else edits
         values = {path: str(edit.currentData()) if isinstance(edit, QComboBox) else edit.text().strip()
                   for path, edit in fields.items()}
-        for path in fields:
-            if not path.endswith(_OD) or not values[path] or values[path] != self._original_text(path):
-                continue
-            prefix = path.removesuffix(_OD)
-            if any(values[prefix + size] != self._original_text(prefix + size) for size in _PIPE_SIZES):
-                with QSignalBlocker(fields[path]):
-                    fields[path].clear()
-                values[path] = ""
         if values[_FINISH] not in _COVER_MODES:
             for path in _FINISH_FIELDS:
                 values.pop(path, None)
         if values[_COUNT] == "1":
             values.pop(_SPACING)
-        return {path: value for path, value in values.items() if value != self._original_text(path)}
+        changed = {path: value for path, value in values.items() if value != self._original_text(path)}
+        for path, edit in fields.items():
+            if not path.endswith(_OD) or edit.isReadOnly():
+                continue
+            prefix = path.removesuffix(_OD)
+            if any(prefix + size in changed for size in _PIPE_SIZES):
+                changed[path] = values[path]
+        return changed
 
     def _changes(self, raw):
+        if raw.get(_FINISH) == "cover_depth" and raw.get(_FINISH_DEPTH, self._original_values[_FINISH_DEPTH]) is None:
+            raise ValueError(f"请输入{self._edit_labels[_FINISH_DEPTH]}。")
         values = {}
         for path, value in raw.items():
             if path == _FINISH:
@@ -461,12 +517,9 @@ class PipeGeneralSectionWidget(QWidget):
                 parsed = _number(value, self._edit_labels[path], positive=path.endswith((_DN, _OD, ".support_angle")))
                 if path.endswith(_PIPE_SIZES):
                     parsed /= 1000
-            if not _same(parsed, self._original_values[path]):
+            if not _same(parsed, self._original_values[path]) or (path.endswith(_OD) and value and
+                    any(path.removesuffix(_OD) + size in raw for size in _PIPE_SIZES)):
                 values[path] = parsed
-        for path in values:
-            if (path.endswith(_OD) and values[path] is not None
-                    and any(path.removesuffix(_OD) + field in values for field in _PIPE_SIZES)):
-                raise ValueError("指定施工外径与修改公称直径、壁厚请分别保存。")
         return values
 
     @staticmethod
@@ -476,10 +529,24 @@ class PipeGeneralSectionWidget(QWidget):
             signal.connect(callback)
 
     @staticmethod
+    def _update_diameter_label(edit, value):
+        edit.setPlaceholderText(_dimension_text(value))
+        caption = edit.property("caption")
+        if edit.isReadOnly():
+            badge, color = ("自动推算", "#687582") if value is not None else ("待补", "#B5473A")
+        else:
+            badge = caption.property("sourceBadge")
+            color = caption.property("sourceColor")
+            if badge == "待补" and edit.text():
+                badge, color = "手动指定", "#687582"
+        caption.setText(f"{caption.property('baseCaption')}  {badge}")
+        caption.setStyleSheet(f"color:{color}")
+
+    @staticmethod
     def _mark_unavailable_diameters(raw, diameters):
         for prefix, edit in diameters.items():
             if any(prefix + field in raw for field in (*_PIPE_SIZES, _OD)):
-                edit.setPlaceholderText("—")
+                PipeGeneralSectionWidget._update_diameter_label(edit, None)
 
     def _on_edit(self, *_args, publish=True):
         group = self._group()
@@ -488,6 +555,7 @@ class PipeGeneralSectionWidget(QWidget):
         raw = self._raw_changes()
         for path, edit in self.edits.items():
             set_state(edit, "ewDirty", path in raw)
+            set_state(edit, "ewInvalid", False)
         error = ""
         try:
             updates = self._changes(raw)
@@ -504,8 +572,12 @@ class PipeGeneralSectionWidget(QWidget):
                 self._drafts.pop(key, None)
             self.draft_changed.emit()
         self.cancel_button.setEnabled(bool(raw))
+        self.cancel_button.setVisible(bool(raw))
         self.save_button.setEnabled(bool(updates))
         if error:
+            for path in raw:
+                if self._edit_labels[path] in error:
+                    set_state(self.edits[path], "ewInvalid", True)
             self.error.setText(error)
             self.error.show()
             if not publish:
@@ -513,6 +585,18 @@ class PipeGeneralSectionWidget(QWidget):
             self._mark_unavailable_diameters(raw, self._diameters)
             return
         self.error.hide()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.FocusIn and (path := watched.property("parameter_path")):
+            view = self.comparison.model
+            parent = watched.parentWidget()
+            while parent is not None and parent is not self:
+                if isinstance(parent, PipeSectionEditorDialog):
+                    view = parent.view
+                    break
+                parent = parent.parentWidget()
+            view.focusParameter(path)
+        return super().eventFilter(watched, event)
 
     def focus_parameter(self, path, *, station=None):
         if not isinstance(path, str) or not path:
@@ -522,12 +606,12 @@ class PipeGeneralSectionWidget(QWidget):
                 if any(span[0][2] <= station <= span[0][3] for span in group["spans"]):
                     self.scope.setCurrentIndex(index)
                     break
-        return self._group() is not None and self._focus_edit(self.edits, self._finish_expander, path)
+        return self._group() is not None and self._focus_edit(self.edits, path)
 
     @staticmethod
-    def _focus_edit(fields, finish_expander, path):
-        if path in fields and (path == _FINISH or path in _FINISH_FIELDS):
-            finish_expander.setChecked(True)
+    def _focus_edit(fields, path):
+        if path in _FINISH_FIELDS and fields[_FINISH].currentData() not in _COVER_MODES:
+            path = _FINISH
         return focus_parameter(fields, path)
 
     def _cancel(self):
@@ -561,6 +645,11 @@ class PipeGeneralSectionWidget(QWidget):
         except (ValueError, TypeError, KeyError, StopIteration) as error:
             error_label.setText(str(error) or "一般段已变化，请重新选择。")
             error_label.show()
+            for path, edit in edits.items():
+                if self._edit_labels[path] in str(error):
+                    set_state(edit, "ewInvalid", True)
+                    focus_parameter(edits, path)
+                    break
             return
         if dialog is not None:
             dialog.accept()
@@ -576,10 +665,15 @@ class PipeGeneralSectionWidget(QWidget):
                                          title="一般施工段 · 参数化断面",
                                          terrain_case=self.comparison.terrain_case.currentData())
         original_draft = self._raw_changes()
-        fields, diameters, finish_expander = self._build_parameter_fields(dialog.form, group, original_draft)
-        dialog.view.parameterRequested.connect(lambda path: self._focus_edit(fields, finish_expander, path))
-        dialog.buttons.accepted.connect(
-            lambda: self._save_changes(fields, dialog.message, dialog=dialog, opened_group=group))
+        fields, diameters = self._build_parameter_fields(dialog.form, group, original_draft)
+        dialog.view.parameterRequested.connect(lambda path: self._focus_edit(fields, path))
+        def apply_enlarged():
+            if self._group() is group and self._raw_changes() != original_draft:
+                dialog.message.setText("一般段表单已修改。请核对当前参数后重新放大。")
+                dialog.message.show()
+                return
+            self._save_changes(fields, dialog.message, dialog=dialog, opened_group=group)
+        dialog.buttons.accepted.connect(apply_enlarged)
 
         def refresh(*_):
             raw = {}
@@ -589,6 +683,7 @@ class PipeGeneralSectionWidget(QWidget):
                 raw = self._raw_changes(fields)
                 for path, edit in fields.items():
                     set_state(edit, "ewDirty", path in raw)
+                    set_state(edit, "ewInvalid", False)
                 updates = self._changes(raw)
                 self._render(updates, view=dialog.view, diameters=diameters)
             except ValueError as failure:
@@ -602,7 +697,8 @@ class PipeGeneralSectionWidget(QWidget):
 
         self._watch_form(fields, refresh)
         refresh()
-        dialog.open()
+        dialog.dirty_check = lambda: self._raw_changes(fields) != original_draft
+        dialog.show()
 
     def first_unapplied_edit(self, *, include_scope=False, overlapping=None, member_scope=None):
         edit = next(self._unapplied_edits(overlapping, member_scope), None)

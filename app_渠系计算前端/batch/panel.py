@@ -32,7 +32,7 @@ from qfluentwidgets import (
     LineEdit, ComboBox, RoundMenu, Action,
 )
 
-from app_渠系计算前端.velocity_validation import velocity_checks
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY, velocity_checks, velocity_range_text, velocity_upper_text
 from app_渠系计算前端.styles import P, S, W, E, BG, CARD, BD, T1, T2, auto_resize_table, DIALOG_STYLE, fluent_info, fluent_error, fluent_question, fluent_batch_result
 from app_渠系计算前端.frozen_table import FrozenColumnTableWidget
 from app_渠系计算前端.export_utils import (
@@ -893,7 +893,7 @@ class BatchPanel(QWidget):
         info_grp = QGroupBox("渠道基础信息")
         ig = QHBoxLayout(info_grp)
         ig.setSpacing(8)
-        ig.addWidget(QLabel("渠道名称:")); self.channel_name_edit = LineEdit(); self.channel_name_edit.setText("南峰寺"); self.channel_name_edit.setFixedWidth(100); ig.addWidget(self.channel_name_edit)
+        ig.addWidget(QLabel("渠道名称:")); self.channel_name_edit = LineEdit(); self.channel_name_edit.setPlaceholderText("请输入渠道名称"); self.channel_name_edit.setFixedWidth(100); ig.addWidget(self.channel_name_edit)
         ig.addWidget(QLabel("渠道类型:")); self.channel_level_combo = ComboBox(); self.channel_level_combo.addItems(CHANNEL_LEVEL_OPTIONS); self.channel_level_combo.setCurrentText("支渠"); self.channel_level_combo.setFixedWidth(80); ig.addWidget(self.channel_level_combo)
         ig.addWidget(QLabel("起始水位(m):")); self.start_wl_edit = LineEdit(); self.start_wl_edit.setMinimumWidth(70); self.start_wl_edit.setMaximumWidth(160); self.start_wl_edit.textChanged.connect(lambda t, e=self.start_wl_edit: e.setFixedWidth(max(70, min(160, e.fontMetrics().horizontalAdvance(t) + 24)))); ig.addWidget(self.start_wl_edit)
         ig.addWidget(QLabel("起始桩号:")); self.start_station_edit = LineEdit(); self.start_station_edit.setText("0+000.000"); self.start_station_edit.setFixedWidth(100); ig.addWidget(self.start_station_edit)
@@ -954,6 +954,7 @@ class BatchPanel(QWidget):
         self.input_table.setColumnWidth(3, 110)  # 结构形式
         self.input_table.cellDoubleClicked.connect(self._on_cell_double_clicked)
         self.input_table.cellChanged.connect(self._on_cell_changed)
+        self._refresh_structure_columns()
         # 右键上下文菜单
         self.input_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.input_table.customContextMenuRequested.connect(self._show_table_context_menu)
@@ -1021,7 +1022,7 @@ class BatchPanel(QWidget):
         _template_menu.addAction(Action("示例十（苏溪支渠）", triggered=lambda: self._open_excel_template_file("suxi")))
         btn_template = DropDownPushButton("打开Excel模板")
         btn_template.setMenu(_template_menu)
-        btn_import = PrimaryPushButton("导入Excel"); btn_import.clicked.connect(self._import_from_excel)
+        btn_import = PushButton("导入Excel"); btn_import.clicked.connect(self._import_from_excel)
 
         for w in [btn_import, self._calculate_button, self._cancel_calculation_button, btn_sample, btn_template]:
             tb1.addWidget(w)
@@ -1084,10 +1085,22 @@ class BatchPanel(QWidget):
             except (ValueError, TypeError):
                 pass
 
+    def _refresh_structure_columns(self):
+        table = self.input_table
+        types = {item.text().strip() for row in range(table.rowCount())
+                 if (item := table.item(row, COL_SECTION_TYPE)) is not None}
+        has_compound = any("复式梯形" in name for name in types)
+        has_spillway = any(is_spillway_steep_chute_section_type(name) for name in types)
+        for column in range(COL_COMPOUND_M1, COL_COMPOUND_H1 + 1):
+            table.setColumnHidden(column, not has_compound)
+        for _, column in SPILLWAY_STEEP_CHUTE_ADVANCED_COLUMN_MAP:
+            table.setColumnHidden(column, not has_spillway)
+
     def _notify_input_changed(self):
         """输入操作结束后统一更新样例标记、下游状态和工程未保存标记。"""
         if self.input_table.signalsBlocked():
             return
+        self._refresh_structure_columns()
         if not self._loading_sample:
             self._is_sample_data = False
         if not getattr(self, '_loading_project', False):
@@ -1351,7 +1364,7 @@ class BatchPanel(QWidget):
             self.input_table.setItem(insert_at, COL_SLOPE, QTableWidgetItem("3000"))
             self.input_table.setItem(insert_at, COL_M, QTableWidgetItem("1.0"))
             self.input_table.setItem(insert_at, COL_V_MIN, QTableWidgetItem("0.1"))
-            self.input_table.setItem(insert_at, COL_V_MAX, QTableWidgetItem("100"))
+            self.input_table.setItem(insert_at, COL_V_MAX, QTableWidgetItem(""))
             self._renumber()
             self.input_table.selectRow(insert_at)
 
@@ -1394,7 +1407,7 @@ class BatchPanel(QWidget):
                 self.input_table.setItem(row, COL_SLOPE, QTableWidgetItem("3000"))
                 self.input_table.setItem(row, COL_M, QTableWidgetItem("1.0"))
                 self.input_table.setItem(row, COL_V_MIN, QTableWidgetItem("0.1"))
-                self.input_table.setItem(row, COL_V_MAX, QTableWidgetItem("100"))
+                self.input_table.setItem(row, COL_V_MAX, QTableWidgetItem(""))
 
     def _insert_row(self):
         """插入行 - 在选中行之前插入新行（与原版一致）"""
@@ -1411,45 +1424,6 @@ class BatchPanel(QWidget):
     def _open_excel_template_file(self, template_key: str, dialog_parent=None):
         """使用默认程序打开指定Excel模板文件"""
         host = dialog_parent if dialog_parent is not None else self._info_parent()
-        if template_key == "longtang":
-            title = "示例二（龙塘马坝河分干渠）"
-            desc = "龙塘马坝河分干渠示例数据文件"
-        elif template_key == "luojisi":
-            title = "示例三（罗寂寺支渠）"
-            desc = "罗寂寺支渠示例数据文件"
-        elif template_key == "feilong":
-            title = "示例四（飞龙分干渠）"
-            desc = "飞龙分干渠示例数据文件"
-        elif template_key == "chating":
-            title = "示例五（茶亭支渠）"
-            desc = "茶亭支渠示例数据文件"
-        elif template_key == "hezuo":
-            title = "示例六（合作干渠）"
-            desc = "合作干渠示例数据文件"
-        elif template_key == "ganjiagou":
-            title = "示例七（甘家沟充水渠）"
-            desc = "甘家沟充水渠示例数据文件"
-        elif template_key == "jiangjiaba":
-            title = "示例八（江家坝支管）"
-            desc = "江家坝支管示例数据文件"
-        elif template_key == "saijin":
-            title = "示例九（赛金支渠）"
-            desc = "赛金支渠示例数据文件"
-        elif template_key == "suxi":
-            title = "示例十（苏溪支渠）"
-            desc = "苏溪支渠示例数据文件"
-        else:
-            title = "示例一（综合演示）"
-            desc = "综合演示模板（多流量段批量计算）"
-        if not fluent_question(host, f"打开{title}",
-            f"打开{desc}\n\n"
-            "即将使用默认程序打开该文件。\n\n"
-            "使用说明：\n"
-            "1. 打开后请【另存为】到您的目录\n"
-            "2. 在副本中按格式填写数据\n"
-            "3. 回到本界面点击【导入Excel】导入",
-            yes_text="继续", no_text="取消"):
-            return
         template_path = self._get_template_path(template_key)
         if not os.path.exists(template_path):
             fluent_info(host, "错误", f"未找到文件：\n{template_path}")
@@ -1496,19 +1470,24 @@ class BatchPanel(QWidget):
             InfoBar.warning("提示", "请先选择要删除的行", parent=self._info_parent(), duration=2000, position=InfoBarPosition.TOP)
             return
         count = len(rows)
-        if count == 1:
-            name_item = self.input_table.item(rows[0], COL_BUILDING_NAME)
-            name_text = name_item.text() if name_item else ""
-            confirm_msg = f"确定要删除行 '{name_text}' 吗?"
-        else:
-            confirm_msg = f"确定要删除选中的 {count} 行吗?"
-        if not fluent_question(self._dialog_parent(), "确认删除", confirm_msg):
+        if count > 1 and not fluent_question(self._dialog_parent(), "删除所选行", f"删除选中的 {count} 行？"):
             return
         self._push_undo_snapshot()
         with self._batch_input_update():
             for r in rows:
                 self.input_table.removeRow(r)
             self._renumber()
+        if count == 1:
+            undo_depth = len(self._table_undo_stack)
+            snapshot = self._table_undo_stack[-1]
+            bar = InfoBar.success("已删除一行", "", parent=self._info_parent(), duration=6000, position=InfoBarPosition.TOP)
+            undo = PushButton("撤销", bar)
+            def restore():
+                if len(self._table_undo_stack) == undo_depth and self._table_undo_stack[-1] is snapshot:
+                    self._undo_table()
+                bar.close()
+            undo.clicked.connect(restore)
+            bar.addWidget(undo)
 
     def _copy_row(self):
         rows = sorted(set(idx.row() for idx in self.input_table.selectedIndexes()))
@@ -2367,6 +2346,7 @@ class BatchPanel(QWidget):
             if self.detail_cb.isChecked() and not self._last_calc_detail and self.batch_results:
                 self._regenerate_detail_report()
                 self._last_calc_detail = True
+            InfoBar.info("批量计算", "输入未变，已保留本次计算结果。", parent=self._info_parent(), duration=2200, position=InfoBarPosition.TOP)
             self.calculation_finished.emit(None)
             return False
         if not self._validate_duplicate_buildings(input_rows):
@@ -2583,7 +2563,7 @@ class BatchPanel(QWidget):
         n = self._sf(input_vals[COL_N], 0.014)
         slope_inv = self._sf(input_vals[COL_SLOPE])
         v_min = self._sf(input_vals[COL_V_MIN], 0.1)
-        v_max = self._sf(input_vals[COL_V_MAX], 100)
+        v_max = self._sf(input_vals[COL_V_MAX], UNLIMITED_VELOCITY)
         section_type = str(input_vals[3]).strip()
         i = 1.0 / slope_inv if slope_inv > 0 else 0
         o = []
@@ -2612,7 +2592,7 @@ class BatchPanel(QWidget):
             o.append(f"  断面类型 = 明渠-U形")
             o.append(f"  Q = {Q:.3f} m³/s,  n = {n},  坡度倒数 = {int(slope_inv)}")
             o.append(f"  R = {R_u:.3f} m,  α = {alpha_u}°,  θ = {theta_u}°")
-            o.append(f"  不淤流速 = {v_min} m/s,  不冲流速 = {v_max} m/s")
+            o.append(f"  不淤流速 = {v_min} m/s,  不冲流速 = {velocity_upper_text(v_max)}")
             o.append("")
             o.append("【二、断面几何参数】")
             o.append(f"  m = tan(α) = {m_u:.4f},  h_0 = {h0_u:.3f} m,  b_{{arc}} = {b_arc_u:.3f} m")
@@ -2629,7 +2609,7 @@ class BatchPanel(QWidget):
             o.append("【五、验证】")
             velocity_ok = v_min <= V_d <= v_max
             fb_ok = Fb >= (0.25 * h_i + 0.2 - 0.001) if h_i > 0 else True
-            o.append(f"  1. 流速验证: {v_min} ≤ V={V_d:.3f} ≤ {v_max} m/s → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
+            o.append(f"  1. 流速验证: {velocity_range_text(v_min, v_max)}，V = {V_d:.3f} m/s → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
             o.append(f"  2. 超高验证: Fb={Fb:.3f}m → {'通过 ✓' if fb_ok else '未通过 ✗'}")
         elif "复式梯形" in section_type:
             m1 = self._sf(input_vals[COL_COMPOUND_M1], 0)
@@ -2655,7 +2635,7 @@ class BatchPanel(QWidget):
             o.append(f"  Q = {Q:.3f} m³/s,  n = {n},  坡度倒数 = {int(slope_inv)}")
             o.append(f"  m1 = {m1}, B1 = {B1:.3f} m, m2 = {m2}")
             o.append(f"  B2 = {B2:.3f} m, m3 = {m3}, h1 = {h1:.3f} m")
-            o.append(f"  不淤流速 = {v_min} m/s,  不冲流速 = {v_max} m/s")
+            o.append(f"  不淤流速 = {v_min} m/s,  不冲流速 = {velocity_upper_text(v_max)}")
             o.append("")
             o.append("【二、设计结果】")
             o.append(f"  设计方法 = {result.get('design_method', '固定复式梯形断面')}")
@@ -2685,7 +2665,7 @@ class BatchPanel(QWidget):
             o.append(f"  糙率 n = {n}")
             o.append(f"  水力坡降 = 1/{int(slope_inv)}")
             o.append(f"  不淤流速 = {v_min} m/s")
-            o.append(f"  不冲流速 = {v_max} m/s")
+            o.append(f"  不冲流速 = {velocity_upper_text(v_max)}")
             o.append("")
             o.append("【二、管径确定】")
             o.append(f"  1. 设计管径: D = {D_design:.2f} m")
@@ -2718,7 +2698,7 @@ class BatchPanel(QWidget):
             o.append("")
             o.append("【五、验证】")
             velocity_ok = v_min <= V_d <= v_max
-            o.append(f"  1. 流速验证: {v_min} < V < {v_max} m/s → V = {V_d:.3f} → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
+            o.append(f"  1. 流速验证: {velocity_range_text(v_min, v_max)}，V = {V_d:.3f} m/s → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
             fb_ok = FB_i >= 0.4
             o.append(f"  2. 净空高度验证: Fb加大 = {FB_i:.3f}m ≥ 0.4m → {'通过 ✓' if fb_ok else '未通过 ✗'}")
             pa_ok = PA_i >= 15
@@ -2743,7 +2723,7 @@ class BatchPanel(QWidget):
             o.append(f"  糙率 n = {n}")
             o.append(f"  水力坡降 i = 1/{int(slope_inv)} = {i:.6f}")
             o.append(f"  不淤流速 = {v_min} m/s")
-            o.append(f"  不冲流速 = {v_max} m/s")
+            o.append(f"  不冲流速 = {velocity_upper_text(v_max)}")
             o.append("")
             o.append("【二、设计方法】")
             o.append(f"  采用方法: {result.get('design_method', '自动计算')}")
@@ -2786,7 +2766,7 @@ class BatchPanel(QWidget):
                 result, strict_design=True,
             )
             o.extend(velocity_lines)
-            o.append(f"  1. 流速验证: {v_min} < V < {v_max} → V = {V:.3f} → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
+            o.append(f"  1. 流速验证: {velocity_range_text(v_min, v_max, strict=True)}，V = {V:.3f} m/s → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
             fb_req = 0.25 * h_inc + 0.2
             fb_ok = Fb >= (fb_req - 0.001)
             o.append(f"  2. 超高复核（规范 6.4.8-2）: Fb = {Fb:.3f}m ≥ {fb_req:.3f}m → {'通过 ✓' if fb_ok else '未通过 ✗'}")
@@ -2804,14 +2784,14 @@ class BatchPanel(QWidget):
         import math
         o = []
         v_min = self._sf(input_vals[COL_V_MIN], 0.1)
-        v_max = self._sf(input_vals[COL_V_MAX], 100)
+        v_max = self._sf(input_vals[COL_V_MAX], UNLIMITED_VELOCITY)
         o.append("【一、输入参数】")
         o.extend(self._channel_info_lines(input_vals))
         o.append(f"  设计流量 Q = {Q:.3f} m³/s")
         o.append(f"  糙率 n = {n}")
         o.append(f"  水力坡降 i = 1/{int(slope_inv)} = {i:.6f}")
         o.append(f"  不淤流速 = {v_min} m/s")
-        o.append(f"  不冲流速 = {v_max} m/s")
+        o.append(f"  不冲流速 = {velocity_upper_text(v_max)}")
         o.append("")
 
         H_total = result.get('H_total', 0)
@@ -2945,7 +2925,7 @@ class BatchPanel(QWidget):
         n = self._sf(input_vals[COL_N], 0.014)
         slope_inv = self._sf(input_vals[COL_SLOPE])
         v_min = self._sf(input_vals[COL_V_MIN], 0.1)
-        v_max = self._sf(input_vals[COL_V_MAX], 100)
+        v_max = self._sf(input_vals[COL_V_MAX], UNLIMITED_VELOCITY)
         section_type = normalize_section_type_name(str(input_vals[COL_SECTION_TYPE]).strip())
         i = 1.0 / slope_inv if slope_inv > 0 else 0
         o = []
@@ -2955,7 +2935,7 @@ class BatchPanel(QWidget):
         o.append(f"  糙率 n = {n}")
         o.append(f"  水力坡降 = 1/{int(slope_inv)}")
         o.append(f"  不淤流速 = {v_min} m/s")
-        o.append(f"  不冲流速 = {v_max} m/s")
+        o.append(f"  不冲流速 = {velocity_upper_text(v_max)}")
         o.append("")
 
         h_design = result.get('h_design', 0)
@@ -3086,7 +3066,7 @@ class BatchPanel(QWidget):
         section_num = "五" if use_increase else "四"
         o.append(f"【{section_num}、验证结论】")
         velocity_ok = v_min <= V_design <= v_max
-        o.append(f"  1. 流速验证: {v_min} ≤ {V_design:.3f} ≤ {v_max} → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
+        o.append(f"  1. 流速验证: {velocity_range_text(v_min, v_max)}，V = {V_design:.3f} m/s → {'通过 ✓' if velocity_ok else '未通过 ✗'}")
         min_fb_hgt = 0.4
         is_culvert = "暗涵" in section_type
         if is_culvert:
@@ -3148,6 +3128,7 @@ class BatchPanel(QWidget):
                 else None
             ),
         }
+        current_values.update({key: values[col] for key, col in SPILLWAY_STEEP_CHUTE_ADVANCED_COLUMN_MAP})
         dlg = SectionParameterDialog(self, section_type, current_values)
         if dlg.exec() == QDialog.Accepted:
             result = dlg.get_result()
@@ -3165,14 +3146,7 @@ class BatchPanel(QWidget):
         values[COL_SLOPE] = str(params.get('slope_inv', values[COL_SLOPE]))
         values[COL_V_MIN] = str(params.get('v_min', values[COL_V_MIN]))
         values[COL_V_MAX] = str(params.get('v_max', values[COL_V_MAX]))
-        # 清空所有可选断面参数列
-        for i in range(COL_M, COL_THETA + 1):
-            values[i] = ""
-        for i in range(COL_COMPOUND_M1, COL_COMPOUND_H1 + 1):
-            values[i] = ""
-        values[COL_ARCH_H_STRAIGHT] = ""
-        values[COL_TIE_ROD_HEIGHT] = ""
-        rect_meta = {_RECT_CULVERT_MANUAL_H_META_KEY: None}
+        row_meta = self._collect_row_hidden_meta(row_idx, include_excel=True)
         # 根据结构形式更新对应的参数列
         if "明渠-梯形" in section_type or "明渠-矩形" in section_type:
             m_val = params.get('m', "")
@@ -3192,6 +3166,13 @@ class BatchPanel(QWidget):
             ):
                 val = params.get(key, "")
                 values[col] = str(val) if val != "" else ""
+        elif "明渠-U形" in section_type or is_spillway_steep_chute_section_type(section_type):
+            fields = (("R", COL_R), ("theta", COL_THETA), ("chamfer_angle", COL_CHAMFER_ANGLE))
+            if is_spillway_steep_chute_section_type(section_type):
+                fields = (("b", COL_B), ("m", COL_M), *SPILLWAY_STEEP_CHUTE_ADVANCED_COLUMN_MAP)
+            for key, column in fields:
+                if key in params:
+                    values[column] = str(params[key])
         elif "明渠-圆形" in section_type:
             D_val = params.get('D', "")
             values[COL_D] = str(D_val) if D_val != "" else ""
@@ -3243,7 +3224,7 @@ class BatchPanel(QWidget):
             values[COL_B] = str(B_rect_val) if B_rect_val != "" else ""
             H_rect_val = params.get('H_rect', "")
             values[COL_RECT_CULVERT_H] = str(H_rect_val) if H_rect_val != "" else ""
-            rect_meta = {_RECT_CULVERT_MANUAL_H_META_KEY: None}
+            row_meta[_RECT_CULVERT_MANUAL_H_META_KEY] = None
         # 回填到表格
         self.input_table.blockSignals(True)
         for col, val in enumerate(values):
@@ -3252,7 +3233,7 @@ class BatchPanel(QWidget):
                 if col == COL_SECTION_TYPE:
                     item.setTextAlignment(Qt.AlignCenter)
                 self.input_table.setItem(row_idx, col, item)
-        self._apply_row_hidden_meta(row_idx, rect_meta)
+        self._apply_row_hidden_meta(row_idx, row_meta, include_excel=True)
         self.input_table.blockSignals(False)
         self._remember_current_input_cell()
         self._notify_input_changed()
@@ -3737,6 +3718,7 @@ class BatchPanel(QWidget):
         self.batch_results = []
         self._last_calc_snapshot = None
         self._last_calc_detail = None
+        self._update_lock_state(False)
         # 同时清除共享数据管理器中的批量结果
         if clear_shared and SHARED_DATA_AVAILABLE:
             try:
@@ -3749,19 +3731,6 @@ class BatchPanel(QWidget):
     # ================================================================
     def _import_from_excel(self):
         """从Excel文件导入数据（自动兼容模板格式和导出格式，与原版一致）"""
-        # 首次导入且未查看过模板时，提示用户是否先查看模板（与原版一致）
-        if not self._has_opened_template and self._last_import_dir is None:
-            ret = fluent_question(self._dialog_parent(), "导入Excel",
-                "检测到您尚未查看过Excel模板。\n\n"
-                "建议先打开模板了解格式要求，再填写数据后导入。\n\n"
-                "点击「查看模板」先打开模板\n"
-                "点击「直接导入」选择文件导入",
-                yes_text="查看模板", no_text="直接导入")
-            self._has_opened_template = True
-            self._save_user_prefs()
-            if ret:
-                self._open_excel_template()
-                return
         # 确定文件对话框的初始目录（与原版一致：上次导入目录 > 模板目录 > 桌面）
         initial_dir = ""
         if self._last_import_dir and os.path.isdir(self._last_import_dir):
@@ -3811,7 +3780,7 @@ class BatchPanel(QWidget):
         try:
             import openpyxl
         except ImportError:
-            InfoBar.warning("缺少依赖", "需要安装 openpyxl: pip install openpyxl", parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Excel 组件，请安装完整版。", parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
             return
         wb = formula_wb = None
         try:
@@ -3956,6 +3925,8 @@ class BatchPanel(QWidget):
                     for source_col, target_col in legacy_no_xy_columns:
                         if source_col < len(raw_rd):
                             mapped[target_col] = raw_rd[source_col]
+                if str(mapped[COL_V_MAX]).strip() == "不限":
+                    mapped[COL_V_MAX] = ""
                 section_type = infer_gate_section_type(mapped[COL_SECTION_TYPE], mapped[COL_BUILDING_NAME])
                 mapped_type = self._map_section_type(section_type) if section_type else None
                 if mapped_type:
@@ -4094,10 +4065,11 @@ class BatchPanel(QWidget):
             from openpyxl.styles import Font, Alignment, PatternFill
             from openpyxl.utils import get_column_letter
         except ImportError:
-            InfoBar.warning("缺少依赖", "需要安装 openpyxl: pip install openpyxl", parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
+            InfoBar.warning("缺少依赖", "当前安装包缺少 Excel 组件，请安装完整版。", parent=self._info_parent(), duration=5000, position=InfoBarPosition.TOP)
             return
         auto_name = f"{channel_name}{channel_level}_多流量段批量计算结果.xlsx" if channel_name else "批量计算结果.xlsx"
-        filepath, _ = QFileDialog.getSaveFileName(self._dialog_parent(), "保存Excel报告", auto_name, "Excel文件 (*.xlsx)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self._dialog_parent(), "保存Excel报告", auto_name, "Excel文件 (*.xlsx)")
         if not filepath: return
         try:
             # 从输入表获取参数数据，建立映射（以序号为key）
@@ -4133,6 +4105,7 @@ class BatchPanel(QWidget):
                     x_val, y_val, q_val, n_val, slope_val, m_val,
                     b_val, rect_hb_val, rect_h_val, beta_val,
                     tr_val, h_straight_val, tie_rod_val, *compound_vals,
+                    _input_item_text(r, COL_V_MIN), _input_item_text(r, COL_V_MAX) or "不限",
                 )
 
             wb = openpyxl.Workbook()
@@ -4144,7 +4117,7 @@ class BatchPanel(QWidget):
                 "底宽B(m)", "暗涵高宽比H/B", "暗涵高度H(m)", "宽深比β",
                 "转弯半径(m)", "直墙高度H直(m)", "拉杆高度(m)",
                 "左上坡m1", "平台宽B1(m)", "左下坡m2", "渠底宽B2(m)", "右坡m3", "平台高差h1(m)",
-            ] + list(RESULT_HEADERS[4:])
+            ] + list(RESULT_HEADERS[4:]) + ["不淤流速(m/s)", "不冲流速(m/s)"]
             # 第1行：标题
             ws['A1'] = "渠系建筑物多流量段批量水力计算系统结果报告"
             ws['A1'].font = Font(size=14, bold=True)
@@ -4178,10 +4151,10 @@ class BatchPanel(QWidget):
                     x_val, y_val, q_val, n_val, slope_val, m_val,
                     b_val, rect_hb_val, rect_h_val, beta_val,
                     tr_val, h_straight_val, tie_rod_val,
-                    m1_val, B1_val, m2_val, B2_val, m3_val, h1_val,
+                    m1_val, B1_val, m2_val, B2_val, m3_val, h1_val, v_min, v_max,
                 ) = input_params_map.get(
                     seq_key,
-                    ("", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""),
+                    ("",) * 21,
                 )
                 # 构建导出行：前4列 + 输入参数列 + 后续结果列
                 export_row = result_vals[:4] + [
@@ -4189,7 +4162,7 @@ class BatchPanel(QWidget):
                     b_val, rect_hb_val, rect_h_val, beta_val,
                     tr_val, h_straight_val, tie_rod_val,
                     m1_val, B1_val, m2_val, B2_val, m3_val, h1_val,
-                ] + result_vals[4:]
+                ] + result_vals[4:] + [v_min, v_max]
                 for c, val in enumerate(export_row, 1):
                     ws.cell(row=r+4, column=c, value=val)
             # 自动列宽
@@ -4200,7 +4173,7 @@ class BatchPanel(QWidget):
                     if cv: max_len = max(max_len, len(str(cv)))
                 ws.column_dimensions[get_column_letter(col_num)].width = min(max_len + 3, 30)
             wb.save(filepath)
-            InfoBar.success("导出成功", f"Excel已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
+            ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请先关闭已打开的同名文件（如Excel等），然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
         except Exception as e:
@@ -4209,9 +4182,7 @@ class BatchPanel(QWidget):
     def _export_word(self):
         """导出详细计算过程为Word文档"""
         if not WORD_EXPORT_AVAILABLE:
-            fluent_info(self, "缺少依赖",
-                "Word导出需要安装 python-docx、latex2mathml、lxml。\n"
-                "请执行: pip install python-docx latex2mathml lxml")
+            fluent_info(self, "缺少导出组件", "当前安装包缺少 Word 导出组件，请安装完整版。")
             return
         if not self.batch_results:
             InfoBar.warning("提示", "请先进行批量计算", parent=self._info_parent(), duration=2000, position=InfoBarPosition.TOP)
@@ -4219,11 +4190,11 @@ class BatchPanel(QWidget):
         channel_name = self.channel_name_edit.text().strip()
         channel_level = self.channel_level_combo.currentText()
         auto_name = f"{channel_name}{channel_level}_多流量段批量水力计算书.docx" if channel_name else "多流量段批量水力计算书.docx"
-        filepath, _ = QFileDialog.getSaveFileName(self._dialog_parent(), "保存Word报告", auto_name, "Word文档 (*.docx);;所有文件 (*.*)")
+        from app_渠系计算前端.export_utils import choose_export_path
+        filepath, _ = choose_export_path(self._dialog_parent(), "保存Word报告", auto_name, "Word文档 (*.docx);;所有文件 (*.*)")
         if not filepath: return
         try:
             self._build_word_report(filepath)
-            InfoBar.success("导出成功", f"Word报告已保存到: {filepath}", parent=self._info_parent(), duration=4000, position=InfoBarPosition.TOP)
             ask_open_file(filepath, self._info_parent())
         except PermissionError:
             InfoBar.error("文件被占用", "无法写入文件，请关闭已打开的同名Word文档，然后重新操作。", parent=self._info_parent(), duration=8000, position=InfoBarPosition.TOP)
@@ -4552,6 +4523,7 @@ class BatchPanel(QWidget):
                             )
                             self._set_rect_culvert_manual_h(row_idx, None)
             
+            self._refresh_structure_columns()
             has_saved_result_snapshot = any(
                 key in d for key in ("batch_results", "result_rows", "detail_text_cache")
             )
@@ -4661,21 +4633,26 @@ class SectionParameterDialog(QDialog):
         vel_form.setSpacing(8)
         self._entries['v_min'] = LineEdit(); self._entries['v_min'].setPlaceholderText("不淤流速")
         vel_form.addRow("不淤流速 (m/s):", self._entries['v_min'])
-        self._entries['v_max'] = LineEdit(); self._entries['v_max'].setPlaceholderText("不冲流速")
+        self._entries['v_max'] = LineEdit(); self._entries['v_max'].setPlaceholderText("留空不限，按衬砌材料填写")
         vel_form.addRow("不冲流速 (m/s):", self._entries['v_max'])
-        hint = QLabel("(一般情况下保持默认数值即可)")
-        hint.setStyleSheet("font-size:10px; color:#424242;")
-        vel_form.addRow(hint)
         vel_grp.setLayout(vel_form)
         layout.addWidget(vel_grp)
 
         # 可选参数区（根据断面类型）
-        opt_grp = QGroupBox("可选参数")
+        opt_grp = QGroupBox("断面几何参数")
         opt_form = QFormLayout()
         opt_form.setSpacing(8)
         self._build_optional_inputs(opt_form)
         opt_grp.setLayout(opt_form)
-        layout.addWidget(opt_grp)
+        if is_spillway_steep_chute_section_type(self.section_type):
+            from PySide6.QtWidgets import QScrollArea
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(opt_grp)
+            scroll.setMinimumHeight(210)
+            layout.addWidget(scroll, 1)
+        else:
+            layout.addWidget(opt_grp)
 
         # 按钮区
         btn_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -4716,6 +4693,15 @@ class SectionParameterDialog(QDialog):
             self._add_opt_entry(form, "指定底宽 B (m):", "b", "留空自动计算")
             self._add_opt_entry(form, "宽深比 B/h:", "b_h_ratio", "留空自动计算",
                                 "(底宽B和宽深比可选，留空则自动计算)")
+        elif "明渠-U形" in st:
+            self._add_opt_entry(form, "圆弧半径 R (m)", "R", "必填")
+            self._add_opt_entry(form, "直线段外倾角 α (°)", "chamfer_angle")
+            self._add_opt_entry(form, "圆心角 θ (°)", "theta")
+        elif is_spillway_steep_chute_section_type(st):
+            self._add_opt_entry(form, "渠底宽 B (m)", "b")
+            self._add_opt_entry(form, "边坡系数 m", "m")
+            for key, column in SPILLWAY_STEEP_CHUTE_ADVANCED_COLUMN_MAP:
+                self._add_opt_entry(form, INPUT_HEADERS[column].replace("\n", " "), key)
         elif "明渠-圆形" in st:
             self._add_opt_entry(form, "指定直径 D (m):", "D", "留空自动计算",
                                 "(留空则自动计算)")
@@ -4760,7 +4746,7 @@ class SectionParameterDialog(QDialog):
             self._add_opt_entry(form, "指定宽深比 β:", "BH_ratio_rect", "留空自动计算",
                                 "(与H/B不可同时填写)")
             self._add_opt_entry(form, "指定高宽比 H/B:", "HB_ratio_rect", "留空自动计算",
-                                "(需同时填写底宽 B；不能与H或β同填)")
+                                "(可单独反算底宽 B；不能与 H 或 β 同填)")
             self._add_opt_entry(form, "指定底宽 B (m):", "B_rect", "留空自动计算",
                                 "(可单独填写，也可与H或H/B合用)")
             self._add_opt_entry(form, "指定高度 H (m):", "H_rect", "留空自动计算",
@@ -4778,7 +4764,11 @@ class SectionParameterDialog(QDialog):
                 if val and str(val).strip():
                     self._entries[key].setText(str(val).strip())
             st = self.section_type
-            if "明渠-梯形" in st or "明渠-矩形" in st:
+            if "明渠-U形" in st or is_spillway_steep_chute_section_type(st):
+                for key, entry in self._entries.items():
+                    if cv.get(key) is not None:
+                        entry.setText(str(cv[key]))
+            elif "明渠-梯形" in st or "明渠-矩形" in st:
                 for k in ['m', 'b', 'b_h_ratio']:
                     v = cv.get(k, '')
                     if k in self._entries and v and str(v).strip():
@@ -4867,7 +4857,7 @@ class SectionParameterDialog(QDialog):
                 raise ValueError("水力坡降倒数必须大于0")
             result['slope_inv'] = slope_inv
             v_min = self._get_float('v_min', 0.1)
-            v_max = self._get_float('v_max', 100)
+            v_max = self._get_float('v_max', '')
             if isinstance(v_min, (int, float)) and isinstance(v_max, (int, float)) and v_min >= v_max:
                 raise ValueError("不淤流速必须小于不冲流速")
             result['v_min'] = v_min
@@ -4904,6 +4894,14 @@ class SectionParameterDialog(QDialog):
                 result['m'] = 0
                 result['b'] = self._get_float('b', "")
                 result['b_h_ratio'] = self._get_float('b_h_ratio', "")
+            elif "明渠-U形" in st:
+                result.update({key: self._get_float(key) for key in ("R", "chamfer_angle", "theta")})
+                if not result["R"] or result["R"] <= 0:
+                    raise ValueError("圆弧半径必须大于 0")
+            elif is_spillway_steep_chute_section_type(st):
+                for key in ("b", "m", *(key for key, _ in SPILLWAY_STEEP_CHUTE_ADVANCED_COLUMN_MAP)):
+                    result[key] = (self._entries[key].text().strip() if key == "inlet_connection_type_label"
+                                   else self._get_float(key))
             elif "明渠-圆形" in st:
                 result['D'] = self._get_float('D', "")
             elif "渡槽-U形" in st:
@@ -4975,8 +4973,6 @@ class SectionParameterDialog(QDialog):
                 if isinstance(HB_ratio_val, (int, float)):
                     if HB_ratio_val <= 0:
                         raise ValueError("指定高宽比 H/B 必须大于0")
-                    if B_rect_val == "" or B_rect_val is None or not isinstance(B_rect_val, (int, float)) or B_rect_val <= 0:
-                        raise ValueError("填写高宽比 H/B 时必须同时填写底宽 B")
                 if isinstance(H_rect_val, (int, float)):
                     if H_rect_val <= 0:
                         raise ValueError("指定高度 H 必须大于0")

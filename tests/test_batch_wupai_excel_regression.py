@@ -314,7 +314,13 @@ def test_wupai_combined_dxf_exports_real_file(monkeypatch, tmp_path):
     export_panel._build_settings = lambda: settings
     export_panel._build_nodes_from_table = lambda: calculated_nodes
 
+    def confirm_settings(panel, parent, profile, summary, notice, *, use_last_settings=False):
+        assert summary._on_generate(close_dialog=False)
+        return {**summary.export_settings, "_text_export_settings": profile.result,
+                "_combined_dxf_types": sorted(summary.present_structure_types)}
+
     monkeypatch.setattr(cad_tools, "TextExportSettingsDialog", _AcceptedTextDialog)
+    monkeypatch.setattr(cad_tools, "_confirm_combined_export", confirm_settings)
     monkeypatch.setattr(cad_tools.QFileDialog, "getSaveFileName", staticmethod(lambda *_args, **_kwargs: (str(out_path), "DXF")))
     monkeypatch.setattr(cad_tools, "fluent_question", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(cad_tools, "fluent_info", lambda *_args, **_kwargs: messages.append(("info", _args)))

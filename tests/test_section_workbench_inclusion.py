@@ -13,8 +13,10 @@ def test_checkbox_invalidates_result_and_retains_saved_quantities(ui,terrain_fil
     panel=ready(ui,terrain_file)
     result=deepcopy(panel._result)
     design=deepcopy(panel._all_assets()[0][1]["design_profile"])
+    from test_section_workbench_ui import wait_for
+    wait_for(app, lambda: not panel.runner.isRunning())
     panel.table.item(0,0).setCheckState(Qt.Unchecked)
-    app.processEvents()
+    wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._all_assets()[0][1]["enabled"] is False
     assert panel._all_assets()[0][1]["design_profile"]==design
     assert panel._result==result and not panel._valid
@@ -57,6 +59,8 @@ def test_pending_draft_prevents_inclusion_change(ui,monkeypatch):
     panel._inputs=inputs()
     panel._refresh_assets()
     monkeypatch.setattr(panel,"_require_applied_workspace",lambda:False)
+    from test_section_workbench_ui import wait_for
+    wait_for(app, lambda: not panel.runner.isRunning())
     panel.table.item(0,0).setCheckState(Qt.Unchecked)
     app.processEvents()
     assert panel._all_assets()[0][1].get("enabled",True)
@@ -72,9 +76,11 @@ def test_same_source_refresh_retains_calculation_selection(ui):
         for x in (0.,10.)]}}
     panel=create(project_provider=lambda:snapshot)
     QTest.mouseClick(panel.import_button,Qt.LeftButton)
+    from test_section_workbench_ui import wait_for
+    wait_for(app, lambda: not panel.runner.isRunning())
     panel.table.item(0,0).setCheckState(Qt.Unchecked)
     QTest.mouseClick(panel.import_button,Qt.LeftButton)
-    app.processEvents()
+    wait_for(app, lambda: not panel.runner.isRunning())
     assert panel._all_assets()[0][1]["enabled"] is False
     assert panel.table.item(0,0).checkState()==Qt.Unchecked
     assert not warnings

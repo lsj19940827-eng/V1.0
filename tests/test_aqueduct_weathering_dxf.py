@@ -115,7 +115,7 @@ def test_automatic_foundations_export_complete_each_frame_and_real_pit_sections_
     hidden_rows=[dict(zip(hidden["headers"],row)) for row in hidden["records"]]
     assert {row["基础构件编号"] for row in hidden_rows}=={member["component_id"] for member in foundations}
     measured={row["asset_id"]:row for row in payload["rows"]}
-    assert all(row["已计基坑回填m3"]==measured[row["独立基坑编号"]]["backfill_volume"] for row in hidden_rows)
+    assert all(row["已计基坑回填m³"]==measured[row["独立基坑编号"]]["backfill_volume"] for row in hidden_rows)
     _assert_full_frame_footings(saved,audit,current)
     assert {view["station"] for view in audit["detail_views"]
         if view["geometry_origin"]=="saved_frame_columns_and_full_foundations"}=={110.,130.}
@@ -150,11 +150,11 @@ def test_automatic_foundation_excel_and_hidden_records_match_separately_counted_
             source=measured[row["独立基坑编号"]]
             assert row["沿线基础长m"]==row["横向基础宽m"]==2.
             assert row["基础范围地形最低高程m"]<row["基础范围地形最高高程m"]
-            assert row["基础平面面积m2"]==row["有效地形覆盖面积m2"]==pytest.approx(4.)
-            assert row["已计基础混凝土m3"]==pytest.approx(source["concrete_volume"])
-            assert row["已计基坑开挖m3"]==pytest.approx(source["excavation_volume"])
-            assert row["已计基坑回填m3"]==pytest.approx(source["backfill_volume"])
+            assert row["基础平面面积m²"]==row["有效地形覆盖面积m²"]==pytest.approx(4.)
+            assert row["已计基础混凝土m³"]==pytest.approx(source["concrete_volume"])
+            assert row["已计基坑开挖m³"]==pytest.approx(source["excavation_volume"])
+            assert row["已计基坑回填m³"]==pytest.approx(source["backfill_volume"])
             assert row["采用持力层底高程m"] is None
-            assert "不另相加" in row["计量归属"]
+            assert "不另相加" in row["归属分项"]
     finally:saved.close()
     assert payload==original

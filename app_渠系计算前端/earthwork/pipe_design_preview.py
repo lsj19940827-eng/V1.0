@@ -21,22 +21,24 @@ from .pipe_preview_chart import PipePreviewChart
 class ProfilePreviewSeries:
     profile: object
     role: str
+    asset: dict | None = None
 
 
 def _sample_design(read_profiles, token):
     lines = []
     references = set()
     roles = []
+    screening = []
     label = {"pipe_axis": "设计管轴", "inner_invert": "净内底", "common_outer_bottom": "共同外管底"}
     for raw in read_profiles():
         token.raise_if_cancelled()
+        asset = None
         role = ""
         if isinstance(raw, ProfilePreviewSeries):
-            raw, role = raw.profile, raw.role
+            raw, role, asset = raw.profile, raw.role, raw.asset
         profile = normalize_design_profile(raw)
         reference = profile["reference"]
-        if not role:
-            references.add(reference)
+        references.add(reference)
         roles.append((role, reference))
         stations = [*np.linspace(profile["station_start"], profile["station_end"], 201)]
         for element in profile["elements"]:
@@ -48,16 +50,45 @@ def _sample_design(read_profiles, token):
                     stations.append(element["center_station"])
         stations = np.unique(stations)
         elevations = np.empty_like(stations)
+        slopes = np.empty_like(stations)
         for i, station in enumerate(stations):
             if i % 256 == 0:
                 token.raise_if_cancelled()
-            elevations[i] = evaluate_profile(profile, station)[0]
+            elevations[i], slopes[i] = evaluate_profile(profile, station)[:2]
         lines.append((stations, elevations))
+        if asset is not None and role in {"pipe", "cover", "tunnel"}:
+            from 土石方计算.services.section_geometry import section_structure
+            try:
+                preview_asset = {**asset, "design_profile": profile}
+                if role == "tunnel":
+                    section = section_structure(preview_asset)
+                    offset = section["tunnel_excavation_outline"].bounds[3]
+                    envelope = elevations + offset * np.hypot(1., slopes)
+                    label_text = "洞顶出露（疑似露顶）"
+                else:
+                    # At zero datum and zero slope the section gives a relative offset.
+                    section = section_structure(preview_asset)
+                    offset = min(pipe["outer_bottom"] for pipe in section["pipes"])
+                    envelope = elevations + offset * np.hypot(1., slopes)
+                    for element in profile["elements"]:
+                        if element["kind"] != "arc":
+                            continue
+                        start, end = element["station_start"], element["station_end"]
+                        stop = stations.searchsorted(end, side="right" if end == stations[-1] else "left")
+                        for i in range(stations.searchsorted(start), stop):
+                            token.raise_if_cancelled()
+                            cut = section_structure(preview_asset, elevation=elevations[i],
+                                                    slope=slopes[i], station=stations[i])
+                            envelope[i] = min(pipe["outer_bottom"] for pipe in cut["pipes"])
+                    label_text = "管底高于地面（疑似悬空）"
+                screening.append((label_text, stations, envelope))
+            except (ValueError, TypeError, KeyError):
+                pass
     if not lines:
         raise ValueError("没有可预览的设计纵断面")
     reference_label = label.get(next(iter(references)), "设计线") if len(references) == 1 else "设计线"
     if not any(role for role, _ in roles):
-        return lines, reference_label, None
+        return lines, reference_label, None, screening
     cover_labels = {**label, "pipe_axis": "管轴"}
     styles = []
     for role, reference in roles:
@@ -65,7 +96,41 @@ def _sample_design(read_profiles, token):
         labels = {"cover": "覆土" + pipe_reference, "trenchless": "非开挖" + pipe_reference,
                   "pipe": pipe_reference, "channel": "渠底", "tunnel": "隧洞底", "aqueduct": "渡槽槽底", "culvert": "涵底"}
         styles.append((role, labels.get(role, reference_label)))
-    return lines, reference_label, styles
+    return lines, reference_label, styles, screening
+
+
+def _screen_ranges(ground, bounds, screening):
+    """Interpolate crossings within measured runs and retain gaps between runs."""
+    stations, heights = ground
+    finite = np.isfinite(stations) & np.isfinite(heights)
+    breaks = np.flatnonzero(np.diff(np.r_[False, finite, False]))
+    spans = []
+    measured_end = bounds[0]
+    for start, stop in zip(breaks[::2], breaks[1::2]):
+        xs, zs = stations[start:stop], heights[start:stop]
+        if xs[0] > measured_end:
+            spans.append(("地形缺测", measured_end, xs[0]))
+        measured_end = xs[-1]
+        for kind, design_x, design_z in screening:
+            lo, hi = max(xs[0], design_x[0]), min(xs[-1], design_x[-1])
+            if hi <= lo:
+                continue
+            knots = np.union1d(xs[(xs >= lo) & (xs <= hi)], design_x[(design_x >= lo) & (design_x <= hi)])
+            gaps = np.interp(knots, design_x, design_z) - np.interp(knots, xs, zs)
+            for a, b, ga, gb in zip(knots[:-1], knots[1:], gaps[:-1], gaps[1:]):
+                if max(ga, gb) <= 0:
+                    continue
+                crossing = a - ga * (b-a) / (gb-ga) if min(ga, gb) < 0 else None
+                spans.append((kind, crossing if ga < 0 else a, crossing if gb < 0 else b))
+    if measured_end < bounds[1]:
+        spans.append(("地形缺测", measured_end, bounds[1]))
+    merged = []
+    for kind, start, end in sorted(spans):
+        if merged and merged[-1][0] == kind and start <= merged[-1][2] + 1e-8:
+            merged[-1] = kind, merged[-1][1], max(end, merged[-1][2])
+        else:
+            merged.append((kind, start, end))
+    return merged
 
 
 def sample_ground(terrain, alignment, bounds, token, *, extra_stations=()):
@@ -134,6 +199,10 @@ class ProfilePreviewPane(QWidget):
         top.addWidget(self.scale)
         layout.addLayout(top)
         layout.addWidget(self.chart, 1)
+        self.band_summary = QLabel()
+        self.band_summary.setWordWrap(True)
+        self.band_summary.hide()
+        layout.addWidget(self.band_summary)
 
     def prepare(self, read_profiles, *, terrain=None, alignment=None, cache=None, key=None,
                 station_prefix="K", station_bounds=None):
@@ -144,6 +213,7 @@ class ProfilePreviewPane(QWidget):
         self._cache = {} if cache is None else cache
         self._key = key
         self._station_prefix = station_prefix
+        self.chart.station_prefix = station_prefix
         self._station_bounds = None
         if station_bounds is not None:
             try:
@@ -159,6 +229,8 @@ class ProfilePreviewPane(QWidget):
     def clear(self):
         self._waiting = False
         self.runner.invalidate()
+        self.band_summary.clear()
+        self.band_summary.hide()
         if self._profiles:
             self.chart.set_data([])
             self._profiles = []
@@ -172,14 +244,14 @@ class ProfilePreviewPane(QWidget):
             return
         self._waiting = False
         if self._key is not None and self._key in self._cache:
-            self._profiles, self._reference, self._styles, ground = self._cache[self._key]
+            self._profiles, self._reference, self._styles, self._screening, ground = self._cache[self._key]
             self._show_result(ground)
             return
         self.runner.submit(partial(_sample_design, self._read_profiles), on_success=self._show_design,
                            on_error=lambda exc: self.status.setText(f"设计纵断面读取失败　{exc}"))
 
     def _show_design(self, result):
-        self._profiles, self._reference, self._styles = result
+        self._profiles, self._reference, self._styles, self._screening = result
         if self._terrain is None or self._alignment is None:
             self._show_result(None)
             return
@@ -200,19 +272,30 @@ class ProfilePreviewPane(QWidget):
                                         max(xs[-1] for xs, _ in self._profiles))
 
     def _show_result(self, ground):
+        from .pipe_preview_chart import BAND_COLORS
         self.chart.set_data(self._profiles, ground, self._reference, station_bounds=self._station_bounds,
                             series_styles=self._styles)
         if ground is not None and not np.isfinite(ground[1]).any():
             self.status.setText("此段沿线缺少原地面高程")
         else:
             start, end = self._preview_bounds()
-            first = format_station(start, self._station_prefix)
-            last = format_station(end, self._station_prefix)
+            first = format_station(start, self._station_prefix, fixed_precision=True)
+            last = format_station(end, self._station_prefix, fixed_precision=True)
             self.status.setText(f"桩号范围　{first} ～ {last}")
+        if ground is not None:
+            bands = _screen_ranges(ground, self._preview_bounds(), self._screening)
+            self.chart.set_bands(bands)
+            summaries = []
+            for kind in dict.fromkeys(kind for kind, _, _ in bands):
+                lengths = [end - start for name, start, end in bands if name == kind]
+                summaries.append(f'<span style="color:{BAND_COLORS[kind]}">■</span> {kind} '
+                                 f'{len(lengths)} 段 / {sum(lengths):.3f} m')
+            self.band_summary.setText("　".join(summaries))
+            self.band_summary.setVisible(bool(summaries))
         if self._key is not None and self._key not in self._cache:
             if len(self._cache) >= 6:
                 self._cache.pop(next(iter(self._cache)))
-            self._cache[self._key] = self._profiles, self._reference, self._styles, ground
+            self._cache[self._key] = self._profiles, self._reference, self._styles, self._screening, ground
 
 
 class ProfilePreviewDialog(QDialog):
@@ -255,6 +338,6 @@ def show_profile_preview(parent, title, read_profiles, *, terrain=None, alignmen
         cache_key = cache_key, tuple(station_bounds)
     dialog = ProfilePreviewDialog(parent, title, read_profiles, terrain, alignment,
                                   parent._profile_preview_cache, cache_key, station_prefix, station_bounds)
-    dialog.open()
+    dialog.show()
     QTimer.singleShot(0, dialog, dialog.start)
     return dialog

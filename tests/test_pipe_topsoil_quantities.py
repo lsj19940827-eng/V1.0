@@ -128,8 +128,8 @@ def test_actual_station_ranges_and_coordination_workbook_use_the_same_volumes(tm
     export_section_result(result, target)
     workbook = load_workbook(target, read_only=True, data_only=True)
     try:
-        headers, *coordination = workbook["线工程量配合"].values
-        assert headers == ("线路", "建筑物", "起桩m", "终桩m", "计量长度m", "表土剥离m³")
+        headers, *coordination = workbook["表土剥离区段"].values
+        assert headers == ("线路", "建筑物", "起桩（m）", "终桩（m）", "计量长度（m）", "表土剥离（m³）")
         *details, total = coordination
         assert len(details) == len(measured)
         for row, source in zip(sorted(details, key=lambda row: row[2]), measured, strict=True):

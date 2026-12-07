@@ -129,7 +129,10 @@ class WindowsProbe:
                 if handle:
                     self.kernel.TerminateProcess(handle, 1)
                     self.kernel.CloseHandle(handle)
-            process.wait(timeout=10)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                return False
             return False
 
     def close_directories(self, directories, *, timeout=15, required_pids=()):
@@ -206,8 +209,10 @@ def isolate_profile(directory):
     shutil.copy2(license_file, license_dir / "license.lic")
     if (source / ".lc").is_file():
         shutil.copy2(source / ".lc", license_dir / ".lc")
+    local_appdata = Path(directory) / "local"
+    local_appdata.mkdir()
     os.environ["APPDATA"] = str(appdata)
-    os.environ["LOCALAPPDATA"] = str(Path(directory) / "local")
+    os.environ["LOCALAPPDATA"] = str(local_appdata)
 
 
 def seed_license(app):
@@ -311,19 +316,23 @@ def run_installer(probe, helper, app, package, *, version, current, output, is_p
 def start_main(probe, app, version):
     process = subprocess.Popen([str(app / "CanalHydraulicCalc.exe")], cwd=app)
     begin, samples = time.monotonic(), []
+    observed_windows = set()
     try:
-        while time.monotonic() - begin < 45 and process.poll() is None:
+        while time.monotonic() - begin < 90 and process.poll() is None:
             windows = probe.windows(probe.descendants(process.pid))
+            observed_windows.update((window["title"], window["responsive"]) for window in windows)
             main = [w for w in windows if f"V{version}" in w["title"]]
             if main:
                 samples.extend(main)
                 if len(samples) >= 4:
                     break
             time.sleep(0.5)
+        startup_seconds = round(time.monotonic() - begin, 3)
         normal_exit = probe.close(process)
         gate.require(len(samples) >= 4 and all(w["responsive"] for w in samples) and normal_exit,
-                     "新版真实主窗口启动、响应或正常关闭验收失败")
-        return {"main_window_samples": len(samples), "normal_exit": normal_exit}
+                     f"新版主窗口验收失败：启动观察 {startup_seconds} 秒，取得 {len(samples)} 次主窗口采样，"
+                     f"正常退出={normal_exit}，观察到的窗口和响应状态={sorted(observed_windows)}")
+        return {"main_window_samples": len(samples), "normal_exit": normal_exit, "startup_seconds": startup_seconds}
     finally:
         if process.poll() is None:
             probe.close(process)

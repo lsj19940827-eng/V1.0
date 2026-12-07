@@ -60,7 +60,6 @@ def child(args):
 
     app_module._create_water_profile_panel = measured_factory
     window = app_module.MainWindow(StartupContext(
-        webengine_mode="standard", webengine_probe_result=None,
         update_checks_enabled=False, is_frozen_runtime=False,
     ))
     window.project_manager._auto_save_timer.stop()

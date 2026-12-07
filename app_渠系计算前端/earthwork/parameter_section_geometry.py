@@ -66,6 +66,7 @@ class ParameterGeometry:
     work_spaces: dict = field(default_factory=dict)
     slopes: dict = field(default_factory=dict)
     trench_top: list = field(default_factory=list)
+    channel_banks: dict = field(default_factory=dict)
     pipe_backfill: PipeBackfill | None = None
     drawing_details: PipeStandardDrawingDetails | None = None
 
@@ -156,6 +157,18 @@ def _construction_edges(asset, result, *, floor_known, show_pipe_trench):
             width = float(width)
             if math.isfinite(width) and width >= 0:
                 available[side] = (origin, origin + sign * width)
+    if asset.get("kind") == "open_channel" and c.get("target_mode") not in {"restore_terrain", "excavation_only"}:
+        outer = s["outer"]
+        crest = outer.bounds[3]
+        rim = outer.intersection(LineString([(outer.bounds[0]-1, crest), (outer.bounds[2]+1, crest)]))
+        if not rim.is_empty:
+            depth = max((crest - outer.bounds[1]) * .30, .05)
+            for side, origin, sign in (("left", rim.bounds[0], -1), ("right", rim.bounds[2], 1)):
+                width = number(c, "bank_top_width_" + side) if c.get("bank_top_width_" + side) is not None else None
+                ratio = number(c, "bank_slope_" + side) if c.get("bank_slope_" + side) is not None else None
+                if width is not None and ratio is not None and width >= 0 and ratio >= 0:
+                    edge = origin + sign * width
+                    result.channel_banks[side] = [(origin, crest), (edge, crest), (edge+sign*depth*ratio, crest-depth)]
     crown = asset["section_type"] in {"u_channel", "trapezoidal_channel"}
     if not crown:
         for side, span in available.items():

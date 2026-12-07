@@ -62,7 +62,7 @@ def test_workbench_siphon_cannot_target_adjacent_pressure_pipe(ui):
     special.edits["start"].setText("K0+021")
     special.edits["end"].setText("K0+024")
     assert not special.save()
-    assert "当前倒虹吸范围 K0+000 ～ K0+010" in special.error.text()
+    assert "当前倒虹吸范围 K0+000.000 ～ K0+010.000" in special.error.text()
     assert panel._inputs["networks"][0]["assets"] == before
 
     special.edits["start"].setText("K0+002")

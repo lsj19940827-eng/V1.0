@@ -31,6 +31,22 @@ def _get_qapp():
     return QApplication.instance() or QApplication([])
 
 
+def test_drawing_scale_custom_cancel_and_automatic(monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from app_渠系计算前端.drawing_scale import DrawingScale
+    app = _get_qapp()
+    scale = DrawingScale(250, allow_auto=True)
+    assert scale.currentText() == "1:250"
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *args: (0, False))
+    scale.activated.emit(scale.count()-1)
+    assert scale.value() == 250
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *args: (750, True))
+    scale.activated.emit(scale.count()-1)
+    assert scale.value() == 750 and scale.currentText() == "1:750"
+    scale.setValue(0)
+    assert scale.currentText() == "自动适配"
+
+
 def _flush_events(rounds=4):
     app = _get_qapp()
     for _ in range(max(1, rounds)):

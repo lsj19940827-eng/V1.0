@@ -14,6 +14,7 @@
 """
 
 import math
+from calc_渠系计算算法内核.velocity_limits import velocity_range_text
 from calc_渠系计算算法内核.flat_bottom_circle import (
     build_flat_bottom_circle_geometry,
     flat_bottom_circle_area,
@@ -635,7 +636,7 @@ def _evaluate_horseshoe_clearance_sizing_candidate(
     if outputs_design['V'] < v_min or outputs_design['V'] > v_max:
         return None, (
             f"设计流量流速 V={outputs_design['V']:.3f} m/s "
-            f"不在 {v_min}~{v_max} m/s 范围内。"
+            f"须满足 {velocity_range_text(v_min, v_max)}。"
         )
     if (outputs_design['freeboard_hgt'] < MIN_FREEBOARD_HGT_TUNNEL or
             outputs_design['freeboard_pct'] < min_freeboard_pct):
@@ -707,6 +708,14 @@ def design_horseshoe_by_freeboard_target(Q_design: float, Q_increased: float,
         'H_arch': 0,
     }
 
+    for value, label in (
+        (Q_design, '设计流量 Q'), (Q_increased, '加大流量 Q加大'), (n, '糙率'),
+        (slope_inv, '水力坡降倒数'), (v_min, '不淤流速'), (v_max, '不冲流速'),
+        (theta_deg, '拱顶圆心角'), (hb_ratio, '高宽比 H/B'), (target_freeboard_pct, '目标净空比例'),
+    ):
+        if not math.isfinite(value):
+            result['error_message'] = f'{label}输入无效'
+            return result
     if Q_design <= 0:
         result['error_message'] = '设计流量 Q 必须大于 0。'
         return result
@@ -820,7 +829,7 @@ def design_horseshoe_by_freeboard_target(Q_design: float, Q_increased: float,
     if outputs_design['V'] < v_min or outputs_design['V'] > v_max:
         result['error_message'] = (
             f"设计流量流速 V={outputs_design['V']:.3f} m/s "
-            f"不在 {v_min}~{v_max} m/s 范围内。"
+            f"须满足 {velocity_range_text(v_min, v_max)}。"
         )
         return result
     if (outputs_design['freeboard_hgt'] < MIN_FREEBOARD_HGT_TUNNEL or
@@ -1605,7 +1614,7 @@ def quick_calculate_horseshoe(Q: float, n: float, slope_inv: float,
         if outputs_design['V'] < v_min or outputs_design['V'] > v_max:
             result['error_message'] = (
                 f"计算失败：固定断面设计流速 V={outputs_design['V']:.3f} m/s "
-                f"不在 {v_min}~{v_max} m/s 范围内。"
+                f"须满足 {velocity_range_text(v_min, v_max)}。"
             )
             return result
         if (outputs_design['freeboard_hgt'] < MIN_FREEBOARD_HGT or

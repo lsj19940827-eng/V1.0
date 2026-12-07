@@ -175,7 +175,9 @@ def test_tunnel_retains_buried_sections_on_both_sides_of_exposure(tmp_path):
     workbook=load_workbook(path,read_only=True,data_only=True)
     try:
         header, *rows, total = workbook["待计区段"].values
-        assert header[2:5] == ("起桩(m)", "终桩(m)", "长度(m)")
+        assert header[2:5] == ("起桩（m）", "终桩（m）", "长度（m）")
+        for row in workbook["待计区段"].iter_rows(min_row=2, max_row=len(rows)+1, min_col=3, max_col=5):
+            assert all(cell.number_format.endswith(".000") for cell in row)
         assert total[0] == "合计" and total[4] == pytest.approx(sum(row[4] for row in rows))
         for row,expected in zip(rows,expected_pending,strict=True):
             assert row[1]=="局部露顶洞"

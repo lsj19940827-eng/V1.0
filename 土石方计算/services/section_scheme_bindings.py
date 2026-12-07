@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from .drawing_bindings import _get, _set, _slice, _HYDRAULIC
+from .asset_field_paths import _get, _set, _slice, _HYDRAULIC
 from .earthwork_scope import (
     require_disjoint_trenchless_ranges, trenchless_exclusions, trenchless_intersections, trenchless_method,
 )
@@ -54,11 +54,16 @@ def parse_station(text, prefix=None):
     value = re.sub(r"(?:米|m)$", "", value, flags=re.I)
     if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", value):
         return _finite(value)
-    match = re.fullmatch(r"([^\d+\-.]*)(-?\d+)\+(\d+(?:\.\d*)?)", value)
+    expected = re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(prefix or "")))
+    has_prefix = bool(expected) and value[:len(expected)].casefold() == expected.casefold()
+    if has_prefix:
+        value = value[len(expected):]
+    # Without an explicit prefix, the final run of digits before '+' is the kilometre.
+    match = re.fullmatch(r"([^+\-.]*?[^\d+\-.]|)(-?\d+)\+(\d+(?:\.\d*)?)", value)
     if not match:
         raise ValueError("请输入米数（如 180）或桩号（如 K0+180）")
     label, kilometre, metres = match.groups()
-    if prefix is not None and label and label.casefold() != str(prefix).strip().casefold():
+    if prefix is not None and label:
         raise ValueError(f"桩号前缀应为 {prefix}，请核对所属线路")
     remainder = _finite(metres)
     if remainder >= 1000:
@@ -67,13 +72,13 @@ def parse_station(text, prefix=None):
     return sign * (abs(int(kilometre)) * 1000 + remainder)
 
 
-def format_station(value, prefix="K"):
+def format_station(value, prefix="K", *, fixed_precision=False):
     number = _finite(value)
     # Millimetres also handle rounding across a kilometre boundary correctly.
     millimetres = round(abs(number) * 1000)
     kilometres, rest = divmod(millimetres, 1000000)
     metres, fraction = divmod(rest, 1000)
-    suffix = (f".{fraction:03d}".rstrip("0") if fraction else "")
+    suffix = f".{fraction:03d}" if fixed_precision else (f".{fraction:03d}".rstrip("0") if fraction else "")
     return f"{prefix or ''}{'-' if number < 0 else ''}{kilometres}+{metres:03d}{suffix}"
 
 
@@ -442,7 +447,7 @@ def _preview_names(scheme):
 
 def _preserve_previews(inputs, scheme):
     from .section_scheme_catalog import section_scheme_catalog_path
-    from .drawing_bindings import _file_digest
+    from .asset_field_paths import _file_digest
     root = section_scheme_catalog_path().parent.resolve()
     files = inputs.setdefault("input_files", [])
     for name in _preview_names(scheme):
@@ -600,7 +605,7 @@ def _apply_to_working_copy(result, *, route_id, asset_id, scheme, station_start,
         if not is_selectable_section_scheme(scheme):
             raise ValueError("该图纸已从断面选型中撤下，请重新选择施工做法")
         if any(not is_selectable_section_scheme(scheme, part.get("section_type")) for part in targets):
-            raise ValueError("倒虹管请选择亭子口 A～E 型断面")
+            raise ValueError("倒虹管请选择 A～E 型标准断面")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", str(scheme.get("source_sha256", ""))):
         raise ValueError("断面方案缺少有效原图 SHA256 来源")
     scheme = deepcopy(scheme)
@@ -772,7 +777,26 @@ def _edit_unbound_section_parameters(asset, overrides):
     sources = asset.setdefault("parameter_sources", {})
     user = asset.setdefault("drawing_user_overrides", {})
     _capture(asset, (path for path, value in overrides.items() if value is not None))
+    derived = {}
+    if rock := overrides.get("section.rock_class"):
+        from .tunnel_source_parameters import LINING_FIELDS, apply_tunnel_lining_option
+        options = asset.get("source_tunnel_lining_options") or {}
+        if rock in options:
+            apply_tunnel_lining_option(asset, rock)
+            derived = {"section." + key: options[rock][alias] for key, alias in LINING_FIELDS.items()}
+            for path in derived:
+                user.pop(path, None)
+        else:
+            asset["tunnel_lining_selection_mode"] = "manual"
+            asset["source_tunnel_lining_selection_required"] = False
+        for key in ("missing_fields", "source_missing_fields"):
+            if key in asset:
+                asset[key] = [field for field in asset[key] if field != "section.rock_class"]
     for path, value in overrides.items():
+        if path in derived and value == derived[path]:
+            continue
+        if path in {"section.base_thickness", "section.lining_thickness"} and value is not None and asset.get("kind") == "tunnel":
+            asset["tunnel_lining_selection_mode"] = "manual"
         if value is not None:
             _set(asset, path, value)
             user[path] = deepcopy(value)
@@ -782,7 +806,7 @@ def _edit_unbound_section_parameters(asset, overrides):
             user.pop(path, None)
             sources.pop(path, None)
     normalize_asset_construction(asset)
-    asset.update(geometry_sections=[], workbench_geometry=True, parameter_source="user_confirmed")
+    asset.update(geometry_sections=[], workbench_geometry=True)
 
 
 def draft_current_section_parameters(asset, overrides):
@@ -848,7 +872,7 @@ def validate_section_scheme_bindings(inputs, raise_on_error=False):
     errors = [str(item.get("reason") or item) if isinstance(item, dict) else str(item)
               for item in inputs.get("section_scheme_binding_issues", [])]
     records = inputs.get("section_scheme_bindings", [])
-    from .drawing_bindings import _file_digest
+    from .asset_field_paths import _file_digest
     active_ids = {record.get("scheme_id") for record in records}
     for resource in inputs.get("input_files", []):
         if resource.get("role") != "section_scheme_preview" or resource.get("scheme_id") not in active_ids:
@@ -973,7 +997,8 @@ def replay_unbound_flow_section_parameters(inputs, previous_inputs):
     from ..adapters.workbench_sources import crosses_legacy_flow_sections, flow_section_parameter_targets
 
     result = inputs
-    positioned = ("section.discrete_components", "section.aqueduct_frame_layout", "construction.cover_segments")
+    positioned = ("section.discrete_components", "section.aqueduct_frame_layout", "section.aqueduct_body",
+                  "construction.cover_segments")
     for owner in previous_inputs.get("networks", []):
         for part in owner.get("assets", []):
             if (part.get("section_scheme_binding")

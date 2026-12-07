@@ -11,7 +11,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QLabel
 
 from app_渠系计算前端.earthwork.channel_batch_parameters import ChannelBatchParametersDialog
-from app_渠系计算前端.earthwork.transition_connections_dialog import TransitionConnectionsDialog
 from app_渠系计算前端.project_codec import ProjectCodec
 from calc_渠系计算算法内核.渡槽设计 import quick_calculate_rect
 from test_section_workbench_ui import inputs, ui, wait_for
@@ -61,40 +60,49 @@ def test_overview_channel_draft_transition_and_full_route_profile(ui, monkeypatc
     editor.channel_tabs.setCurrentIndex(1)
     assert editor.start_edit.isVisible() and editor.end_edit.isVisible()
     editor.channel_tabs.setCurrentIndex(0)
-    field = editor._parameter_edits["construction.working_space_left"]
+    path = "construction.excavation_slope_left"
+    field = editor._parameter_edits[path]
     field.selectAll()
     QTest.keyClicks(field, "0.73")
-    decisions = []
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: decisions.append("stay") or "stay")
-    panel.section_page_button.click()
-    assert decisions == ["stay"] and panel.section_views.currentWidget() is panel.section_scroll
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: pytest.fail("浏览对象时应保留草稿"))
     panel.section_page_button.click()
     assert panel.section_views.currentWidget() is panel.preparation_overview
-    adopted = next(a for _, a in panel._all_assets() if a.get("name") == channel.name)
-    assert adopted["construction"]["working_space_left"] == .73
-    opened = []
-    def inspect(dialog):
-        visible = [r for r in range(dialog.table.rowCount()) if not dialog.table.isRowHidden(r)]
-        opened.append((dialog.focus_id, len(visible), dialog.apply_current_button.text()))
-        return QDialog.Rejected
-    monkeypatch.setattr(TransitionConnectionsDialog, "exec", inspect)
-    open_row(panel, connection)
+    open_row(panel, channel)
     app.processEvents()
-    assert opened == [(connection.transition_id, 1, "应用修改")]
+    editor = panel._section_workspace
+    assert editor._parameter_edits[path].text() == "0.73"
+    editor.apply_button.click()
+    adopted = next(a for _, a in panel._all_assets() if a.get("name") == channel.name)
+    assert adopted["construction"]["excavation_slope_left"] == .73
+    panel.section_page_button.click()
+    pending = next(row for row in rows if row.transition_state == "待设置")
+    open_row(panel, pending)
+    app.processEvents()
+    assert panel.section_views.currentWidget() is panel.connection_page
+    inline = panel.connection_page.widget()
+    assert inline.focus_id == pending.transition_id and inline.preview.isVisible()
+    assert "中点至净内底" in inline.depth_label.text()
+    assert inline.apply_current_button.isVisible()
+    assert panel.grab().save(str(tmp_path / "单段连接1280x820.png"))
     key, = panel._preparation_channel_profile_items
     panel._show_channel_profile(key)
     app.processEvents()
     page = panel.route_profile_page
-    assert page.source_box.isVisible() and page.isAncestorOf(panel.pipe_profile_editor)
+    assert page.source_box.isVisible() and not page.isAncestorOf(panel.pipe_profile_editor)
     assert page._group.members and len(page.chart._boundaries) >= 3
     assert page.source_choice.count() >= 1 and not warnings
+    page.open_source.click()
+    assert panel.section_views.currentWidget() is panel.pipe_profile_page
     settings = panel.pipe_profile_editor
     settings.depth.setValue(2.8)
+    assert settings.depth.value() == 2.8
     settings.apply.click()
+    wait_for(app, lambda: not panel.runner.isRunning())
+    panel._show_channel_profile(key)
     wait_for(app, lambda: not panel.runner.isRunning() and bool(page.chart._ground) and
              any(role == "cover" for role, _ in page.chart._design_styles))
     assert panel.section_views.currentWidget() is page
+    assert page.chart.draft_notice.isHidden()
     ground, = page.chart._ground
     assert ground[0].x() == 0. and ground[-1].x() == 35.
     assert any(connection.name in label for _, label in page.chart._boundaries)
@@ -132,6 +140,40 @@ def test_batch_same_shape_writes_manual_fields_only_to_checked_reaches(ui):
     assert original["construction"]["bank_top_width_left"] == .3
 
 
+@pytest.mark.parametrize("shape,kind,key,path", [
+    ("rectangular_culvert", "culvert", "base_thickness", "section.base_thickness"),
+    ("circular_culvert", "culvert", "working_space", "construction.working_space_left"),
+    ("arch_tunnel", "tunnel", "excavation_clearance", "construction.excavation_clearance"),
+    ("sluice_gate", "gate", "gate_length", "construction.gate_length"),
+])
+def test_non_channel_batch_edits_only_selected_structure(ui, shape, kind, key, path):
+    data = inputs()
+    first = data["networks"][0]["assets"][0]
+    part = {**deepcopy(first), "asset_id": "second", "section_type": shape, "kind": kind,
+            "station_start": 110., "station_end": 120.}
+    if shape == "sluice_gate":
+        part.update(station_start=115., station_end=115., gate_station=115.)
+    data["networks"][0]["assets"].append(part)
+    editor = ChannelBatchParametersDialog(data)
+    try:
+        editor.shape.setCurrentIndex(editor.shape.findData(shape))
+        assert editor.targets.count() == 1
+        check, field = editor.fields[key]
+        assert not check.isHidden()
+        check.setChecked(True)
+        field.setText("0.45")
+        editor.accept()
+        assert editor.result() == QDialog.Accepted, editor.message.text()
+        before, updated = editor.updated_inputs["networks"][0]["assets"]
+        group, name = path.split(".")
+        assert updated[group][name] == .45
+        assert before == first and part[group].get(name) != .45
+        if shape == "sluice_gate":
+            assert path in updated["gate_user_overrides"]
+    finally:
+        editor.close()
+
+
 def test_channel_applies_rounded_survey_bounds_and_exact_typed_special_range(ui, monkeypatch):
     app, create, _, warnings = ui
     lower, upper = 2984.783376819471, 3018.0616192593875
@@ -148,9 +190,14 @@ def test_channel_applies_rounded_survey_bounds_and_exact_typed_special_range(ui,
     field.selectAll()
     QTest.keyClicks(field, "x")
     assert editor.impact.isVisible() and not editor.apply_button.isEnabled()
-    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: "apply")
+    monkeypatch.setattr(panel, "_draft_leave_decision", lambda: pytest.fail("浏览对象时应保留草稿"))
     panel.section_page_button.click()
-    assert panel.section_views.currentWidget() is panel.section_scroll
+    assert panel.section_views.currentWidget() is panel.preparation_overview
+    open_row(panel, row)
+    app.processEvents()
+    editor = panel._section_workspace
+    field = editor._parameter_edits["construction.working_space_left"]
+    assert field.text() == "x" and not editor.apply_button.isEnabled()
     field.selectAll()
     QTest.keyClicks(field, "0.81")
     assert editor.apply_button.isEnabled(), editor.impact.text()
@@ -198,10 +245,9 @@ def test_adopted_connection_opens_editable_section_and_tracks_missing_terrain(ui
     assert editor.apply_button.isEnabled(), editor.impact.text()
     editor.apply_button.click()
     assert panel._inputs["networks"][0]["assets"][0]["construction"]["working_space_left"] == .93
-    opened = []
-    monkeypatch.setattr(TransitionConnectionsDialog, "exec", lambda dialog: opened.append(dialog.focus_id) or QDialog.Rejected)
     panel.connection_settings_button.click()
-    assert opened == ["link-1"] and not warnings
+    assert panel.section_views.currentWidget() is panel.connection_page
+    assert panel.connection_page.widget().focus_id == "link-1" and not warnings
     panel._source_hash = "adopted-design"
     panel._workbench_design_stale = True
     panel.section_page_button.click()
@@ -363,11 +409,13 @@ def test_liujia_aqueduct_frames_foundation_pits_saved_binding_and_stale_tabs(ui,
     panel._open_section_preparation_item(route, asset["asset_id"])
     app.processEvents()
     editor = panel._section_workspace
-    editor.channel_tabs.setCurrentIndex(2)
+    editor.channel_tabs.setCurrentIndex(1)
     wait_for(app, lambda: not editor._debounce.isActive() and not editor.runner.isRunning())
     assert editor.frame_button.isVisible() and editor.aqueduct_component_summary.isVisible()
     assert "基坑开挖 73.600" in editor.aqueduct_component_summary.text()
-    assert editor.channel_tabs.tabText(1) == "排架柱"
+    assert editor.channel_tabs.tabText(1) == "排架、基础与基坑"
+    assert editor.preview_stack.currentWidget() is editor.assembly_panel
+    assert len(editor.assembly_panel.rows) == 2
     assert panel.grab().save(str(tmp_path / "渡槽扩大基础1280x820.png"))
     destination = tmp_path / "复核.qxproj"
     destination.write_text(json.dumps({**project, "version": "2.0", "earthwork_panel": panel.to_project_dict()},
@@ -390,15 +438,15 @@ def test_liujia_aqueduct_frames_foundation_pits_saved_binding_and_stale_tabs(ui,
     wait_for(app, lambda: restored._section_workspace is not None)
     restored_editor = restored._section_workspace
     assert "需重新生成" in restored_editor.channel_tabs.tabText(1)
-    restored_editor.channel_tabs.setCurrentIndex(2)
+    restored_editor.channel_tabs.setCurrentIndex(1)
     original_station = restored_editor.station_edit.text()
     for invalid in ("9999", ""):
         restored_editor.station_edit.setText(invalid)
         restored_editor.station_edit.editingFinished.emit()
         assert [restored_editor.channel_tabs.tabData(i) for i in range(restored_editor.channel_tabs.count())] == [
-            "body", "columns", "foundation", "range"]
+            "body", "columns", "scope"]
         assert "需重新生成" in restored_editor.channel_tabs.tabText(1)
-        assert restored_editor.channel_tabs.currentIndex() == 2
+        assert restored_editor.channel_tabs.currentIndex() == 1
         assert not restored_editor.frame_button.isEnabled()
     restored_editor.station_edit.setText(original_station)
     restored_editor.station_edit.editingFinished.emit()
@@ -407,7 +455,7 @@ def test_liujia_aqueduct_frames_foundation_pits_saved_binding_and_stale_tabs(ui,
     assert restored_editor.regenerate_button.isVisible()
     restored_editor.regenerate_button.click()
     updated = restored._all_assets()[0][1]
-    assert "需重新生成" not in restored_editor.channel_tabs.tabText(2)
+    assert "需重新生成" not in restored_editor.channel_tabs.tabText(1)
     assert len(updated["section"]["discrete_components"]) == 8
     assert updated["section"]["aqueduct_frame_layout"]["generated_snapshot"]["columns"][0]["height_m"] == pytest.approx(
         before["generated_snapshot"]["columns"][0]["height_m"]+1.)

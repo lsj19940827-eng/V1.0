@@ -69,10 +69,10 @@ def main():
         wb = load_workbook(OUT/name/"测试工程量.xlsx", read_only=True, data_only=True)
         assert wb["排架扩大基础"].max_row == 5
         wb.close()
-        editor = base.AqueductFramesDialog(generated, ground, alignment=route)
+        editor = base.AqueductSubstructureDialog(generated, ground, alignment=route)
         editor.resize(1220, 900); editor.show(); assert editor.preview()
         app.processEvents(); assert editor.grab().save(str(OUT/name/"柱与扩大基础预览.png"))
-        editor.preview_table.horizontalScrollBar().setValue(editor.preview_table.horizontalScrollBar().maximum())
+        editor.table.horizontalScrollBar().setValue(editor.table.horizontalScrollBar().maximum())
         app.processEvents(); assert editor.grab().save(str(OUT/name/"扩大基础尺寸与混凝土预览.png"))
         editor.reject()
         cases.append({**audit, "bearing_layer": layer, "column_concrete_m3": column_volume,

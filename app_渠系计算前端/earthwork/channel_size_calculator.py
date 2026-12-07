@@ -7,16 +7,17 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QLineEdit, QPushButton
 
 from app_渠系计算前端.increase_input_helper import get_auto_increase_percent
+from app_渠系计算前端.velocity_validation import UNLIMITED_VELOCITY
 from calc_渠系计算算法内核.明渠设计 import quick_calculate_rectangular
 
 
 _FIELDS = (
-    ("flow", "设计流量 Qni (m³/s)", ""),
+    ("flow", "设计流量 Q (m³/s)", ""),
     ("increase_percent", "流量加大比例 (%)", ""),
     ("roughness", "糙率 n", "0.014"),
     ("slope_inverse", "比降 (1/i)", "3000"),
     ("minimum_velocity", "不淤流速 (m/s)", "0.1"),
-    ("maximum_velocity", "不冲流速 (m/s)", "100"),
+    ("maximum_velocity", "不冲流速 (m/s)", ""),
     ("bottom_width", "指定底宽 (m)", ""),
 )
 _DEFAULTS = {key: text for key, _, text in _FIELDS}
@@ -26,6 +27,8 @@ def _number(key, text):
     text = str(text if text is not None else "").strip()
     if not text and key in {"increase_percent", "bottom_width"}:
         return None
+    if not text and key == "maximum_velocity":
+        return UNLIMITED_VELOCITY
     title = next(label for field, label, _ in _FIELDS if field == key)
     try:
         value = float(text)
@@ -71,6 +74,7 @@ class RectangularChannelCalculator(QGroupBox):
             grid.addWidget(label, row, 2 * pair)
             grid.addWidget(field, row, 2 * pair + 1)
         self.fields["bottom_width"].setPlaceholderText("自动")
+        self.fields["maximum_velocity"].setPlaceholderText("留空不限，按衬砌材料填写")
         self.calculate_button = QPushButton("计算")
         if compact:
             grid.addWidget(self.calculate_button, len(_FIELDS), 1)

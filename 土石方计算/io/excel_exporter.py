@@ -73,7 +73,7 @@ class EarthworkExcelExporter:
                 Font, Alignment, Border, Side, PatternFill
             )
         except ImportError as exc:
-            raise ImportError("未安装 openpyxl 库，请执行: pip install openpyxl") from exc
+            raise ImportError("当前安装包缺少 Excel 导出组件，请重新安装完整版或联系技术支持。") from exc
 
         wb = openpyxl.Workbook()
         wb.remove(wb.active)  # 删除默认 Sheet

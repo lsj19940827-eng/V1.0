@@ -9,25 +9,19 @@ from typing import List, Dict, Any, Optional
 from pathlib import Path
 
 # 尝试导入pandas和openpyxl
-HAS_PANDAS = False
-HAS_OPENPYXL = False
-IMPORT_ERROR_MSG = ""
-
 try:
     import pandas as pd
-    HAS_PANDAS = True
-except ImportError as e:
-    IMPORT_ERROR_MSG += f"pandas导入失败: {e}\n"
-except Exception as e:
-    IMPORT_ERROR_MSG += f"pandas导入异常: {e}\n"
+except Exception:
+    pd = None
+HAS_PANDAS = pd is not None
 
 try:
     from openpyxl import Workbook, load_workbook
-    HAS_OPENPYXL = True
-except ImportError as e:
-    IMPORT_ERROR_MSG += f"openpyxl导入失败: {e}\n"
-except Exception as e:
-    IMPORT_ERROR_MSG += f"openpyxl导入异常: {e}\n"
+except Exception:
+    Workbook = load_workbook = None
+HAS_OPENPYXL = Workbook is not None
+
+_MISSING_EXCEL = "当前安装包缺少 Excel 读写组件，请重新安装完整版或联系技术支持。"
 
 
 class ExcelIO:
@@ -40,10 +34,7 @@ class ExcelIO:
     def __init__(self):
         """初始化Excel处理器"""
         if not HAS_PANDAS and not HAS_OPENPYXL:
-            error_msg = "需要安装 pandas 或 openpyxl 库来处理Excel文件"
-            if IMPORT_ERROR_MSG:
-                error_msg += f"\n详细信息:\n{IMPORT_ERROR_MSG}"
-            raise ImportError(error_msg)
+            raise ImportError(_MISSING_EXCEL)
     
     def read_excel(self, file_path: str, sheet_name: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -59,10 +50,12 @@ class ExcelIO:
         if not Path(file_path).exists():
             raise FileNotFoundError(f"文件不存在: {file_path}")
         
-        if HAS_PANDAS:
-            return self._read_with_pandas(file_path, sheet_name)
-        else:
+        try:
+            if HAS_PANDAS:
+                return self._read_with_pandas(file_path, sheet_name)
             return self._read_with_openpyxl(file_path, sheet_name)
+        except ImportError as exc:
+            raise ImportError(_MISSING_EXCEL) from exc
     
     def _read_with_pandas(self, file_path: str, sheet_name: Optional[str] = None) -> List[Dict[str, Any]]:
         """使用pandas读取Excel"""
@@ -111,10 +104,13 @@ class ExcelIO:
         if not data:
             raise ValueError("数据不能为空")
         
-        if HAS_PANDAS:
-            self._write_with_pandas(file_path, data, sheet_name)
-        else:
-            self._write_with_openpyxl(file_path, data, sheet_name)
+        try:
+            if HAS_PANDAS:
+                self._write_with_pandas(file_path, data, sheet_name)
+            else:
+                self._write_with_openpyxl(file_path, data, sheet_name)
+        except ImportError as exc:
+            raise ImportError(_MISSING_EXCEL) from exc
     
     def _write_with_pandas(self, file_path: str, data: List[Dict[str, Any]], 
                            sheet_name: str) -> None:
@@ -203,7 +199,7 @@ class ExcelIO:
             settings: ProjectSettings项目设置（用于桩号前缀等）
         """
         if not HAS_OPENPYXL:
-            raise ImportError("需要安装 openpyxl 库来导出IP点上平面图Excel文件")
+            raise ImportError("当前安装包缺少 Excel 导出组件，请重新安装完整版或联系技术支持。")
         
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, Border, Side, PatternFill

@@ -12,7 +12,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTabWidget, QDialog, QTableWidget, QTableWidgetItem, QDialogButtonBox
 from shapely.geometry import box, mapping
 
-from app_渠系计算前端.earthwork.engineering_drawings_dialog import EngineeringDrawingsDialog
+from app_渠系计算前端.earthwork.workbench_panel import serialize_inputs
+from tests.workspace_history_host import undo_project, workspace_with_history
 from app_渠系计算前端.earthwork.section_scheme_view import SectionSchemeView
 from 土石方计算.services.design_profiles import normalize_design_profile
 from 土石方计算.services.section_scheme_bindings import apply_section_scheme
@@ -24,13 +25,16 @@ def app():
 
 
 def _inputs():
-    return {"networks": [{"network_id": "route", "name": "测试线路", "station_prefix": "K",
+    from 土石方计算.services.special_pipe_materials import list_special_material_groups, set_special_material_mode
+    inputs = {"networks": [{"network_id": "route", "name": "测试线路", "station_prefix": "K",
         "assets": [{"asset_id": "pipe", "name": "连续管道", "section_type": "circular_culvert",
             "kind": "pipe", "station_start": 0., "station_end": 300.,
             "section": {"inner_diameter": 1.5, "wall_thickness": .1},
             "construction": {"bedding_thickness": .1, "installation_mode": "buried"},
             "design_profile": normalize_design_profile([
                 {"station": 0., "elevation": 10.}, {"station": 300., "elevation": 13.}])}]}]}
+    group, = list_special_material_groups(inputs)
+    return set_special_material_mode(inputs, group["group_id"], "station")
 
 
 def _scheme(name="general", title="一般埋设", thickness=.1):
@@ -56,17 +60,19 @@ def board(app, tmp_path, monkeypatch):
     from 土石方计算.services import section_scheme_catalog
     import app_渠系计算前端.earthwork.engineering_drawings_dialog as module
     schemes = [_scheme(), _scheme("paddy", "水田管床", .2), _scheme("road", "道路穿越", .3)]
-    monkeypatch.setattr(section_scheme_catalog, "load_section_schemes", lambda path: deepcopy(schemes))
+    load_catalog = section_scheme_catalog.load_section_schemes
+    monkeypatch.setattr(section_scheme_catalog, "load_section_schemes",
+                        lambda path=None: deepcopy(schemes) if path == tmp_path / "section_schemes.json" else load_catalog(path))
     monkeypatch.setattr(module, "list_drawings", lambda path: [{"drawing_id": "fixture", "title": "测试原图"}])
     (tmp_path / "source.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220"><rect x="30" y="30" width="300" height="160" stroke="black" fill="none"/></svg>', encoding="utf8")
     original = _inputs()
-    dialog = EngineeringDrawingsDialog(inputs=original, library_path=tmp_path / "catalog.json",
+    dialog = workspace_with_history(inputs=original, library_path=tmp_path / "catalog.json",
                                       preview_callback=lambda data, asset, station, side="right", token=None: _section(station))
     dialog._test_original = original
     dialog.show()
     app.processEvents()
     yield dialog
-    dialog.reject()
+    dialog.close()
     dialog.runner.wait(3000)
     dialog.deleteLater()
     app.processEvents()
@@ -92,22 +98,29 @@ def test_candidates_do_not_apply_and_legacy_tabs_are_absent(board):
 def test_station_guidance_and_subrange_apply_preserves_ends_and_undo(board):
     original = deepcopy(board.updated_inputs)
     _choose_range(board, 2, "180米", "K0+220")
-    assert board.start_hint.text() == "K0+180"
-    assert board.end_hint.text() == "K0+220"
+    assert board.start_hint.text() == "K0+180.000"
+    assert board.end_hint.text() == "K0+220.000"
     assert 180 <= board._parse(board.station_edit.text()) <= 220
     assert "40 m" in board.length_hint.text()
     assert "K0+180" in board.impact.text() and board.apply_button.isEnabled()
+    before_dialogs = set(board.findChildren(QDialog))
+    QTest.mouseClick(board.impact_button, Qt.LeftButton)
+    assert board.impact_details.isVisible() and board.impact_details.rowCount() > 0
+    assert board.impact_details.horizontalHeaderItem(3).text() == "应用后"
+    assert set(board.findChildren(QDialog)) == before_dialogs
+    QTest.mouseClick(board.impact_button, Qt.LeftButton)
+    assert board.impact_details.isHidden()
     QTest.mouseClick(board.apply_button, Qt.LeftButton)
     parts = board.updated_inputs["networks"][0]["assets"]
     assert [(p["station_start"], p["station_end"]) for p in parts] == [(0,180),(180,220),(220,300)]
     assert [p["construction"]["bedding_thickness"] for p in parts] == [.1,.3,.1]
     assert board.has_changes and board._test_original == original
     board._select_range(1)
-    assert board.start_edit.text() == "K0+180" and board.end_edit.text() == "K0+220"
+    assert board.start_edit.text() == "K0+180.000" and board.end_edit.text() == "K0+220.000"
     assert board.scheme_list.currentItem().text() == "道路穿越"
     assert not board._preview_candidate
-    board._undo()
-    assert board.updated_inputs == original and not board.has_changes
+    undo_project(board)
+    assert serialize_inputs(board.updated_inputs) == serialize_inputs(original) and not board.has_changes
 
 
 @pytest.mark.parametrize("start,end,fragment", [("180", "180", "终点必须大于"), ("220", "180", "终点必须大于"),
@@ -124,7 +137,7 @@ def test_local_station_sets_explicit_range_and_boundary_side(board):
     board._apply()
     board.station_edit.setText("190")
     board._locate_station()
-    assert board.start_edit.text() == "K0+180" and board.end_edit.text() == "K0+220"
+    assert board.start_edit.text() == "K0+180.000" and board.end_edit.text() == "K0+220.000"
     assert board.station_edit.text() == "190"
     board.station_edit.setText("180")
     board.side_choice.setCurrentIndex(0)
@@ -145,8 +158,8 @@ def test_batch_selection_only_changes_checked_ranges_and_is_one_undo(board):
     board._apply()
     parts = board.updated_inputs["networks"][0]["assets"]
     assert [p["construction"]["bedding_thickness"] for p in parts] == [.3,.2,.3]
-    board._undo()
-    assert board.updated_inputs == previous and board.has_changes
+    undo_project(board)
+    assert serialize_inputs(board.updated_inputs) == serialize_inputs(previous) and board.has_changes
 
 
 def test_explicit_net_override_and_restore_follow_source(board):
@@ -167,7 +180,7 @@ def test_explicit_net_override_and_restore_follow_source(board):
 
 
 def test_vector_views_use_source_svg_and_actual_geometry_and_measured_labels(board, app):
-    board.view_mode.setCurrentIndex(1)
+    board.view_mode.setCurrentIndex(board.view_mode.findData("source"))
     assert board.preview.source_path.endswith("source.svg")
     assert board.preview._renderer is not None
     board.preview.set_section(_section())
@@ -253,9 +266,11 @@ def test_existing_binding_views_its_saved_scheme_even_if_library_changes(board):
     board._select_range(1)
     assert board._scheme()["fields"]["construction.bedding_thickness"] == .3
     assert "新版构造" not in board.description.text()
-    board._apply()  # Explicitly request a preview of the selected library version.
+    board._activate_inline_scheme(None)  # Select the current catalog entry to preview its new parameters.
     assert board._scheme()["fields"]["construction.bedding_thickness"] == .7
     assert board.updated_inputs["networks"][0]["assets"][1]["construction"]["bedding_thickness"] == .3
+    board._apply()
+    assert board.updated_inputs["networks"][0]["assets"][1]["construction"]["bedding_thickness"] == .7
 
 
 def test_siphon_board_offers_only_tzk_and_leaves_historical_section_intact(app):
@@ -266,7 +281,7 @@ def test_siphon_board_offers_only_tzk_and_leaves_historical_section_intact(app):
     part.update(section_type="circular_siphon", kind="siphon", section_scheme_id=saved["scheme_id"],
                 section_scheme_binding={"scheme_id": saved["scheme_id"], "scheme_snapshot": saved})
     part["construction"]["bedding_thickness"] = .27
-    dialog = EngineeringDrawingsDialog(inputs=inputs, prepare_defaults=False)
+    dialog = workspace_with_history(inputs=inputs, prepare_defaults=False)
     try:
         assert [dialog.structure_choice.itemText(i) for i in range(dialog.structure_choice.count())] == ["倒虹管"]
         assert [s["scheme_id"] for s in dialog._visible_schemes] == ["tzk_siphon_" + letter for letter in "abcde"]
@@ -282,7 +297,7 @@ def test_siphon_board_offers_only_tzk_and_leaves_historical_section_intact(app):
         assert dialog.preview.source_path.endswith("tzk_siphon_d.svg")
         assert dialog.updated_inputs == inputs
     finally:
-        dialog.reject()
+        dialog.close()
         dialog.runner.wait(3000)
         dialog.deleteLater()
         app.processEvents()
@@ -322,4 +337,8 @@ def test_new_station_preview_discards_slow_old_callback(board, app):
     assert board._record["station"] == 240
     assert board.preview.section_record["station"] == 240
     assert calls[0] == 150 and calls[-1] == 240
+    board.station_edit.setText("不完整桩号")
+    board._start_preview()
+    assert board.preview.section_record["station"] == 240
+    assert "上次有效" in board.preview.frame_notice.text() and not board.preview.frame_notice.isHidden()
     assert "已完成" in board.progress.text()

@@ -54,6 +54,7 @@ def test_switching_workbench_objects_draws_the_new_parameter_section_immediately
     panel.show()
     app.processEvents()
 
+    panel.section_page_button.click()
     tree = panel.preparation_tree
     for identifier in ("A", "B"):
         item = panel._preparation_items[("N", identifier)]
@@ -259,11 +260,11 @@ def test_first_version_deferred_gate_keeps_raw_fields_history_and_has_no_pit_ent
     panel._guard(panel.edit_parameters);app.processEvents()
     assert panel._inputs["networks"][0]["assets"]==[before] and not panel._inputs["pits"]
     assert panel._result==history and panel._valid
-    assert panel.table.item(0,3).text()=="首版暂不计量"
+    assert panel.table.item(0,3).text()=="当前暂不计入（可单独核算）"
     assert not any("新增基坑" in button.text() or "添加基坑" in button.text() for button in panel.findChildren(QPushButton))
     tin=TINModel(points=np.array([[-30.,-30.,10.],[30.,-30.,10.],[30.,30.,10.],[-30.,30.,10.]]),triangles=np.array([[0,1,2],[0,2,3]]))
     with pytest.raises(ConstructionInputError):calculate_workbench(tin,panel._inputs)
-    assert panel._result==history and warnings and "暂不计" in str(warnings[-1])
+    assert panel._result==history and warnings and "单独核算" in str(warnings[-1])
 
 
 def test_complete_archived_gate_is_also_deferred_without_migrating_or_changing_historical_quantities(ui,monkeypatch):
@@ -335,7 +336,7 @@ def test_split_parameter_apply_selects_edited_middle_and_real_cover_preview_does
     wait_for(app,lambda:not panel.runner.isRunning())
     rows=panel._inputs["networks"][0]["assets"]
     assert panel.selected_asset()[1] is rows[1]
-    assert rows[1]["cover_preview_confirmed"]
+    assert rows[1].get("cover_preview_confirmed"), (warnings, panel.messages.toPlainText())
     assert rows[1]["design_profile"]["reference"]=="pipe_axis"
     assert (rows[1]["design_profile"]["station_start"],rows[1]["design_profile"]["station_end"])==(102.,108.)
     assert rows[1]["original_design_profile"]==before["design_profile"]
@@ -475,7 +476,7 @@ def test_accepted_cover_preview_resolves_original_missing_axis_diagnostic(ui,ter
     panel._refresh_assets();panel.load_terrain_path(terrain_file);wait_for(app,lambda:not panel.runner.isRunning())
     monkeypatch.setattr(QDialog,"exec",lambda dialog:QDialog.Accepted)
     panel.generate_cover();wait_for(app,lambda:not panel.runner.isRunning())
-    assert asset["cover_preview_confirmed"] and "design_profile" not in asset["missing_fields"]
+    assert asset["cover_preview_confirmed"] and "design_profile" not in asset["missing_fields"], (warnings, panel.messages.toPlainText())
     issue=panel._inputs["diagnostics"][0]
     assert issue.get("resolved") and issue["severity"]=="info","accepted generated actual axis left missing-axis diagnostic unresolved"
     assert issue["source_identity"]=={"route":"PIPE-A"}

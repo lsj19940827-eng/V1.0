@@ -13,14 +13,49 @@ from app_渠系计算前端.report_meta_model import ReportMeta
 
 
 PROJECT_VERSION = "2.0"
-PANEL_SLOTS = (
-    "merged_panel", "batch_panel", "water_profile_panel", "open_channel_panel",
-    "aqueduct_panel", "tunnel_panel", "culvert_panel", "siphon_panel",
-    "pressure_pipe_panel", "spillway_steep_chute_panel", "earthwork_panel",
-)
+PANEL_TITLES = {
+    "merged_panel": "水面线", "batch_panel": "批量计算", "water_profile_panel": "水面线",
+    "open_channel_panel": "明渠", "aqueduct_panel": "渡槽", "tunnel_panel": "隧洞",
+    "culvert_panel": "暗涵", "siphon_panel": "倒虹吸", "pressure_pipe_panel": "有压管道",
+    "spillway_steep_chute_panel": "泄水渠与陡坡", "earthwork_panel": "工程量计算",
+}
 MANAGER_SECTIONS = {
     "siphon_manager_data": ("siphons",),
     "pressure_pipe_manager_data": ("pipes", "routes", "segments"),
+}
+MANAGER_TITLES = {
+    "siphon_manager_data": "倒虹吸管理",
+    "pressure_pipe_manager_data": "有压管道管理",
+}
+MANAGER_SECTION_TITLES = {
+    "siphons": "倒虹吸列表",
+    "pipes": "管道列表",
+    "routes": "线路列表",
+    "segments": "管段列表",
+}
+REPORT_META_FIELD_TITLES = {
+    "project_name": "工程名称",
+    "design_stage": "设计阶段",
+    "product_level": "产品等级",
+    "record_number": "档案编号",
+    "specialty": "专业",
+    "calculator": "计算人",
+    "checker": "校核人",
+    "reviewer": "审查人",
+    "approver": "审定人",
+    "volume_current": "本册册号",
+    "volume_total": "总册数",
+    "basic_info": "基本资料",
+    "mandatory_clause": "强制性条文",
+}
+WATER_SECTION_TITLES = {
+    "ui_settings": "界面设置",
+    "project_settings": "工程设置",
+    "batch_panel_compat": "批量计算兼容信息",
+    "merged_section": "合并断面信息",
+    "extra_caches": "附加缓存",
+    "nodes": "节点数据",
+    "calculated_nodes": "计算结果节点数据",
 }
 
 
@@ -48,36 +83,38 @@ class ProjectCodec:
     def normalize(cls, source: Any, *, copy_input: bool = True) -> Dict[str, Any]:
         """保留未知字段，仅迁移已知旧字段；未来版本禁止写回。"""
         if not isinstance(source, dict):
-            raise ProjectFormatError("工程文件根节点必须是 JSON 对象。")
+            raise ProjectFormatError("工程文件格式无效，请确认文件未损坏。")
         cls._check_version(source.get("version"), PROJECT_VERSION, "工程")
         data = copy.deepcopy(source) if copy_input else source
-        for slot in PANEL_SLOTS:
+        for slot, title in PANEL_TITLES.items():
             if data.get(slot) is not None and not isinstance(data[slot], dict):
-                raise ProjectFormatError(f"工程模块 {slot} 的数据必须是 JSON 对象或 null。")
+                raise ProjectFormatError(f"工程文件中的{title}数据格式有误。")
         if data.get("earthwork_panel"):
             from app_渠系计算前端.earthwork.project_state import normalize_earthwork_payload
             try:
                 data["earthwork_panel"] = normalize_earthwork_payload(data["earthwork_panel"], copy_input=False)
             except (TypeError, ValueError, OverflowError) as exc:
-                raise ProjectFormatError(f"挖填工程量数据无效：{exc}") from exc
+                raise ProjectFormatError(f"工程量计算数据无效：{exc}") from exc
         for slot, sections in MANAGER_SECTIONS.items():
+            manager_title = MANAGER_TITLES.get(slot, "工程模块")
             payload = data.get(slot)
             if payload is None:
                 payload = {}
             if not isinstance(payload, dict):
-                raise ProjectFormatError(f"工程模块 {slot} 的数据必须是 JSON 对象或 null。")
-            cls._check_version(payload.get("version"), "1.0", slot)
+                raise ProjectFormatError(f"工程文件中的{manager_title}数据格式有误。")
+            cls._check_version(payload.get("version"), "1.0", manager_title)
             for section in sections:
+                section_title = MANAGER_SECTION_TITLES.get(section, "数据项")
                 bucket = payload.setdefault(section, {})
                 if not isinstance(bucket, dict) or any(not isinstance(item, dict) for item in bucket.values()):
-                    raise ProjectFormatError(f"{slot}.{section} 必须是由对象组成的 JSON 对象。")
+                    raise ProjectFormatError(f"工程文件中的{manager_title}（{section_title}）数据格式有误。")
             payload.setdefault("version", "1.0")
             data[slot] = payload
 
         meta = data.get("report_meta")
         if meta is not None:
             if not isinstance(meta, dict):
-                raise ProjectFormatError("工程 report_meta 必须是 JSON 对象或 null。")
+                raise ProjectFormatError("工程文件中的报告信息格式有误。")
             field_names = {item.name for item in fields(ReportMeta)}
             unknown = set(meta) - field_names
             if unknown:
@@ -86,8 +123,12 @@ class ProjectCodec:
                 if key == "extra_references":
                     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
                         raise ProjectFormatError("报告附加依据必须是文本列表。")
+                elif key == "calc_purposes":
+                    if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+                        raise ProjectFormatError("计算目的必须按模块保存文本。")
                 elif not isinstance(value, str):
-                    raise ProjectFormatError(f"报告信息 {key} 必须是文本。")
+                    field_title = REPORT_META_FIELD_TITLES.get(key, "文本字段")
+                    raise ProjectFormatError(f"报告信息中的{field_title}必须是文本。")
         # 缺少工程报告块时使用干净工程默认值，不继承上一工程名称和人员。
         data["report_meta"] = asdict(ReportMeta(**(meta or {})))
 
@@ -107,17 +148,17 @@ class ProjectCodec:
             cls._check_version(water.get("version"), "1.0", "水面线")
             for key in ("ui_settings", "project_settings", "batch_panel_compat", "merged_section", "extra_caches"):
                 if key in water and not isinstance(water[key], dict):
-                    raise ProjectFormatError(f"水面线 {key} 必须是 JSON 对象。")
+                    raise ProjectFormatError(f"水面线{WATER_SECTION_TITLES[key]}数据格式有误。")
             for key in ("nodes", "calculated_nodes"):
                 if key in water and (not isinstance(water[key], list)
                                      or any(not isinstance(node, dict) for node in water[key])):
-                    raise ProjectFormatError(f"水面线 {key} 必须是由对象组成的列表。")
+                    raise ProjectFormatError(f"水面线{WATER_SECTION_TITLES[key]}必须是由对象组成的列表。")
             if "table_state" in water:
                 from 推求水面线.models.profile_state import ProfileTableState
                 try:
                     water["table_state"] = ProfileTableState.from_dict(water["table_state"]).to_dict()
                 except (TypeError, ValueError, OverflowError) as exc:
-                    raise ProjectFormatError(f"水面线 table_state 无效：{exc}") from exc
+                    raise ProjectFormatError(f"水面线表格状态无效：{exc}") from exc
             if batch and "batch_panel_compat" not in water:
                 water["batch_panel_compat"] = copy.deepcopy(batch)
             data["merged_panel"] = water

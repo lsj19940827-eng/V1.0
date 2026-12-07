@@ -153,7 +153,7 @@ def test_dxf_keeps_test_marker_and_stores_design_diagnostics_in_profile_record(t
     audit = save_centerline_profile_dxf(profile, target)
     doc = ezdxf.readfile(target)
     texts = [entity.dxf.text for entity in doc.modelspace().query("TEXT")]
-    assert any(value.startswith("TEST ") for value in texts)
+    assert any(value.startswith("试算草稿 ") for value in texts)
     assert not any(term in value for value in texts for term in ("来源指纹", "设计缺项", "段2", "地形与用户埋深生成"))
     record = doc.rootdict.get("QX_CENTERLINE_PROFILE").get("PROFILE")
     saved = json.loads("".join(str(tag.value) for tag in record.tags if tag.code == 1))

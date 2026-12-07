@@ -5,13 +5,15 @@ from collections import defaultdict
 import math
 import unicodedata
 
+from ..services.quantity_terms import quantity_headers, quantity_message, route_display_name
+from ..services.section_scheme_bindings import format_station
 from ..services.pipe_dimensions import DN_ENVELOPE_BASIS
 from .structure_quantity_tables import (
     BACKFILL_SPLIT_COLUMNS, TOPSOIL_EXCAVATION_COLUMNS, earthwork_columns, earthwork_value,
 )
 
 
-UNITS = {"m3": "m³", "m2": "m²", "m": "m", "kg": "kg", "t": "t", "count": "个"}
+UNITS = {"m3": "m³", "m2": "m²", "m": "m", "kg": "kg", "t": "t", "count": "件"}
 
 
 def _number(value):
@@ -21,6 +23,9 @@ def _number(value):
 
 def _item_name(item, asset=None):
     name = str(item.get("name") or item.get("component_id") or "材料")
+    if item.get("substructure_pier_id") and item.get("component_id") == "concrete":
+        from ..services.aqueduct_substructure_takeoff import FOUNDATIONS
+        name = FOUNDATIONS.get(item.get("foundation_kind"), name)
     name = {"衬砌/结构混凝土": "结构混凝土", "垫层/找平": "垫层"}.get(name, name)
     construction=(asset or {}).get("construction") or {}
     seat=construction.get("pipe_seat") or construction.get("pipe_support") or {}
@@ -35,10 +40,8 @@ def _item_name(item, asset=None):
     return name
 
 
-def station_label(value):
-    millimetres=round(float(value)*1000)
-    kilometres,remainder=divmod(millimetres,1000000)
-    return f"K{kilometres}+{remainder/1000:07.3f}"
+def station_label(value, prefix="K"):
+    return format_station(value, prefix or "K", fixed_precision=True)
 
 
 def connection_estimate_note(estimate):
@@ -48,7 +51,8 @@ def connection_estimate_note(estimate):
     end = _number(estimate.get("reference_station_end"))
     reference = name if name not in {"", "-", "—", "/", "未命名"} else ""
     if start is not None and end is not None:
-        span = f"{station_label(start)}～{station_label(end)}"
+        prefix = estimate.get("reference_station_prefix") or estimate.get("station_prefix")
+        span = f"{station_label(start, prefix)}～{station_label(end, prefix)}"
         reference = f"{reference} {span}".strip()
     if reference:
         parts.append(f"参考断面 {reference}")
@@ -68,7 +72,7 @@ def connection_estimate_note(estimate):
     return "，".join(filter(None, parts))
 
 
-def building_label(row, category, *, name=None, duplicate=False):
+def building_label(row, category, *, name=None, duplicate=False, prefix=None):
     name=str(name or row.get("name") or row.get("asset_name") or "").strip()
     placeholder=name in {"","-","—","/","未命名"}
     if placeholder:name=category
@@ -76,7 +80,8 @@ def building_label(row, category, *, name=None, duplicate=False):
         name += f"（流量段 {flow_section}）"
     start,end=_number(row.get("station_start")),_number(row.get("station_end"))
     if (placeholder or duplicate) and start is not None and end is not None:
-        name+=f" {station_label(start)}～{station_label(end)}"
+        prefix = row.get("station_prefix") or prefix
+        name+=f" {station_label(start, prefix)}～{station_label(end, prefix)}"
     return name
 
 
@@ -118,6 +123,10 @@ def quantity_records(payload):
     from ..services.structure_quantities import _Classifier
 
     classifier = _Classifier(payload)
+    inputs = payload.get("inputs") or {}
+    source = inputs.get("workbench") or inputs.get("workbench_inputs") or {}
+    prefixes = {str(n.get("route_id") or n.get("network_id") or n.get("name") or f"route-{i}"):
+                n.get("station_prefix") for i, n in enumerate(source.get("networks", ()), 1)}
     rows = payload.get("rows", payload.get("assets", [])) or []
     by_id = defaultdict(list)
     for row in rows:
@@ -137,7 +146,8 @@ def quantity_records(payload):
 
     def append(row, project, unit, value, name=None):
         category=row.get("construction_method") or classifier.category(row)
-        display=building_label(row,category,name=name,duplicate=names[str(row.get("name") or "")]>1)
+        display=building_label(row,category,name=name,duplicate=names[str(row.get("name") or "")]>1,
+                               prefix=prefixes.get(str(row.get("route_id"))))
         records.append([display,category,project,unit,_number(value)])
 
     earthwork = earthwork_columns(payload)
@@ -154,6 +164,8 @@ def quantity_records(payload):
         for role, label in (("concrete", "结构混凝土"), ("bedding", "垫层")):
             key = role + "_volume"
             if row.get("material_quantity_basis") == "soil_geometry_reference":
+                continue
+            if role == "concrete" and "aqueduct_shell" in components[str(row.get("asset_id", ""))]:
                 continue
             if role not in components[str(row.get("asset_id", ""))] and key in row:
                 if _number(row.get(key))==0:continue
@@ -201,7 +213,7 @@ def _adoption_tables(payload):
     def measured_state(ids, *, estimated=False, enabled=True):
         rows = [row for aid in ids for row in measured[aid]]
         omitted = [row for aid in ids for row in exclusions[aid]]
-        reasons = "；".join(dict.fromkeys(row["reason"] for row in omitted if row.get("reason")))
+        reasons = "；".join(dict.fromkeys(quantity_message(row["reason"]) for row in omitted if row.get("reason")))
         status = "未纳入" if not enabled else "待计"
         if rows:
             status = "估算已计" if estimated else "已计"
@@ -230,12 +242,12 @@ def _adoption_tables(payload):
             adjustment = report.get("adjustment") or {}
             strategy = adjustment.get("strategy")
             note = "；".join(dict.fromkeys(filter(None, (report.get("message"), reasons))))
-            rows.append([route, building_label(asset, "倒虹吸"), asset.get("station_start"),
+            rows.append([route, building_label(asset, "倒虹吸", prefix=network.get("station_prefix")), asset.get("station_start"),
                          asset.get("station_end"), alignment_modes.get(report.get("mode"), report.get("mode")),
                          "地形推算轴线" if use_cover else report.get("source_label"),
                          report.get("cover_depth_m") if use_cover else None,
                          report.get("length_difference_m"), alignment_modes.get(strategy, strategy),
-                         adjustment.get("station_offset_m"), status, *quantities, note])
+                         adjustment.get("station_offset_m"), status, *quantities, quantity_message(note)])
         tables.append(("倒虹吸纵断面", ["线路", "建筑物", "起桩 m", "终桩 m", "设置", "采用依据", "管顶覆土 m",
                                      "轴线与区段长度差 m", "对齐处理", "桩号平移 m", "计量状态",
                                      *[name + " m³" for _, name in earthwork], "处理说明"], rows))
@@ -260,11 +272,14 @@ def _adoption_tables(payload):
             estimate_notes = [connection_estimate_note(estimates[aid]) for aid in ids if aid in estimates]
             note = "；".join(dict.fromkeys(filter(None, (*estimate_notes, profile.get("basis"),
                                                         *(candidate.get("reasons") or []), reasons))))
-            rows.append([candidate.get("name"), "缺少IP点" if candidate["source_kind"] == "missing_ip_gap" else "水面线渐变",
+            from ..services.transition_connections import connection_source_label
+            if candidate.get("omit_from_quantity"):
+                status, note, quantities = "本次不计", "另项计列或无需计量", [None] * len(earthwork)
+            rows.append([candidate.get("name"), connection_source_label(candidate),
                          candidate.get("station_start"), candidate.get("station_end"), candidate.get("length_m"),
                          structures.get(shape, shape), fill_modes.get(construction.get("target_mode")),
                          construction.get("final_cover_depth"), construction.get("bank_slope_left"),
-                         construction.get("bank_slope_right"), status, *quantities, note])
+                         construction.get("bank_slope_right"), status, *quantities, quantity_message(note)])
         tables.append(("连接段", ["建筑物", "来源", "起桩 m", "终桩 m", "长度 m", "采用断面", "回填方式",
                                   "涵顶覆土 m", "左填坡 1:m", "右填坡 1:m", "计量状态",
                                   *[name + " m³" for _, name in earthwork], "处理说明"], rows))
@@ -279,8 +294,9 @@ def _adoption_tables(payload):
             length = row.get("length_m")
             if length is None and start is not None and end is not None:
                 length = end - start
-            rows.append([route_names.get(route) or row.get("route_name") or route, row.get("name"),
-                         start, end, length, row.get("reason") or "施工资料待核"])
+            line = route_names.get(route) or row.get("route_name") or route
+            rows.append([route_display_name(route) if line == route else line, row.get("name"),
+                         start, end, length, quantity_message(row.get("reason") or "施工资料待核")])
         from .unsupported_range_tables import HEADERS
         lengths = [row[4] for row in rows if row[4] is not None]
         rows.append(["合计", None, None, None, math.fsum(lengths) if lengths else None, None])
@@ -321,7 +337,7 @@ def _topsoil_coordination_table(payload, channel_name):
             "start_station", "end_station", "length_m", "topsoil_stripping_volume"))
         if (None in (start, end, length, volume) or end <= start or length <= 0. or volume <= 0.
                 or not math.isclose(end - start, length, rel_tol=1e-12, abs_tol=1e-6)):
-            raise ValueError("线工程量配合的表土剥离区段数据无效")
+            raise ValueError("表土剥离区段数据无效，请核对起桩、终桩、长度和剥离量")
         rows.append([item.get("line_name") or channel_name or "未命名线路",
                      item.get("asset_name") or item.get("asset_id") or "未命名建筑物",
                      start, end, length, volume])
@@ -330,14 +346,13 @@ def _topsoil_coordination_table(payload, channel_name):
     volume_total = math.fsum(row[5] for row in rows)
     expected_volume = _number(payload.get("topsoil_stripping_volume"))
     if expected_volume is not None and not math.isclose(volume_total, expected_volume, rel_tol=1e-12, abs_tol=1e-8):
-        raise ValueError("线工程量配合与表土剥离汇总工程量不一致")
+        raise ValueError("表土剥离区段合计与汇总工程量不一致，请核对区段明细")
     rows.append(["合计", None, None, None, length_total, volume_total])
-    return ("线工程量配合", ["线路", "建筑物", "起桩m", "终桩m", "计量长度m", "表土剥离m³"], rows)
+    return ("表土剥离区段", ["线路", "建筑物", "起桩m", "终桩m", "计量长度m", "表土剥离m³"], rows)
 
 
 def _write_quantity_block(sheet, headers, rows, *, header_row=1):
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-
     sheet.row_dimensions[header_row].height = 28
     for index, header in enumerate(headers, 1):
         cell = sheet.cell(header_row, index, header)
@@ -352,6 +367,7 @@ def _write_quantity_block(sheet, headers, rows, *, header_row=1):
         dimension.width = width if header_row == 1 else max(width, dimension.width)
 
     split_labels = {label for _, label in (*BACKFILL_SPLIT_COLUMNS, *TOPSOIL_EXCAVATION_COLUMNS)}
+    unit_index = headers.index("单位") if "单位" in headers else None
     for row_number, values in enumerate(rows, header_row + 1):
         line_count = 1
         for index, (header, value) in enumerate(zip(headers, values), 1):
@@ -369,7 +385,13 @@ def _write_quantity_block(sheet, headers, rows, *, header_row=1):
             cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1 if quantity_part else 0)
             cell.border = Border(bottom=Side(style="hair", color="DCE6EF"))
             if isinstance(value, (float, int)):
-                cell.number_format = "#,##0.000" if header.endswith(("m", "m²", " 1:m")) else "#,##0.00"
+                unit = values[unit_index] if header == "数量" and unit_index is not None else None
+                if unit == "件":
+                    cell.number_format = "#,##0" if float(value).is_integer() else "#,##0.####"
+                elif unit in {"m", "m²", "m³"} or header.rstrip("）)").endswith(("m", "m²", "m³", "m3")):
+                    cell.number_format = "#,##0.000"
+                else:
+                    cell.number_format = "#,##0.00"
             if row_number % 2 == 0:
                 cell.fill = PatternFill("solid", fgColor="F1F6FA")
         sheet.row_dimensions[row_number].height = max(22., 16. * line_count + 2.)
@@ -379,6 +401,7 @@ def _append_trenchless_block(sheet, summary_rows, detail_table):
     from openpyxl.styles import Alignment, Font
 
     title, headers, rows = detail_table
+    headers = quantity_headers(headers)
     width = max(sheet.max_column, len(headers))
     title_row = sheet.max_row + 2
     cell = sheet.cell(title_row, 1, title)
@@ -399,7 +422,7 @@ def save_concise_xlsx(payload, path, *, channel_name=""):
         remaining_exclusion_table, structure_tables, style_structure_tables, trenchless_summary_columns,
     )
     from .unsupported_range_tables import append_range_sheets, cache_range_totals, verify_range_sheets
-    from .workbench_drawings import _verify_table, layered_volume_columns
+    from .workbench_drawings import _body_export_table, _style_body_table, _verify_table, layered_volume_columns
 
     path = filesystem_path(path, extended=True)
     records = quantity_records(payload)
@@ -428,10 +451,26 @@ def save_concise_xlsx(payload, path, *, channel_name=""):
               *adoption_tables]
     if topsoil_table:
         tables.append(topsoil_table)
+    if body_table := _body_export_table(payload):
+        tables.append(body_table)
+    if payload.get("aqueduct_substructure_piers"):
+        from .aqueduct_substructure_tables import pier_tables
+        from .workbench_drawings import _foundation_export_table
+        tables.extend(pier_tables(payload))
+        tables.append(_foundation_export_table(payload))
     for title, headers, rows in tables:
         sheet = wb.create_sheet(title)
-        _write_quantity_block(sheet, headers, rows)
+        _write_quantity_block(sheet, quantity_headers(headers), rows)
         sheet.freeze_panes = "A2"
+        if title in {"渡槽下部结构逐墩明细","排架基础与基坑","灌注桩成孔明细"}:
+            sheet.freeze_panes = "D2"
+            for col,header in enumerate(headers,1):
+                letter = sheet.cell(1,col).column_letter
+                if header in {"四侧基坑参数","基础地面取高依据","校核状态","系梁计算式","归属分项","关联柱编号"}:
+                    sheet.column_dimensions[letter].width = 42.
+                if header.endswith(("m³","m3")):
+                    for cell in sheet[letter][1:]:
+                        cell.number_format = "#,##0.000"
         sheet.auto_filter.ref = sheet.dimensions
         sheet.sheet_view.showGridLines = False
         sheet.print_title_rows = "1:1"
@@ -441,6 +480,7 @@ def save_concise_xlsx(payload, path, *, channel_name=""):
         sheet.page_setup.fitToWidth = 1
         sheet.page_setup.fitToHeight = 0
     style_structure_tables(wb, classification_tables)
+    _style_body_table(wb)
     if topsoil_table:
         sheet = wb[topsoil_table[0]]
         sheet.auto_filter.ref = f"A1:F{sheet.max_row - 1}"

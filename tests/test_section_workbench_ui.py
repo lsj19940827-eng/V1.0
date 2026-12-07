@@ -15,7 +15,7 @@ import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFont,QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication,QDialog,QPushButton,QMessageBox,QFileDialog,
+from PySide6.QtWidgets import (QLabel,QApplication,QDialog,QPushButton,QMessageBox,QFileDialog,
     QTableWidget,QComboBox,QDialogButtonBox,QCheckBox)
 
 from app_渠系计算前端.earthwork.workbench_panel import SectionWorkbenchPanel
@@ -50,6 +50,11 @@ def inputs(pipe=False):
             "pits":[],"excluded":[],"diagnostics":[]}
 
 
+def click_design_import(panel):
+    QTest.mouseClick(panel.import_button, Qt.LeftButton)
+    wait_for(QApplication.instance(), lambda: not panel.runner.isRunning())
+
+
 @pytest.fixture
 def ui(monkeypatch, tmp_path):
     from app_渠系计算前端.earthwork import workbench_panel
@@ -61,6 +66,8 @@ def ui(monkeypatch, tmp_path):
     if "Microsoft YaHei" in QFontDatabase.families():app.setFont(QFont("Microsoft YaHei",9))
     panels=[];releases=[];warnings=[]
     monkeypatch.setattr(QMessageBox,"warning",lambda *a:warnings.append(a[-1]))
+    from qfluentwidgets import InfoBar
+    monkeypatch.setattr(InfoBar, "warning", lambda title, content, **kwargs: warnings.append(content))
     monkeypatch.setattr(workbench_panel, "fluent_info", lambda parent, title, message: warnings.append(message))
     # A navigation test that leaves a draft must explicitly choose to apply or discard it.
     monkeypatch.setattr(SectionWorkbenchPanel, "_draft_leave_decision", lambda self: "stay")
@@ -113,7 +120,7 @@ def test_real_import_button_reads_source_snapshot_into_editable_rows(ui):
         "station_MC":100+x,"structure_height":1.,"bottom_elevation":8.,"top_elevation":9.,"section_params":{"B":2.}}
         for x in (0.,10.)]}}
     panel=create(project_provider=lambda:snapshot)
-    QTest.mouseClick(panel.import_button,Qt.LeftButton);app.processEvents()
+    QTest.mouseClick(panel.import_button,Qt.LeftButton);wait_for(app, lambda: not panel.runner.isRunning())
     assert panel.table.rowCount()==1
     asset=panel._all_assets()[0][1]
     assert asset["section"]["inner_width"]==2. and asset["section"]["inner_height"]==1.
@@ -372,6 +379,19 @@ def test_actual_saved_project_relocates_then_browses_and_exports_dxf_without_rec
     assert audit["terrain_sha256"]==original["terrain"]["source_sha256"]
 
 
+def import_profile_file(button):
+    QTest.mouseClick(button, Qt.LeftButton)
+    wait_for(QApplication.instance(), button.isEnabled)
+    return button.window().findChild(QLabel, "profileImportStatus").text()
+
+
+def confirm_profile(button):
+    from app_渠系计算前端.task_runner import TaskRunner
+    reader = button.window().findChild(TaskRunner)
+    QTest.mouseClick(button, Qt.LeftButton)
+    wait_for(QApplication.instance(), lambda: not reader.isRunning())
+
+
 def profile_controls(dialog):
     table=dialog.findChild(QTableWidget)
     reference=dialog.findChild(QComboBox)
@@ -396,13 +416,12 @@ def test_profile_csv_rejects_bad_rows_without_skipping_or_replacing_source(ui,tm
     def interact(dialog):
         table,_,load,_=profile_controls(dialog)
         before=[[table.item(i,j).text() for j in (0,1)] for i in range(table.rowCount())]
-        QTest.mouseClick(load,Qt.LeftButton);app.processEvents()
+        assert f"第{line_number}行" in import_profile_file(load)
         assert [[table.item(i,j).text() for j in (0,1)] for i in range(table.rowCount())]==before
         return QDialog.Rejected
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     assert asset==original
-    assert warnings and f"第{line_number}行" in warnings[-1]
 
 
 @pytest.mark.parametrize("suffix",[".csv",".json"])
@@ -417,10 +436,10 @@ def test_imported_linear_profile_uses_subsequent_control_edits_and_current_refer
     monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *_a,**_kw:(str(source),""))
     def interact(dialog):
         table,reference,load,confirm=profile_controls(dialog)
-        QTest.mouseClick(load,Qt.LeftButton);app.processEvents()
+        import_profile_file(load);app.processEvents()
         table.item(0,1).setText("9")
         reference.setCurrentIndex(reference.findData("common_outer_bottom"))
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     assert evaluate_profile(asset,105.)==pytest.approx((8.5,-.1))
@@ -447,7 +466,7 @@ def test_unchanged_true_arc_is_preserved_and_table_comes_from_current_geometry(u
         assert float(table.item(0,1).text())==0.
         assert float(table.item(1,1).text())==pytest.approx(20-math.sqrt(300))
         reference.setCurrentIndex(reference.findData("common_outer_bottom"))
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     assert asset["design_profile"]["elements"][0]["kind"]=="arc"
@@ -464,7 +483,7 @@ def test_edited_arc_never_silently_uses_cached_curve_or_chord(ui,monkeypatch,exp
         table,_,_,confirm=profile_controls(dialog)
         table.item(0,1).setText("1")
         dialog.findChild(QCheckBox).setChecked(explicit_replace)
-        QTest.mouseClick(confirm,Qt.LeftButton);app.processEvents();return dialog.result()
+        confirm_profile(confirm);app.processEvents();return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     if explicit_replace:
@@ -483,7 +502,7 @@ def test_partial_profile_cannot_be_extended_to_missing_segment(ui,monkeypatch):
     def interact(dialog):
         table,_,_,confirm=profile_controls(dialog)
         table.item(1,0).setText("106")
-        QTest.mouseClick(confirm,Qt.LeftButton);app.processEvents();return dialog.result()
+        confirm_profile(confirm);app.processEvents();return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     assert asset==before
@@ -497,9 +516,9 @@ def test_profile_source_changing_while_editor_is_open_prevents_apply(ui,tmp_path
     monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *_a,**_kw:(str(source),""))
     def interact(dialog):
         _,_,load,confirm=profile_controls(dialog)
-        QTest.mouseClick(load,Qt.LeftButton)
+        import_profile_file(load)
         source.write_text("100,9\n110,9\n",encoding="utf8")
-        QTest.mouseClick(confirm,Qt.LeftButton);app.processEvents();return dialog.result()
+        confirm_profile(confirm);app.processEvents();return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     panel.import_profile()
     assert asset==before
@@ -516,11 +535,11 @@ def test_profile_json_missing_middle_is_rejected_before_replacing_controls(ui,tm
     def interact(dialog):
         table,_,load,_=profile_controls(dialog)
         old=[[table.item(i,j).text() for j in (0,1)] for i in range(table.rowCount())]
-        QTest.mouseClick(load,Qt.LeftButton)
+        assert "缺段" in import_profile_file(load)
         assert [[table.item(i,j).text() for j in (0,1)] for i in range(table.rowCount())]==old
         return QDialog.Rejected
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
-    assert asset==before and warnings and "缺段" in warnings[-1]
+    assert asset == before
 
 
 def test_profile_dxf_bulge_import_keeps_true_arc(ui,tmp_path,monkeypatch):
@@ -531,8 +550,8 @@ def test_profile_dxf_bulge_import_keeps_true_arc(ui,tmp_path,monkeypatch):
     doc.modelspace().add_lwpolyline([(100.,0.,math.tan(math.pi/24)),(110.,20-math.sqrt(300),0.)],format="xyb");doc.saveas(source)
     monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *_a,**_kw:(str(source),""))
     def interact(dialog):
-        _,_,load,confirm=profile_controls(dialog);QTest.mouseClick(load,Qt.LeftButton)
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        _,_,load,confirm=profile_controls(dialog);import_profile_file(load)
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
     assert asset["design_profile"]["elements"][0]["kind"]=="arc"
     assert evaluate_profile(asset,105.)[0]==pytest.approx(20-math.sqrt(375))
@@ -545,7 +564,7 @@ def test_unknown_profile_reference_is_preserved_until_explicitly_resolved(ui,mon
     def interact(dialog):
         _,reference,_,confirm=profile_controls(dialog)
         assert reference.currentData()=="unknown_source_datum"
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
     assert asset==before and warnings and "未识别" in warnings[-1]
 
@@ -558,9 +577,9 @@ def test_imported_json_explicit_reference_is_preserved_in_visible_editor(ui,tmp_
     def interact(dialog):
         _,reference,load,confirm=profile_controls(dialog)
         assert reference.currentData()=="pipe_axis"
-        QTest.mouseClick(load,Qt.LeftButton)
+        import_profile_file(load)
         assert reference.currentData()=="common_outer_bottom"
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
     assert panel._all_assets()[0][1]["design_profile"]["reference"]=="common_outer_bottom"
     assert not warnings
@@ -577,10 +596,11 @@ def test_profile_dxf_rejects_closed_or_ambiguous_3d_axes(ui,tmp_path,monkeypatch
     doc.saveas(source)
     monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *_a,**_kw:(str(source),""))
     def interact(dialog):
-        _,_,load,_=profile_controls(dialog);QTest.mouseClick(load,Qt.LeftButton);return QDialog.Rejected
+        _,_,load,_=profile_controls(dialog)
+        assert ("不能闭合" if kind=="closed" else "不能忽略三维坐标") in import_profile_file(load)
+        return QDialog.Rejected
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
-    assert asset==before and warnings
-    assert ("不能闭合" if kind=="closed" else "不能忽略三维坐标") in warnings[-1]
+    assert asset == before
 
 
 def test_round_culvert_profile_editor_keeps_actual_inner_invert_and_converts_axis_only_for_geometry(ui,monkeypatch):
@@ -599,7 +619,7 @@ def test_round_culvert_profile_editor_keeps_actual_inner_invert_and_converts_axi
         table,reference,_,confirm=profile_controls(dialog)
         assert reference.currentData()=="inner_invert" and "净内底" in reference.currentText()
         table.item(0,1).setText("9")
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact)
     QTest.mouseClick(panel.other_profile_button, Qt.LeftButton)
     assert asset["design_profile"]["reference"]=="inner_invert"
@@ -617,7 +637,7 @@ def test_round_culvert_profile_editor_retains_true_inner_invert_arc(ui,monkeypat
     def interact(dialog):
         _,reference,_,confirm=profile_controls(dialog)
         assert reference.currentData()=="inner_invert"
-        QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
     assert asset["design_profile"]==original and asset["design_profile"]["elements"][0]["kind"]=="arc"
     assert pipe_profile_circle(asset,.6,.6,105.)["radius"]==pytest.approx(19.5)
@@ -631,7 +651,7 @@ def test_round_culvert_inner_invert_edit_without_real_diameters_cannot_relabel_o
     panel._refresh_assets();before=deepcopy(asset)
     def interact(dialog):
         table,reference,_,confirm=profile_controls(dialog);assert reference.currentData()=="inner_invert"
-        table.item(0,1).setText("9");QTest.mouseClick(confirm,Qt.LeftButton);return dialog.result()
+        table.item(0,1).setText("9");confirm_profile(confirm);return dialog.result()
     monkeypatch.setattr(QDialog,"exec",interact);panel.import_profile()
     assert asset==before and warnings and "真实净内径" in warnings[-1]
 
@@ -742,3 +762,39 @@ def test_returning_to_plan_before_cancelled_display_worker_finishes_requeues_cur
     assert panel._terrain_display_pending
     gate.set();wait_for(app,lambda:not panel.terrain_display_runner.isRunning())
     assert len(calls)==2 and panel._terrain_display_cache and not warnings
+
+
+@pytest.mark.parametrize("source_kind", ["terrain", "axis", "axis_alias"])
+def test_individual_dxf_export_preserves_engineering_source_files(ui, terrain_file, tmp_path, monkeypatch, source_kind):
+    import ezdxf
+    from app_渠系计算前端 import export_utils
+    panel = ui[1]()
+    panel._inputs = inputs()
+    source = tmp_path / ("地形原图.dxf" if source_kind == "terrain" else "原线路轴线.dxf")
+    drawing = ezdxf.new()
+    if source_kind == "terrain":
+        drawing.modelspace().add_3dface([(-30,-30,10),(30,-30,10),(30,30,10)])
+        drawing.modelspace().add_3dface([(-30,-30,10),(30,30,10),(-30,30,10)])
+    else:
+        drawing.modelspace().add_lwpolyline([(100,8),(110,8)])
+        asset = panel._inputs["networks"][0]["assets"][0]
+        asset.setdefault("alignment", {})["native_axis_path"] = str(source)
+    drawing.saveas(source)
+    original = source.read_bytes()
+    destination = source
+    if source_kind == "axis_alias":
+        sibling = tmp_path / "临时目录"
+        sibling.mkdir()
+        destination = sibling / ".." / source.name
+    panel._refresh_assets()
+    panel.load_terrain_path(source if source_kind == "terrain" else terrain_file)
+    wait_for(ui[0], lambda: not panel.runner.isRunning())
+    panel.start_calculation()
+    wait_for(ui[0], lambda: not panel.runner.isRunning())
+    assert panel._valid, panel.messages.toPlainText()
+    monkeypatch.setattr(export_utils, "ask_open_file", lambda *a, **kw: None)
+    monkeypatch.setattr(export_utils, "choose_export_path", lambda *a, **kw: (str(destination), ""))
+    panel._guard(lambda: panel.choose_result_export("sections"))
+    wait_for(ui[0], lambda: not panel.runner.isRunning())
+    assert destination.read_bytes() == source.read_bytes() == original
+    assert "源文件" in panel.feedback.message_label.text() and panel._valid
